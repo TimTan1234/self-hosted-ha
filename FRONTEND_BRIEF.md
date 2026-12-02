@@ -1,0 +1,488 @@
+# 前端开发任务书 (FRONTEND_BRIEF.md)
+
+> 给负责前端的 agent。本文件是自包含的，按顺序读完再动手。
+> 有冲突时的优先级：`CLAUDE.md`（工作规则） > 本文件（前端的具体要求） > `PLAN.md`（总体规划）。
+> 文中所有接口示例都是 2026-12-02 用真实后端跑出来的响应，不是凭空设计的。
+> 修订：2026-12-02 v2 —— 新增 fan 类型、`set_target_temp_range`、`actions` 按设备能力过滤、`/health` 的 degraded 状态；用真实 HA 核实了消息顺序。
+> 修订：2026-12-02 v3 —— 新增 §13 增量任务：充电桩/车辆卡片、自动化页、设备配对与吊销、新错误码。已完成 M0–M5 的部分不需要重做，只做 §13。
+
+---
+
+## 0. 开工前必读
+1. `/workspace/self-hosted-ha/CLAUDE.md`：工作规则，必须遵守。
+2. `/workspace/self-hosted-ha/PLAN.md`：§1 目标、§5 设备能力模型、§6 前端 UI 设计、§7 接口契约。
+3. 本文件全文。
+4. 后端代码（只读，**不许修改**）：`backend/app/api/routes.py`、`backend/app/api/ws.py`、`backend/app/core/capabilities.py`。
+
+---
+
+## 1. 产品背景
+- 这是一个家庭智能家居控制面板。后端（FastAPI）已经把 Home Assistant 的设备抽象成统一的“业务设备”，前端**只和我们自己的后端通信，永远不直接访问 HA**。
+- 用户是家庭成员，不懂技术。主要有两种使用形态：
+  - **手机 PWA**：竖屏，单手操作，添加到桌面后像 App 一样使用。
+  - **墙面平板 Kiosk**：横屏，固定显示某个房间，常亮，远处也能看清。
+- 体验目标（PLAN §1.1）：打开后 1 秒内看到状态，点击后 300ms 内有视觉反馈，界面显示的状态必须可信。
+- 界面语言：**简体中文**。
+
+---
+
+## 2. 硬性规则
+| 规则 | 说明 |
+|---|---|
+| 工作目录 | 只在 `frontend/` 下创建和修改文件。`backend/`、`config/`、`PLAN.md`、`CLAUDE.md` 一律不改。发现后端有问题就写进汇报（见 §12），不要自己修。 |
+| 依赖 | 只装在 `frontend/package.json`。仓库根目录的 `package.json` / `node_modules` 不要碰、不要删，由总指挥处理。 |
+| 权限 | **权限被拒绝时必须停下来报告**，不要换一种方式绕过。 |
+| Git | 不 commit，不 push。 |
+| 长时间运行的进程 | 开发服务器可以启动，但汇报前必须全部关掉。 |
+| 设计确认点 | **M0 设计方向完成后必须停下**，把方向和线框交给用户确认后才能写实现代码（见 §10）。 |
+| 如实汇报 | 没做完、没验证、偏离本文件的地方都要写明。 |
+
+---
+
+## 3. 必须使用的 Skill
+| Skill | 什么时候用 | 要求 |
+|---|---|---|
+| **impeccable** | M0 定设计方向（`shape`）、建立 `DESIGN.md`（`init`）；M5 做 `critique` / `audit` / `polish` / `harden` | 主导设计。这是“日常控制面板”类界面，按它的 Operate 模式来：精准、克制，不追求炫技。它第一次运行会下载一个可执行文件，用户已经知情。 |
+| **frontend-design** | M0 | 辅助审美参考：字体、配色，避免做成模板感 |
+| **ui-sdk** | 写任何组件之前 | 组件优先用 `@ui-sdk/vue`；ui-sdk 没有的组件按它的规范自建；用它的方法测试键盘、焦点和 ARIA |
+| **modern-web-guidance** | 写任何 HTML/CSS/客户端 JS 之前，**必须先查** | 尤其是这些主题：深色模式、dialog/popover（长按弹出的面板）、滑杆和表单、View Transitions、Wake Lock、PWA/Service Worker、CWV（LCP/INP/CLS） |
+
+如果你的环境里看不到某个 skill，先报告，不要跳过它。
+
+---
+
+## 4. 技术栈（已经定了，不要更换）
+- **Vue 3**（`<script setup>` + TypeScript strict）+ **Vite**
+- **Pinia**（状态管理）、**Vue Router**
+- **ui-sdk**：`@ui-sdk/core` + `@ui-sdk/vue`（当前是 `0.1.0-beta.23`，版本要锁定）
+- **vite-plugin-pwa**（manifest + Service Worker）
+- 样式：用 CSS 自定义属性做设计变量（`src/styles/tokens.css`）。要不要叠加 Tailwind，由你在 M0 根据 ui-sdk 的样式方案决定，并写明理由。
+- 图标：`@mdi/js`。后端返回的 `icon` 字段格式是 `mdi:xxx`，也可能是 `null`，为 `null` 时按设备类型用默认图标。
+- 图表：`uPlot`（传感器 24 小时曲线）
+- 测试：**Vitest**（单元测试，重点测 store 和状态机）+ **Playwright**（冒烟测试和截图）
+- 包管理：npm，Node 用系统自带的版本（`/usr/bin/node`）
+
+目录结构参照 PLAN §4：
+```text
+frontend/
+├── index.html, vite.config.ts, tsconfig.json, package.json
+├── public/            # 图标、manifest 资源
+└── src/
+    ├── api/           # http.ts（REST）、ws.ts（WS 客户端，带重连）、types.ts（下文 §6 的类型）
+    ├── stores/        # devices / rooms / scenes / connection / activity / ui
+    ├── components/
+    │   ├── tiles/     # SwitchTile / LightTile / ClimateTile / CoverTile / FanTile / SensorTile / BinarySensorTile / SceneChip
+    │   └── sheets/    # 长按或点击后弹出的详细控制面板
+    ├── views/         # Home / Room / Scenes / Activity / Settings / Login
+    ├── composables/   # useLongPress、useThrottle、useWakeLock、useOptimistic …
+    └── styles/tokens.css
+```
+
+---
+
+## 5. 开发环境
+没有真实的 HA，用模拟 HA 加真实后端组成本地开发环境：
+```bash
+cd /workspace/self-hosted-ha/backend
+.venv/bin/python tests/dev_stack.py          # 后端 http://127.0.0.1:8000，令牌 dev-token
+```
+启动后 13 个设备全部在线，传感器会自动漂移，后院移动传感器偶尔会触发；窗帘执行开或关时，会先进入约 2 秒的 `opening`/`closing` 中间状态（`moving: true`）。
+可选参数：`--no-simulate`（关闭自动漂移）、`--memory-db`（不写入 `backend/data/dev.db`）、`--port`、`--ha-port`、`--charger-port`（默认 8125）。
+充电桩：同一进程内启动模拟充电桩（`127.0.0.1:8125`），后端的 `FEYREE_URL` 指向它。仓库 `config/devices.yaml` 不变，dev_stack 只在临时副本中加入房间 `garage`（车库）和两个设备：`garage.charger`（充电桩，`ev_charger`）、`garage.car`（车辆，`vehicle`）。两者启动后在线。充电桩动作（启停、电流、预约等）一律应答 `ok` 并记录；桩的状态和车辆数据不会自动变化，用下面的 `/_dev/feyree/*` 手动推送。
+
+模拟 HA 监听 `127.0.0.1:8124`，提供调试接口，**参数只能放在 query string 里**，完整说明见 `backend/tests/dev_stack.py` 的模块文档：
+```bash
+curl -X POST http://127.0.0.1:8124/_dev/drop                                   # 模拟 HA 重启：前端应显示“中枢离线”，约 1s 后自动恢复
+curl -X POST -G --data-urlencode 'entity_id=light.bed_light' --data-urlencode 'state=on' \
+     --data-urlencode 'attrs={"brightness":40}' http://127.0.0.1:8124/_dev/set_state   # 模拟按下物理开关
+curl -X POST 'http://127.0.0.1:8124/_dev/fail_next_call?times=1'               # 下一条指令失败（ha_error），前端应回滚状态并提示
+curl -X POST 'http://127.0.0.1:8124/_dev/accepting?enabled=0'                  # HA 持续宕机；改成 enabled=1 即恢复
+curl http://127.0.0.1:8124/_dev/status
+```
+模拟充电桩 `127.0.0.1:8125`（JSON 请求体，`Content-Type: application/json`）：
+```bash
+curl -X POST -H 'Content-Type: application/json' -d '{"status":"charging","power_kw":3.6,"current_a":16}' \
+     http://127.0.0.1:8125/_dev/feyree/state          # 推送充电桩状态（部分字段即可）
+curl -X POST -H 'Content-Type: application/json' -d '{"reading":{"soc":70,"range_km":240,"charging":"charging"}}' \
+     http://127.0.0.1:8125/_dev/feyree/vehicle        # 推送车辆状态（reading 整体替换）
+curl -X POST -H 'Content-Type: application/json' -d '{"status":429}' http://127.0.0.1:8125/_dev/feyree/fail_next
+                                                     # 下一条充电桩指令返回 429（前端应显示“稍后再试”）；可加 "times"，默认 1，null 为直到清除
+curl -X POST http://127.0.0.1:8125/_dev/feyree/clear_failures   # 清除所有待执行的失败
+curl -X POST http://127.0.0.1:8125/_dev/feyree/drop             # 充电桩服务重启：后端应自动重连
+curl -X POST -H 'Content-Type: application/json' -d '{"on":false}' http://127.0.0.1:8125/_dev/feyree/accepting
+                                                     # 充电桩离线：握手返回 403，两个车库设备变为离线；{"on":true} 恢复
+curl http://127.0.0.1:8125/_dev/feyree/status                   # 当前状态、车辆、是否接受连接、最近 20 条请求
+```
+注意：这里的 `entity_id` 是 HA 实体 ID，只用于调试，前端代码里**不能出现**。实体 ID 和 alias 的对应关系见 `config/devices.yaml`。
+
+**后端没有开 CORS**，所以开发时必须用 Vite 代理，前端代码里一律使用相对路径：
+```ts
+// vite.config.ts
+server: { proxy: {
+  '/api':    'http://127.0.0.1:8000',
+  '/health': 'http://127.0.0.1:8000',
+  '/ws':     { target: 'ws://127.0.0.1:8000', ws: true },
+}}
+```
+生产环境中，前端静态文件和后端部署在同源下（反向代理或由后端托管），这部分由总指挥后续安排。
+
+---
+
+## 6. 接口契约（以真实响应为准）
+
+### 6.1 鉴权
+- 所有 `/api/*` 请求和 `/ws` 都需要令牌：
+  - REST 请求带请求头 `Authorization: Bearer <token>`；
+  - WS 在 URL 上带 `?token=<token>`（浏览器的 WebSocket 无法设置请求头）。
+- 没有令牌或令牌错误时，REST 返回 **401**，WS 握手被拒（HTTP 403）。
+- `GET /health` 不需要令牌。
+- 前端处理方式：
+  - 首次打开时进入 **Login 页**，让用户输入设备令牌，用 `GET /api/rooms` 验证；
+  - 验证通过后存进 `localStorage`；
+  - 之后任何请求收到 401，都清除令牌并回到 Login 页。
+- 也支持通过 URL 参数 `?token=xxx` 一次性写入令牌（方便给墙面平板配置），写入后要把参数从地址栏里去掉。
+
+### 6.2 REST（路径前缀 `/api`）
+| 方法 | 路径 | 返回 |
+|---|---|---|
+| GET | `/health`（无前缀，无需鉴权） | `{status: 'ok'|'degraded', ha_connected, ha_auth_failed, ha_version, last_ha_event, ha_reconnects, ha_disconnects, ha_last_error, calls_total, calls_failed, devices, uptime_s}` |
+| GET | `/api/rooms` | `Room[]`，已按 `order` 排好序 |
+| GET | `/api/devices` | `Record<alias, Device>` |
+| GET | `/api/devices/{alias}` | `Device`；不存在时返回 404 |
+| POST | `/api/devices/{alias}/actions/{action}` | 请求体就是 params（JSON 对象，没有参数时传 `{}`），返回 `ActionResult` |
+| GET | `/api/devices/{alias}/history?hours=24` | `{alias, hours, points}`：数值型传感器的 `points` 为 `[{t: epoch秒, v: number}]`（约每 15 分钟一个点，最后一个点是当前值）；非数值设备为 `[{t, s: string}]`。`hours` 的范围是 (0, 720]，超出返回 422；接口不可用时返回 502，UI 要降级为“暂无历史数据” |
+| GET | `/api/scenes` | `Scene[]` |
+| POST | `/api/scenes/{id}/run` | `{ok, scene, results: ActionResult[]}`。**场景只能通过 REST 执行**，WS 不支持 |
+| GET | `/api/activity?limit=50` | `ActivityItem[]`，按时间倒序 |
+| GET | `/api/camera/{alias}` | 图片（当前配置里没有摄像头，这一项不做） |
+
+### 6.3 类型（直接写进 `src/api/types.ts`）
+```ts
+export type DeviceType = 'switch' | 'light' | 'climate' | 'cover' | 'fan' | 'sensor' | 'binary_sensor' | 'media_player' | 'camera'
+
+export interface Room { id: string; name: string; icon: string | null; order: number }
+
+interface DeviceBase {
+  alias: string            // 例如 "living_room.ceiling_light"；前端唯一认可的设备标识
+  name: string             // 中文显示名
+  room: string             // 对应 Room.id
+  type: DeviceType
+  favorite: boolean        // 是否显示在首页“常用”
+  icon: string | null      // "mdi:xxx" 或 null
+  options: Record<string, unknown>   // 例如 {temp_range:[16,30]}、{precision:1, history:true}
+  actions: string[]        // 按 HA supported_features 过滤后的、该设备**实际支持**的动作。UI 只渲染这里列出的控件（例如没有 set_position 的窗帘不显示开合度滑杆）；后端会以 400 unknown_action 拒绝不在列表里的动作
+  available: boolean       // 为 false 时卡片置灰且不可操作，下面各类型字段都是 null 或默认值
+  last_changed: string | null        // ISO 8601
+  pending: boolean         // 后端永远返回 false；前端用自己的乐观更新状态覆盖
+}
+export interface SwitchDevice extends DeviceBase { type: 'switch'; on: boolean }
+export interface LightDevice extends DeviceBase {
+  type: 'light'; on: boolean
+  brightness: number | null          // 0-100；灯关着时为 null
+  color_temp_k: number | null; rgb: [number, number, number] | null
+  min_color_temp_k: number | null; max_color_temp_k: number | null
+  color_modes: string[]              // 包含 'color_temp' 才显示色温滑杆；包含 'hs'/'rgb' 等才显示颜色选择
+}
+export interface ClimateDevice extends DeviceBase {
+  type: 'climate'
+  mode: string | null                // off/heat/cool/auto/dry/fan_only/heat_cool
+  current_temp: number | null; target_temp: number | null
+  target_temp_low: number | null; target_temp_high: number | null   // heat_cool 模式下使用
+  fan_mode: string | null; hvac_action: string | null              // hvac_action 取值如 cooling/heating/idle/off
+  modes: string[]; fan_modes: string[]; min_temp: number | null; max_temp: number | null
+}
+export interface CoverDevice extends DeviceBase {
+  type: 'cover'; position: number | null   // 0 表示全关，100 表示全开；为 null 表示不支持设置位置
+  moving: boolean; state: string | null     // open/closed/opening/closing；opening/closing 超过 60s 未变化时后端会给 moving=false（防止卡在“移动中”）
+}
+export interface FanDevice extends DeviceBase {
+  type: 'fan'; on: boolean
+  percentage: number | null          // 0-100 风速
+  percentage_step: number | null     // 档位步进，例如 33.33 表示 3 档；滑杆应按此吸附
+  preset_mode: string | null; preset_modes: string[]
+  oscillating: boolean | null        // null 表示不支持摇头
+  direction: 'forward' | 'reverse' | null
+}
+export interface SensorDevice extends DeviceBase { type: 'sensor'; value: number | string | null; unit: string | null; device_class: string | null }
+export interface BinarySensorDevice extends DeviceBase { type: 'binary_sensor'; active: boolean; device_class: string | null }
+export type Device = SwitchDevice | LightDevice | ClimateDevice | CoverDevice | FanDevice | SensorDevice | BinarySensorDevice | DeviceBase
+
+export interface ActionResult {
+  ok: boolean; alias: string; action: string
+  error: ErrorCode | null; message: string | null
+  context_id: string | null
+  superseded: boolean     // 为 true 表示这条指令被同一设备上更新的指令取代了（滑杆连续拖动时会出现），不算失败
+}
+export type ErrorCode = 'unknown_device' | 'unknown_scene' | 'unknown_action' | 'invalid_params'
+                      | 'ha_unavailable' | 'ha_error' | 'timeout' | 'internal'
+                      | 'rate_limited' | 'driver_unavailable' | 'driver_error'   // v3
+
+export interface History { alias: string; hours: number; points: ({ t: number; v: number } | { t: number; s: string })[] }
+
+export interface Scene { id: string; name: string; icon: string | null; actions: { device: string; action: string; params: Record<string, unknown> }[] }
+
+export interface ActivityItem {
+  id: number; ts: string
+  kind: 'action' | 'scene' | string
+  source: string          // "user:<令牌名>" | "scene:<场景id>" | "rule:<规则名>"（Phase 3 之后才有）
+  alias: string | null; action: string; params: Record<string, unknown>
+  ok: boolean; error: string | null; message: string | null
+  context_id: string | null; latency_ms: number | null
+}
+```
+
+### 6.4 各类型的动作和参数
+| type | action | params |
+|---|---|---|
+| switch | `turn_on` / `turn_off` / `toggle` | — |
+| light | `turn_on` | 可选：`brightness` (0-100)、`color_temp_k` (1000-40000)、`rgb` ([r,g,b]) |
+| light | `turn_off` / `toggle` | — |
+| light | `set_brightness` | `{brightness: 0-100}`；传 0 等于关灯 |
+| light | `set_color_temp` | `{color_temp_k}` |
+| climate | `set_mode` | `{mode}`，取值必须在 `modes` 中 |
+| climate | `set_target_temp` | `{temperature}`，范围取 `options.temp_range`，没有时用 `min_temp`/`max_temp`；`heat_cool` 等区间模式下会被 400 拒绝 |
+| climate | `set_target_temp_range` | `{target_temp_low, target_temp_high}`（low ≤ high），用于 `heat_cool` 模式 |
+| climate | `set_fan_mode` | `{fan_mode}`，取值必须在 `fan_modes` 中 |
+| cover | `open` / `close` / `stop` | — |
+| cover | `set_position` | `{position: 0-100}` |
+| fan | `turn_on` | 可选：`percentage`、`preset_mode` |
+| fan | `turn_off` / `toggle` | — |
+| fan | `set_percentage` | `{percentage: 0-100}`（滑杆，按 `percentage_step` 吸附） |
+| fan | `set_preset_mode` | `{preset_mode}`，取值在 `preset_modes` 中 |
+| fan | `oscillate` | `{oscillating: boolean}` |
+| fan | `set_direction` | `{direction: 'forward' \| 'reverse'}` |
+| sensor / binary_sensor | 无 | — |
+
+> 上表是“全集”；某个设备实际可用的动作以它的 `actions` 字段为准。
+
+### 6.5 错误码与 HTTP 状态码，以及前端的提示文案
+| error | HTTP | 提示文案（可以润色） |
+|---|---|---|
+| `unknown_device` / `unknown_scene` | 404 | 设备不存在，请刷新 |
+| `unknown_action` / `invalid_params` | 400 | 操作无效（这类错误说明前端有 bug，开发环境下要打印到 console） |
+| `ha_unavailable` | 503 | 智能家居中枢未连接 |
+| `ha_error` | 502 | 设备执行失败（可附上 message） |
+| `timeout` | 504 | 设备没有响应 |
+| `internal` | 500 | 系统错误 |
+| `rate_limited` | 429 | 充电桩正在保护继电器，请稍后再试（v3） |
+| `driver_unavailable` | 503 | 充电桩服务未连接（v3） |
+| `driver_error` | 502 | 充电桩执行失败（可附上 message）（v3） |
+
+### 6.6 WebSocket `/ws?token=…`
+服务端发给客户端的消息：
+```jsonc
+{"type":"snapshot","devices":{alias: Device},"rooms":Room[],"ha_connected":true}   // 每次连接成功后发的第一条消息
+{"type":"device_update","alias":"living_room.ceiling_light","state":Device}       // state 是完整的设备对象，直接整体替换
+{"type":"connection","ha_connected":false}                                       // 后端与 HA 之间的连接状态（不是浏览器和后端之间的）
+{"type":"activity","item":ActivityItem}
+{"type":"action_result","request_id":"r1","ok":true,"error":null,"message":null,"superseded":false}
+{"type":"pong"}
+{"type":"error","error":"invalid_message"|"unknown_message_type","request_id"?:string}
+```
+客户端发给服务端的消息：
+```jsonc
+{"type":"action","request_id":"<uuid>","alias":"...","action":"toggle","params":{}}
+{"type":"ping"}
+```
+实测顺序（真实 HA 2025.1 / 2026.11 均如此）：HA 先推状态再回结果，所以前端通常先收到 `device_update`，再收到 `activity` 和 `action_result`。**仍不要依赖顺序**，状态机必须两种顺序都能处理。
+
+### 6.7 真实响应示例（来自 dev 环境）
+```json
+// GET /api/devices 的部分内容
+"living_room.ceiling_light": {"alias":"living_room.ceiling_light","name":"吸顶灯","room":"living_room","type":"light","favorite":true,"icon":null,"options":{},"actions":["turn_on","turn_off","toggle","set_brightness","set_color_temp"],"available":true,"last_changed":"2026-12-02T02:42:24.412148+00:00","pending":false,"on":true,"brightness":71,"color_temp_k":null,"rgb":null,"min_color_temp_k":null,"max_color_temp_k":null,"color_modes":["hs","color_temp"]},
+"living_room.hvac": {"alias":"living_room.hvac","name":"空调","room":"living_room","type":"climate","favorite":true,"icon":null,"options":{"temp_range":[16,30]},"actions":["set_mode","set_target_temp","set_fan_mode"],"available":true,"last_changed":"...","pending":false,"mode":"cool","current_temp":22.0,"target_temp":21,"target_temp_low":null,"target_temp_high":null,"fan_mode":"on_high","hvac_action":"cooling","modes":["off","heat","cool","auto","dry","fan_only"],"fan_modes":["auto","on_low","on_high"],"min_temp":16,"max_temp":30},
+"outdoor.temp": {"alias":"outdoor.temp","name":"室外温度","room":"outdoor","type":"sensor","favorite":false,"icon":null,"options":{"precision":1,"history":true},"actions":[],"available":true,"last_changed":"...","pending":false,"value":15.6,"unit":"°C","device_class":"temperature"},
+"outdoor.backyard_motion": {"alias":"outdoor.backyard_motion","name":"后院移动","room":"outdoor","type":"binary_sensor","favorite":false,"icon":null,"options":{},"actions":[],"available":true,"last_changed":"...","pending":false,"active":false,"device_class":"motion"}
+
+// POST /api/devices/nope/actions/toggle  → 404
+{"ok":false,"alias":"nope","action":"toggle","error":"unknown_device","message":"unknown device 'nope'","context_id":null,"superseded":false}
+
+// GET /api/activity?limit=1
+[{"id":6,"ts":"2026-12-02T02:42:25.971375+00:00","kind":"scene","source":"user:dev","alias":null,"action":"movie","params":{},"ok":true,"error":null,"message":"scene '观影' run (2/2 ok)","context_id":null,"latency_ms":null}]
+```
+当前配置里一共有 11 个设备、4 个房间（客厅、主卧、厨房、室外）、4 个场景（回家、离家、睡眠、观影）。**前端不能写死任何 alias、房间或场景**，全部从接口读取（PLAN §10.2）。
+
+---
+
+## 7. 数据层与交互状态机（核心，要写单元测试）
+
+### 7.1 连接管理
+- 启动时先连 WS，用收到的 `snapshot` **整体覆盖** devices 和 rooms 两个 store；场景列表和动态记录用 REST 读取。
+- WS 断开后自动重连：间隔 1s → 2s → 4s … 上限 30s，带随机抖动。页面重新可见（`visibilitychange`）或网络恢复（`online`）时立即重连。每次重连都以新的 `snapshot` 为准。
+- 每 25s 发一次 `ping`，10s 内没有收到 `pong` 就判定断线并重连。
+- 顶部状态点要区分三种状态，用不同颜色和文字：
+  1. **已连接**：浏览器与后端连通，后端与 HA 也连通；
+  2. **HA 未连接**：浏览器与后端连通，但 `ha_connected=false`。这时所有可控卡片禁用，显示“中枢离线”；
+  3. **离线**：浏览器连不上后端。这时显示最后一次的快照，并标注“离线 · 数据可能已过期”。
+- `activity` 消息追加到动态列表的最前面，最多保留 200 条。
+
+### 7.2 乐观更新状态机（每个可控设备一份，PLAN §6.4）
+```text
+idle ──用户操作──▶ pending   （UI 立即显示预期的新状态，保存操作前的快照，发出 action 消息，记录 request_id）
+pending ──action_result ok──▶ 等待服务端状态（最多 2s）；收到 device_update 后回到 idle，超时也直接回到 idle 并以服务端状态为准
+pending ──收到 device_update──▶ 用服务端状态覆盖界面（服务端状态永远优先）；如果 action_result 也已到达，回到 idle
+pending ──action_result ok:false──▶ 回滚到操作前的快照，弹出错误提示（文案见 §6.5），回到 idle
+pending ──superseded:true──▶ 不提示，继续等待更新的那条指令
+pending ──5s 内没有 action_result──▶ 回滚，提示“设备没有响应”
+任意状态 ──available=false 或 ha_connected=false──▶ offline（卡片置灰，不能点击）
+```
+- 指令优先通过 WS 发送。WS 不可用时改用 REST，状态机逻辑保持不变。
+- 滑杆（亮度、色温、开合度、温度）拖动时**节流约 200ms** 发送一次，松手时再发送最终值。拖动过程中收到的 `device_update` **不要覆盖正在拖动的值**，松手后再同步。
+- 不需要连续操作的按钮也要防止连点，例如在 pending 状态下再点“开关”，应以最后一次点击的意图为准。
+- 场景执行时，chip 显示加载状态；结果中只要有任一 `ok:false`，就提示“N 项失败”，并可以展开查看是哪几项。
+
+---
+
+## 8. UI 规格
+
+### 8.1 设计原则（PLAN §6.1，不可删减）
+1. 一屏一意图：首页只回答“家里现在怎么样”和“我最常做的几件事”。
+2. **轻点执行最常用的动作，长按打开详细控制**。长按也必须有键盘和读屏可访问的替代方式（例如卡片上有一个“更多”按钮，或聚焦后按 Enter 打开详情）。
+3. 状态永远可信：区分 pending、离线、失败回滚三种状态的视觉表现。
+4. 触控区域足够大：卡片最小 88×88 CSS px，任何可点击元素至少 44×44。
+5. 深色优先：默认跟随系统主题，设置里可以手动切换（自动、浅色、深色）。
+6. 按 impeccable 的 Operate 模式：克制，信息密度适中，动效只用来传达状态变化。必须尊重系统的“减少动态效果”设置（`prefers-reduced-motion`）。
+
+### 8.2 页面
+| 页面 | 内容 |
+|---|---|
+| **Login** | 输入令牌、验证、记住；也支持 `?token=` 参数 |
+| **Home** | ① 顶部状态条：按时间段显示问候语、时间、室外温湿度（取 `type=sensor` 且 `device_class` 为 temperature/humidity、房间为 outdoor 的设备；没有就不显示，**不要写死 alias**）、连接状态点。② 场景快捷行（横向滑动）。③ 常用设备（`favorite: true`）。④ 房间概览卡：房间名，该房间的温湿度传感器（如果有），以及“N 盏灯亮着”“空调制冷中 24°”这类摘要，点击进入房间页 |
+| **Room/:id** | 该房间的所有设备卡片。手机上的布局为：可控设备在前，传感器在后。顶部可以左右滑动或用标签切换房间 |
+| **Scenes** | 场景列表，包含名称、图标、动作摘要（例如“吸顶灯 → 亮度 15%”），点击执行 |
+| **Activity** | 动态时间线，按日期分组，每条显示时间、来源（“你”/“场景：观影”/“规则：xxx”）、设备名、动作和结果。失败的条目要醒目。设备名通过 alias 到 devices store 里查找 |
+| **Settings** | 主题、Kiosk 模式说明和链接生成、当前令牌名（来自 `source` 中的 `user:<名>`，拿不到就省略）、退出登录、版本号、`/health` 诊断信息（是否连接 HA、HA 版本、重连次数、指令失败率） |
+- 手机上使用底部 Tab（首页、房间、场景、动态、设置）；平板或宽屏（≥ 900px）上可以改成侧边栏，具体由 M0 的设计决定。
+
+### 8.3 卡片组件
+| 组件 | 卡片上显示 | 轻点 | 长按或“更多”时弹出的面板 |
+|---|---|---|---|
+| `SwitchTile` | 名称、开关状态 | toggle | — |
+| `LightTile` | 名称、开关状态、亮度 % | toggle | 亮度滑杆；`color_modes` 包含 `color_temp` 时加色温滑杆（范围取 min/max，没有就用 2000–6500K）；预设按钮：夜灯 10%、阅读 60%、全亮 100% |
+| `ClimateTile` | 名称、当前温度、目标温度（`heat_cool` 下显示“20–24°”）、模式、`hvac_action` 的中文 | 打开面板 | 大号温度调节（±0.5 步进加滑环或滑杆）、模式分段选择（中文：关/制热/制冷/自动/除湿/送风/冷暖）、风速选择。`heat_cool` 模式下用双滑块调节上下限，发送 `set_target_temp_range` |
+| `CoverTile` | 名称、开合度 %、`moving` 时显示动画 | 卡片上有“开 / 停 / 关”三个按钮 | 开合度滑杆（`position` 为 null 时不显示） |
+| `FanTile` | 名称、开关、风速 %（或预设模式名） | toggle | 风速滑杆（按 `percentage_step` 分档）、预设模式选择、摇头开关、方向（均按 `actions` 显示） |
+| `SensorTile` | 名称、数值（按 `options.precision` 保留小数）和单位 | 打开面板 | `options.history` 为 true 时显示 24h 曲线（uPlot），接口失败时显示“暂无历史数据” |
+| `BinarySensorTile` | 名称、状态的中文（根据 `device_class`，例如 motion 显示“有人/无人”，door 显示“开/关”）、最后变化的相对时间 | 打开面板 | 最后变化时间 |
+| `SceneChip` | 图标、名称 | 执行 | 查看包含哪些动作 |
+- 遇到未知 type 的设备，用一个只读的通用卡片显示名称和可用状态，不能让页面崩溃。
+- 图标为 `null` 时的默认值：light 用 `mdiLightbulb`，switch 用 `mdiToggleSwitch`，climate 用 `mdiThermostat`，cover 用 `mdiCurtains`，sensor 根据 `device_class` 选择，binary_sensor 根据 `device_class` 选择。
+- “最后变化 3 分钟前”这类相对时间用 `Intl.RelativeTimeFormat('zh-CN')`。时区以浏览器为准。
+
+### 8.4 Kiosk 模式（PLAN §6.5）
+- URL 参数 `?kiosk=1&room=living_room`：隐藏导航、锁定显示该房间、通过 Wake Lock API 保持屏幕常亮（页面重新可见后要重新申请）。不支持时静默降级。
+- 60 秒没有操作就进入屏保：显示大号时钟和室内外温湿度，并缓慢移动位置防止烧屏。夜间（22:00–7:00）调暗。触摸任意位置退出屏保，**这次触摸不能误触发任何控制**。
+- Kiosk 下字号和卡片整体放大，在 2–3 米外也能看清状态。
+
+### 8.5 PWA（PLAN §6.6）
+- 提供 manifest：名称“家”或由设计决定，`display: standalone`，主题色与设计变量一致，图标要有 192、512 和 maskable 三种。
+- Service Worker：静态资源采用缓存优先，**`/api` 和 `/ws` 一律不缓存**。有新版本时提示“刷新以更新”，不要静默强制刷新。
+- 离线打开时：展示 `localStorage` 里最后一次的快照，并显示离线横幅。
+- 在 iOS Safari 上，添加到主屏幕后要能正常显示，包括安全区域 `env(safe-area-inset-*)` 和状态栏颜色。
+
+### 8.6 可访问性与性能
+- 所有控件都能用键盘操作，焦点清晰可见，读屏能读出“吸顶灯，开，亮度 71%”这类完整状态；状态变化通过 `aria-live` 播报，但不要刷屏，例如传感器漂移就不播报。
+- 色彩对比度满足 WCAG AA。状态不能只靠颜色表达，要配合图标或文字。
+- 性能预算：主包 gzip 后 ≤ 150KB（uPlot 和设置页按需加载）；在中端手机上从冷启动到可以操作 < 1.5s；INP < 200ms；CLS < 0.1。
+
+---
+
+## 9. 不在本次范围内
+- 摄像头卡片、门锁、媒体播放器的完整控制（如果遇到 `media_player` 类型，先用通用卡片显示）
+- 自动化规则的管理界面（Phase 3 之后再做）
+- 设备排序和收藏的编辑，以及多用户管理
+- 后端的任何改动，包括 CORS 和静态文件托管
+
+---
+
+## 10. 里程碑与交付物
+| 里程碑 | 内容 | 交付物 | 停下来的点 |
+|---|---|---|---|
+| **M0 设计方向** | 运行 impeccable `shape`，参考 frontend-design：确定视觉方向、配色、字体、圆角、间距、动效原则、深浅色两套方案；画出首页、房间页、灯光面板、空调面板、Kiosk 屏保在手机和平板上的低保真线框；用 impeccable `init` 生成 `frontend/DESIGN.md` 和 `tokens.css` 草案；决定是否使用 Tailwind 并说明理由 | `frontend/DESIGN.md`、线框图（截图或 HTML 原型均可）、tokens 草案 | **必须停下**，交给用户确认 |
+| **M1 骨架与数据层** | Vite 项目、路由、Login、`api/` 层、各个 store、WS 客户端、§7 状态机 | Vitest 覆盖：snapshot 覆盖、device_update 合并、乐观更新成功/失败/超时/superseded 四条路径、重连 | — |
+| **M2 卡片** | §8.3 的所有组件和弹出面板 | 每个组件都要截图（深色和浅色、正常/pending/离线/失败） | — |
+| **M3 页面** | §8.2 的所有页面 | Playwright 冒烟测试：登录 → 首页 → 开灯 → 调亮度 → 执行场景 → 在动态页看到记录 | — |
+| **M4 PWA 与 Kiosk** | §8.4、§8.5 | Lighthouse 中 PWA 和性能的结果；Kiosk 截图 | — |
+| **M5 审查与打磨** | 用 impeccable 的 `critique`/`audit`、`impeccable-finish-reviewer`，以及 `impeccable-motion-reviewer`（如果有动效）做审查，然后按审查结果修复；最后运行 impeccable `document`，把实际做出来的设计系统写回 `DESIGN.md` | 审查报告和修复清单 | 汇报 |
+
+---
+
+## 11. 验收标准（全部满足才算完成）
+- [ ] 在 dev_stack 环境下，所有设备、房间、场景都能正确显示，并且全部数据来自接口；控件只按 `actions` 渲染（不支持开合度的窗帘没有滑杆）
+- [ ] 在 A 浏览器点击开灯，B 浏览器在 1 秒内同步；用 `/_dev/set_state` 模拟物理开关，所有页面都能同步
+- [ ] 用 `/_dev/fail_next_call` 让指令失败后，UI 回滚状态并提示错误
+- [ ] 用 `/_dev/drop` 模拟 HA 断开后，显示“中枢离线”且卡片被禁用；HA 恢复后自动恢复，不需要刷新页面
+- [ ] 停掉后端后显示离线横幅和最后的快照；后端恢复后自动重连
+- [ ] 拖动亮度滑杆时不会刷爆请求（节流生效），松手后的最终值正确
+- [ ] Kiosk：屏幕常亮、进入屏保、退出屏保时不会误触发控制
+- [ ] `npm run build` 没有报错，`npm run test`（Vitest）和 `npm run test:e2e`（Playwright）全部通过
+- [ ] `vue-tsc --noEmit` 没有类型错误
+- [ ] Lighthouse：PWA 可安装，Performance ≥ 90（移动端模拟），Accessibility ≥ 95
+- [ ] 深色和浅色两种主题，以及 375px、768px、1280px 三种宽度下的截图全部提交到 `frontend/screenshots/`
+
+---
+
+## 12. 汇报格式（每个里程碑完成后都要汇报）
+1. 完成了什么，以及文件清单
+2. **怎么运行**：准确的命令
+3. **测试结果**：准确的命令和通过/失败数量；没有运行的测试要写明“未运行”
+4. 截图路径
+5. 偏离本文件或 PLAN 的地方，以及理由
+6. **发现的后端问题**：接口路径、请求、期望结果、实际结果、`file:line`。不要自己修复
+7. 没有完成的部分和遗留问题
+8. 需要用户决定的事项
+
+---
+
+## 13. v3 增量任务（2026-12-02）
+后端已实现并测试通过（317 passed）。接口以 `backend/README.md` 为准；下面是前端需要的部分。规则、skill、汇报格式与前文相同。
+
+### 13.1 新设备类型（`source: feyree`，来自独立的充电桩服务）
+```ts
+export interface EVChargerDevice extends DeviceBase {
+  type: 'ev_charger';
+  state: {
+    status: 'idle'|'plugged_in'|'waiting'|'charging'|'paused'|'finished'|'stopped'|'fault'|'unavailable';
+    power_kw: number|null; current_a: number|null; current_limit_a: number|null;
+    session_energy_kwh: number|null; charge_duration_s: number|null;
+    duration_limit_hours: number|null;   // 0 = 不限时
+    schedule: { active: boolean; start_at: string|null; source: string|null } | null;
+    faults: string[];
+  };
+}
+export interface VehicleDevice extends DeviceBase {
+  type: 'vehicle';
+  state: { soc: number|null; range_km: number|null; target_soc: number|null; charging: boolean|null };
+}
+```
+- 充电桩动作：`start`、`stop`、`set_current {current_a: 1–80}`、`schedule {delay_minutes: 1–1440}`、`cancel_schedule`、`set_duration_limit {hours: 0–24，0=关闭}`。车辆动作：`set_target_soc {target_soc: 50–100 或 null}`（null = 关闭自动停充）。仍然只按 `actions` 渲染控件。
+- `vehicle.charging` 可能是 `null`（未知），显示为“—”，不要当成 false。
+- 充电桩继电器有约 5 秒防抖：start 后马上 stop 会得到 `rate_limited`（429）。UI 要把它当成“稍后再试”，不是失败红色报错；不要自动重试。
+- **EVChargerTile**：状态、功率、本次电量、时长；启停用**滑动确认**（大电流设备，防误触）；电流用档位（例如 6/8/10/13/16/20/24/32 A，不超过 `current_limit_a`）；预约和时长限制放在详情页。**车辆卡片**：电量环、续航、目标电量（50–100 滑杆 + “不限制”开关）、充电中标记。电价、车辆设置、DP 调试等深度功能放一个“打开充电桩控制台”链接（地址由设置页配置，默认空则隐藏）。
+- 充电桩服务离线时这两张卡片显示离线（`available: false`），其余设备不受影响。
+
+### 13.2 自动化页（新 Tab 或设置下的子页，由设计决定）
+- `GET /api/automations` → 数组，每项：`name, description, module, triggers: string[], enabled, last_run (ISO|null), last_result, last_error, last_duration_ms, run_count, error_count, skipped_count, load_error`。
+- `POST /api/automations/{name}/enable|disable` → 返回同样的对象；`POST /api/automations/{name}/run` → `{ok, rule, trigger, error, duration_ms}`，失败时 HTTP 500。自动化被关闭时 `GET` 返回 `[]`，其他接口 503。
+- WS 新消息 `type:"automation"`，按 `change` 区分（2026-12-02 补充）：
+  - `change:"run"`：`{rule, trigger, ok, error, duration_ms, run_count, last_run, enabled}`，规则执行后发送；
+  - `change:"enabled"`：`{rule, enabled}`，任何客户端启用/禁用后广播，其他标签页据此即时更新开关。
+  - 旧消息没有 `change` 字段时按 `run` 处理。`visibilitychange` 和重连后重新拉取 `/api/automations` 的兜底可以保留。
+- 列表展示：名称、描述、触发条件、启用开关、上次运行时间和结果；`load_error` 非空时显示为不可用并展示原因；`last_error` 用次要样式展示。“立即运行”按钮需要确认。
+- 动态（Activity）页里 `source` 为 `rule:<name>` 的记录，显示为“自动化：<description 或 name>”。
+
+### 13.3 设备配对与吊销（设置页，仅管理员）
+- 管理员令牌 = 后端配置里的静态令牌；设备令牌对 `/api/tokens`、`/api/metrics` 返回 403。前端据此判断是否显示管理入口（调用一次 `GET /api/tokens`，403 就隐藏）。
+- `GET /api/tokens` → `[{id, name, created_at, last_used_at, revoked}]`；`POST /api/tokens {name}` → 201，返回里有**只出现一次**的 `token`；`DELETE /api/tokens/{id}` → 204（未知 id 404）。
+- 配对流程：输入设备名 → 生成 → 显示令牌和二维码（内容为 `https://<当前地址>/?token=<token>`，复用已有的 `?token=` 写入逻辑）→ 关闭后不再显示。吊销需二次确认。说明文案：吊销后该设备下一次请求失败，已打开的连接会保持到断开。
+- 二维码库优先用体积小的（例如 `qrcode` 的 SVG 输出），在汇报中说明。
+- 可选：`GET /api/metrics`（管理员）在设置页显示 HA 断线次数、指令失败率、规则耗时。
+
+### 13.4 开发环境
+- dev_stack 已包含模拟充电桩和车库两个设备（`garage.charger`、`garage.car`），端口、`/_dev/feyree/*` 钩子见 §5。
+
+### 13.5 验收（追加到 §11）
+- [ ] 充电桩：滑动确认启停；`rate_limited` 显示为“稍后再试”；离线状态正确；`charging: null` 显示为未知
+- [ ] 自动化页：启用/禁用即时生效并在另一个浏览器同步（WS `automation` 消息）；立即运行有确认；`load_error` 显示
+- [ ] 配对：生成的令牌只显示一次；扫码后新设备可用；吊销后该设备下一次请求被拒绝；非管理员看不到入口
+- [ ] 新增组件的深浅色截图和 Vitest 测试；Playwright 冒烟加一条“启用/禁用自动化”

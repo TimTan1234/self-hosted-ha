@@ -1,0 +1,310 @@
+<script setup lang="ts">
+import { onMounted } from 'vue';
+import { mdiRefresh } from '@mdi/js';
+import { formatErrorMessage, type ActivityItem } from '@/api/types';
+import ConnectionPill from '@/components/ConnectionPill.vue';
+import MdiIcon from '@/components/MdiIcon.vue';
+import { formatRelativeTime } from '@/composables/useRelativeTime';
+import { useActivityStore } from '@/stores/activity';
+import { useAutomationsStore } from '@/stores/automations';
+import { useDevicesStore } from '@/stores/devices';
+import { useScenesStore } from '@/stores/scenes';
+import { formatActionChinese } from '@/utils/deviceMeta';
+
+const activityStore = useActivityStore();
+const automationsStore = useAutomationsStore();
+const devicesStore = useDevicesStore();
+const scenesStore = useScenesStore();
+
+function formatSource(source: string): string {
+  if (source.startsWith('user:')) return '你';
+  if (source.startsWith('scene:')) {
+    const scId = source.slice(6);
+    const scName = scenesStore.scenes.find((s) => s.id === scId)?.name ?? scId;
+    return `场景：${scName}`;
+  }
+  if (source.startsWith('rule:')) {
+    const ruleName = source.slice(5);
+    return `自动化：${automationsStore.displayName(ruleName)}`;
+  }
+  if (source.startsWith('ha:') || source === 'state_changed') return '设备实体变化';
+  return source;
+}
+
+function targetTitle(item: ActivityItem): string {
+  if (item.kind === 'scene') {
+    const scName = scenesStore.scenes.find((s) => s.id === item.action)?.name ?? item.action;
+    return `执行场景 · ${scName}`;
+  }
+  if (item.kind === 'automation') {
+    const ruleName = item.source.startsWith('rule:') ? item.source.slice(5) : item.action;
+    return `自动化 · ${automationsStore.displayName(ruleName)}`;
+  }
+  const dev = item.alias ? devicesStore.byAlias[item.alias] : undefined;
+  const devName = dev?.name ?? item.alias ?? '设备';
+  return `${devName} · ${formatActionChinese(item.action, item.params, dev?.type)}`;
+}
+
+function formatClock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function formatError(item: ActivityItem): string {
+  if (item.ok) return '成功';
+  if (item.message) return item.message;
+  return formatErrorMessage(item.error);
+}
+
+async function refresh(): Promise<void> {
+  try {
+    await activityStore.fetchActivity(50);
+  } catch {
+    // Error message is stored in activityStore.error
+  }
+}
+
+onMounted(() => {
+  if (!activityStore.items.length && !activityStore.loading) {
+    void refresh();
+  }
+  if (!automationsStore.loaded && !automationsStore.loading) {
+    void automationsStore.fetchAutomations().catch(() => {});
+  }
+});
+</script>
+
+<template>
+  <section class="activity-page">
+    <header class="page-head">
+      <div>
+        <h1>家庭动态</h1>
+        <p class="page-sub">最近动态记录，实时保留最新 200 条</p>
+      </div>
+      <div class="head-right">
+        <ConnectionPill />
+        <button
+          type="button"
+          class="refresh-btn"
+          :disabled="activityStore.loading"
+          aria-label="刷新家庭动态"
+          @click="refresh"
+        >
+          <MdiIcon :path="mdiRefresh" :size="18" />
+          <span>{{ activityStore.loading ? '刷新中…' : '刷新' }}</span>
+        </button>
+      </div>
+    </header>
+
+    <div v-if="activityStore.error" class="error-banner" role="alert">
+      <span>{{ activityStore.error }}</span>
+      <button
+        type="button"
+        class="retry-btn"
+        :disabled="activityStore.loading"
+        @click="refresh"
+      >
+        重试
+      </button>
+    </div>
+
+    <p v-if="activityStore.loading && !activityStore.items.length" class="empty-note">
+      正在加载动态记录…
+    </p>
+
+    <p v-else-if="!activityStore.items.length" class="empty-note">暂无动态记录</p>
+
+    <div v-else class="groups">
+      <section v-for="group in activityStore.groupedByDate" :key="group.dateKey" class="group">
+        <h2 class="group-title">{{ group.label }}</h2>
+        <ul class="entry-list">
+          <li
+            v-for="item in group.items"
+            :key="item.id"
+            class="entry-item"
+            :data-failed="!item.ok || undefined"
+          >
+            <div class="entry-main">
+              <p class="entry-target">{{ targetTitle(item) }}</p>
+              <p class="entry-meta tabular-nums">
+                <span>{{ formatClock(item.ts) }}</span>
+                <span>·</span>
+                <span>{{ formatSource(item.source) }}</span>
+                <span v-if="formatRelativeTime(item.ts)">· {{ formatRelativeTime(item.ts) }}</span>
+              </p>
+              <p v-if="!item.ok" class="entry-error">{{ formatError(item) }}</p>
+            </div>
+            <span class="entry-badge" :data-ok="item.ok || undefined">
+              {{ item.ok ? '成功' : '失败' }}
+            </span>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.activity-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.page-head h1 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+.page-sub {
+  margin-top: var(--space-1);
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+.head-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+}
+
+.refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.group-title {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+}
+
+.entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.entry-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.entry-item[data-failed] {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.entry-item[data-failed] .entry-badge {
+  background: var(--color-surface);
+}
+
+.entry-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.entry-target {
+  font-weight: 600;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.entry-meta {
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.entry-error {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--color-danger);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.entry-badge {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.error-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+
+.retry-btn {
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.empty-note {
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+
+.entry-badge[data-ok] {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+</style>

@@ -1,0 +1,161 @@
+"""FastAPI entry point.
+
+    uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000
+
+``create_app(settings)`` builds a fully wired app without connecting to anything; the HA
+connection task and SQLite are started in the lifespan. Pass ``ha_client_factory`` to inject a
+different client (it receives ``(settings, store, entity_ids)``).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI
+
+from app.api import routes, ws
+from app.api.auth import Authenticator, WebSocketAuthMiddleware, metrics_router, protect_credential_logs
+from app.automations.engine import AutomationEngine, discover_rules, required_entities
+from app.core.actions import ActionService
+from app.core.db import Database
+from app.core.event_bus import EventBus
+from app.core.ha_client import HAClient
+from app.core.mapper import DeviceMapper, load_scenes
+from app.core.state_store import StateStore
+from app.drivers import DriverRouter, HADriver
+from app.drivers.feyree import FeyreeDriver
+from app.logging_setup import configure_logging
+from app.services import Services
+from app.settings import Settings
+
+log = logging.getLogger(__name__)
+
+HAClientFactory = Callable[[Settings, StateStore, list[str]], Any]
+
+
+def default_ha_client_factory(settings: Settings, store: StateStore, entity_ids: list[str]) -> HAClient:
+    return HAClient(
+        settings.ha_url,
+        settings.ha_token,
+        store=store,
+        entity_ids=entity_ids or None,
+        ping_interval=settings.ha_ping_interval,
+        pong_timeout=settings.ha_pong_timeout,
+        call_timeout=settings.ha_call_timeout,
+        connect_timeout=settings.ha_connect_timeout,
+        backoff_base=settings.ha_backoff_base,
+        backoff_max=settings.ha_backoff_max,
+        rest_fallback=settings.ha_rest_fallback,
+    )
+
+
+def build_services(settings: Settings, ha_client_factory: HAClientFactory | None = None) -> Services:
+    bus = EventBus()
+    mapper = DeviceMapper.from_file(settings.devices_path)
+    scenes = load_scenes(settings.scenes_path, mapper)
+    store = StateStore(mapper, bus)
+    rules = discover_rules(settings.automations_dir) if settings.automations_enabled else []
+    # sun.sun is subscribed internally (sun triggers / darkness checks) even if not in devices.yaml
+    reload_enabled = settings.automations_enabled and settings.automations_reload
+    entity_ids = sorted(set(mapper.entity_ids()) | required_entities(rules, reload_enabled=reload_enabled))
+    ha_client = (ha_client_factory or default_ha_client_factory)(settings, store, entity_ids)
+    feyree = None
+    if settings.feyree_url:
+        feyree = FeyreeDriver(
+            settings.feyree_url, settings.feyree_token, store, mapper,
+            call_timeout=settings.feyree_call_timeout,
+            backoff_base=settings.feyree_backoff_base, backoff_max=settings.feyree_backoff_max,
+        )
+    elif mapper.entity_ids("feyree"):
+        log.warning("devices.yaml has source: feyree devices but FEYREE_URL is not set: they stay unavailable")
+    client = DriverRouter(HADriver(ha_client), mapper, feyree)
+    db = Database(settings.db_path)
+    tokens = settings.token_map()
+    if settings.auth_enabled and not tokens:
+        log.warning("no static admin tokens configured (API_TOKENS): token management is CLI-only")
+    if not settings.auth_enabled:
+        log.warning("frontend authentication is DISABLED")
+    services = Services(
+        settings=settings,
+        bus=bus,
+        mapper=mapper,
+        store=store,
+        client=client,
+        db=db,
+        actions=ActionService(client, mapper, db, bus, store),
+        auth=Authenticator(
+            tokens, settings.auth_enabled, db=db,
+            tailscale_auth_enabled=settings.tailscale_auth_enabled,
+            tailscale_trusted_proxies=settings.tailscale_trusted_proxies,
+        ),
+        scenes=scenes,
+    )
+    services.hub = ws.WSHub(services)
+    if settings.automations_enabled:
+        services.automations = AutomationEngine(
+            store=store,
+            mapper=mapper,
+            actions=services.actions,
+            db=db,
+            bus=bus,
+            scenes=scenes,
+            rules=rules,
+            timezone=settings.timezone,
+            default_timeout=settings.automations_timeout,
+            rules_dir=settings.automations_dir,
+            reload_enabled=reload_enabled,
+        )
+    return services
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    ha_client_factory: HAClientFactory | None = None,
+    start_ha: bool = True,
+) -> FastAPI:
+    """Application factory. ``start_ha=False`` skips the HA connection task (API-only tests)."""
+    settings = settings or Settings.load()
+    configure_logging(settings.log_level, settings.log_json)
+    protect_credential_logs()
+    services = build_services(settings, ha_client_factory)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        s = services
+        await s.db.connect()
+        s.hub.attach()
+        if s.automations is not None:
+            await s.automations.start()
+        if start_ha:
+            await s.client.start()
+        log.info("backend started: %d devices, HA at %s", len(s.mapper.aliases), settings.ha_url)
+        try:
+            yield
+        finally:
+            if start_ha:
+                await s.client.stop()
+            if s.automations is not None:
+                await s.automations.stop()
+            s.hub.detach()
+            await s.bus.aclose()
+            await s.db.close()
+
+    app = FastAPI(title="Smart Home Hub", version="0.1.0", lifespan=lifespan)
+    app.state.services = services
+    app.add_middleware(WebSocketAuthMiddleware, auth=services.auth)
+    app.include_router(routes.public_router)
+    app.include_router(routes.router)
+    app.include_router(routes.token_router)
+    app.include_router(metrics_router)
+    app.include_router(ws.router)
+    return app
+
+
+def __getattr__(name: str) -> Any:  # allows ``uvicorn app.main:app`` without import-time side effects
+    if name == "app":
+        return create_app()
+    raise AttributeError(name)

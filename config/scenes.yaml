@@ -1,0 +1,32 @@
+# Scenes: a list of actions on business aliases (same actions as the REST API).
+scenes:
+  - id: home
+    name: 回家
+    icon: mdi:home
+    actions:
+      - {device: living_room.ceiling_light, action: turn_on, params: {brightness: 80}}
+      - {device: living_room.decor_lights, action: turn_on}
+      - {device: living_room.hvac, action: set_target_temp, params: {temperature: 24}}
+  - id: away
+    name: 离家
+    icon: mdi:home-export-outline
+    actions:
+      - {device: living_room.ceiling_light, action: turn_off}
+      - {device: bedroom.bed_light, action: turn_off}
+      - {device: kitchen.lights, action: turn_off}
+      - {device: living_room.decor_lights, action: turn_off}
+  - id: sleep
+    name: 睡眠
+    icon: mdi:sleep
+    actions:
+      - {device: living_room.ceiling_light, action: turn_off}
+      - {device: kitchen.lights, action: turn_off}
+      - {device: living_room.decor_lights, action: turn_off}
+      - {device: living_room.curtain, action: close}
+      - {device: bedroom.bed_light, action: turn_on, params: {brightness: 10}}
+  - id: movie
+    name: 观影
+    icon: mdi:movie-open
+    actions:
+      - {device: living_room.ceiling_light, action: set_brightness, params: {brightness: 15}}
+      - {device: living_room.curtain, action: close}

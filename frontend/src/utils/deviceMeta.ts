@@ -1,0 +1,396 @@
+import {
+  mdiBattery,
+  mdiCarElectricOutline,
+  mdiCurtains,
+  mdiCurtainsClosed,
+  mdiDevices,
+  mdiDoorClosed,
+  mdiDoorOpen,
+  mdiEvStation,
+  mdiExitRun,
+  mdiFan,
+  mdiGarage,
+  mdiGauge,
+  mdiHomeExportOutline,
+  mdiHomeOutline,
+  mdiLightbulbOnOutline,
+  mdiLightbulbOutline,
+  mdiLightningBoltOutline,
+  mdiMotionSensor,
+  mdiMovieOpenOutline,
+  mdiRadioboxMarked,
+  mdiSleep,
+  mdiSmokeDetectorVariant,
+  mdiThermometer,
+  mdiThermostat,
+  mdiToggleSwitch,
+  mdiToggleSwitchOffOutline,
+  mdiWaterAlertOutline,
+  mdiWaterPercent,
+  mdiWeatherNight,
+} from '@mdi/js';
+import type {
+  BinarySensorDevice,
+  ClimateDevice,
+  CoverDevice,
+  Device,
+  EVChargerDevice,
+  FanDevice,
+  LightDevice,
+  SensorDevice,
+  SwitchDevice,
+  VehicleDevice,
+} from '@/api/types';
+
+export const HVAC_MODE_LABELS: Record<string, string> = {
+  off: '关',
+  heat: '制热',
+  cool: '制冷',
+  auto: '自动',
+  dry: '除湿',
+  fan_only: '送风',
+  heat_cool: '冷暖',
+};
+
+export const HVAC_ACTION_LABELS: Record<string, string> = {
+  cooling: '制冷中',
+  heating: '制热中',
+  idle: '待机',
+  off: '已关闭',
+  drying: '除湿中',
+  fan: '送风中',
+};
+
+export const FAN_MODE_LABELS: Record<string, string> = {
+  auto: '自动',
+  low: '低风',
+  on_low: '低风',
+  auto_low: '自动低风',
+  medium: '中风',
+  mid: '中风',
+  high: '高风',
+  on_high: '高风',
+  auto_high: '自动高风',
+  quiet: '静音',
+  off: '关闭',
+};
+
+const MDI_NAME_MAP: Record<string, string> = {
+  'mdi:lightbulb': mdiLightbulbOutline,
+  'mdi:lightbulb-on': mdiLightbulbOnOutline,
+  'mdi:ceiling-light': mdiLightbulbOutline,
+  'mdi:lamp': mdiLightbulbOutline,
+  'mdi:toggle-switch': mdiToggleSwitch,
+  'mdi:toggle-switch-off': mdiToggleSwitchOffOutline,
+  'mdi:thermostat': mdiThermostat,
+  'mdi:air-conditioner': mdiThermostat,
+  'mdi:curtains': mdiCurtains,
+  'mdi:curtains-closed': mdiCurtainsClosed,
+  'mdi:blinds': mdiCurtains,
+  'mdi:fan': mdiFan,
+  'mdi:thermometer': mdiThermometer,
+  'mdi:water-percent': mdiWaterPercent,
+  'mdi:battery': mdiBattery,
+  'mdi:motion-sensor': mdiMotionSensor,
+  'mdi:door-open': mdiDoorOpen,
+  'mdi:door-closed': mdiDoorClosed,
+  'mdi:water-alert': mdiWaterAlertOutline,
+  'mdi:smoke-detector': mdiSmokeDetectorVariant,
+  'mdi:home': mdiHomeOutline,
+  'mdi:home-export-outline': mdiHomeExportOutline,
+  'mdi:sleep': mdiSleep,
+  'mdi:weather-night': mdiWeatherNight,
+  'mdi:movie': mdiMovieOpenOutline,
+  'mdi:movie-open': mdiMovieOpenOutline,
+  'mdi:exit-run': mdiExitRun,
+  'mdi:flash': mdiLightningBoltOutline,
+  'mdi:lightning-bolt': mdiLightningBoltOutline,
+  'mdi:garage': mdiGarage,
+  'mdi:ev-station': mdiEvStation,
+  'mdi:car-electric': mdiCarElectricOutline,
+};
+
+export function resolveMdiName(icon: string | null | undefined): string | null {
+  if (!icon) return null;
+  const key = icon.trim().toLowerCase();
+  return MDI_NAME_MAP[key] ?? null;
+}
+
+export function resolveDeviceIcon(device: Device): string {
+  const custom = resolveMdiName(device.icon);
+  if (custom) return custom;
+
+  switch (device.type) {
+    case 'light':
+      return (device as LightDevice).on ? mdiLightbulbOnOutline : mdiLightbulbOutline;
+    case 'switch':
+      return (device as SwitchDevice).on ? mdiToggleSwitch : mdiToggleSwitchOffOutline;
+    case 'climate':
+      return mdiThermostat;
+    case 'cover': {
+      const cov = device as CoverDevice;
+      return cov.position === 0 || cov.state === 'closed' ? mdiCurtainsClosed : mdiCurtains;
+    }
+    case 'fan':
+      return mdiFan;
+    case 'ev_charger':
+      return mdiEvStation;
+    case 'vehicle':
+      return mdiCarElectricOutline;
+    case 'sensor': {
+      const dc = (device as SensorDevice).device_class ?? '';
+      if (dc === 'temperature') return mdiThermometer;
+      if (dc === 'humidity') return mdiWaterPercent;
+      if (dc === 'battery') return mdiBattery;
+      if (dc === 'power' || dc === 'energy') return mdiLightningBoltOutline;
+      return mdiGauge;
+    }
+    case 'binary_sensor': {
+      const b = device as BinarySensorDevice;
+      const dc = b.device_class ?? '';
+      if (dc === 'motion' || dc === 'occupancy' || dc === 'presence') return mdiMotionSensor;
+      if (dc === 'door' || dc === 'window' || dc === 'opening') {
+        return b.active ? mdiDoorOpen : mdiDoorClosed;
+      }
+      if (dc === 'moisture') return mdiWaterAlertOutline;
+      if (dc === 'smoke' || dc === 'gas') return mdiSmokeDetectorVariant;
+      return mdiRadioboxMarked;
+    }
+    default:
+      return mdiDevices;
+  }
+}
+
+export function resolveSceneIcon(icon: string | null | undefined): string {
+  return resolveMdiName(icon) ?? mdiLightningBoltOutline;
+}
+
+export function formatHvacMode(mode: string | null | undefined): string {
+  if (!mode) return '未知';
+  return HVAC_MODE_LABELS[mode] ?? mode;
+}
+
+export function formatHvacAction(action: string | null | undefined): string {
+  if (!action) return '';
+  return HVAC_ACTION_LABELS[action] ?? action;
+}
+
+export function formatFanMode(mode: string | null | undefined): string {
+  if (!mode) return '默认';
+  return FAN_MODE_LABELS[mode] ?? mode;
+}
+
+export function formatSensorValue(device: SensorDevice): string {
+  if (device.value === null || device.value === undefined || device.value === '') {
+    return '--';
+  }
+  const unit = device.unit ?? '';
+  if (typeof device.value === 'number' && Number.isFinite(device.value)) {
+    const rawPrecision = device.options?.precision;
+    const text =
+      typeof rawPrecision === 'number' && Number.isInteger(rawPrecision) && rawPrecision >= 0
+        ? device.value.toFixed(Math.min(6, rawPrecision))
+        : String(device.value);
+    return unit ? `${text}${unit}` : text;
+  }
+  const str = String(device.value);
+  return unit ? `${str}${unit}` : str;
+}
+
+export function formatBinarySensorState(device: BinarySensorDevice): string {
+  const dc = device.device_class ?? '';
+  if (dc === 'motion' || dc === 'occupancy' || dc === 'presence') {
+    return device.active ? '有人' : '无人';
+  }
+  if (dc === 'door' || dc === 'window' || dc === 'garage_door' || dc === 'opening') {
+    return device.active ? '开启' : '关闭';
+  }
+  if (dc === 'moisture') {
+    return device.active ? '有水' : '干燥';
+  }
+  if (dc === 'smoke' || dc === 'gas' || dc === 'problem') {
+    return device.active ? '告警' : '正常';
+  }
+  return device.active ? '触发' : '正常';
+}
+
+export function formatClimateTarget(device: ClimateDevice): string {
+  if (
+    device.mode === 'heat_cool' &&
+    typeof device.target_temp_low === 'number' &&
+    Number.isFinite(device.target_temp_low) &&
+    typeof device.target_temp_high === 'number' &&
+    Number.isFinite(device.target_temp_high)
+  ) {
+    return `${device.target_temp_low}–${device.target_temp_high}°`;
+  }
+  if (typeof device.target_temp === 'number' && Number.isFinite(device.target_temp)) {
+    return `${device.target_temp.toFixed(1)}°`;
+  }
+  return '--';
+}
+
+export function resolveTempRange(device: ClimateDevice): [number, number] {
+  const optRange = device.options?.temp_range;
+  if (
+    Array.isArray(optRange) &&
+    optRange.length === 2 &&
+    typeof optRange[0] === 'number' &&
+    typeof optRange[1] === 'number' &&
+    optRange[0] < optRange[1]
+  ) {
+    return [optRange[0], optRange[1]];
+  }
+  const min = device.min_temp ?? 16;
+  const max = device.max_temp ?? 30;
+  return min < max ? [min, max] : [16, 30];
+}
+
+export function resolveColorTempRange(device: LightDevice): [number, number] {
+  const min = device.min_color_temp_k ?? 2000;
+  const max = device.max_color_temp_k ?? 6500;
+  return min < max ? [min, max] : [2000, 6500];
+}
+
+export const CHARGER_STATUS_LABELS: Record<string, string> = {
+  charging: '充电中',
+  plugged_in: '已插枪',
+  waiting: '等待充电',
+  idle: '空闲',
+  available: '空闲',
+  unplugged: '未插枪',
+  completed: '已充满',
+  finished: '已充满',
+  fault: '故障',
+  error: '故障',
+  offline: '离线',
+};
+
+export function formatChargerStatus(status: string | null | undefined): string {
+  if (!status) return '未知';
+  return CHARGER_STATUS_LABELS[status] ?? status;
+}
+
+export function formatChargeDuration(seconds: number | null | undefined): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return '—';
+  const totalMins = Math.floor(seconds / 60);
+  if (totalMins < 60) return `${totalMins} 分钟`;
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return `${hours} 小时 ${mins} 分`;
+}
+
+export function formatVehicleCharging(charging: boolean | null | undefined): string {
+  if (charging === true) return '充电中';
+  if (charging === false) return '未充电';
+  return '—';
+}
+
+export function isControllableActive(device: Device): boolean {
+  if (device.type === 'switch' || device.type === 'light' || device.type === 'fan') {
+    return Boolean((device as SwitchDevice | LightDevice | FanDevice).on);
+  }
+  if (device.type === 'climate') {
+    const mode = (device as ClimateDevice).mode;
+    return Boolean(mode && mode !== 'off');
+  }
+  if (device.type === 'cover') {
+    const cov = device as CoverDevice;
+    return Boolean(cov.moving || (cov.position ?? 0) > 0);
+  }
+  if (device.type === 'ev_charger') {
+    return (device as EVChargerDevice).status === 'charging';
+  }
+  if (device.type === 'vehicle') {
+    return (device as VehicleDevice).charging === true;
+  }
+  return false;
+}
+
+export function formatActionChinese(
+  action: string,
+  params: Record<string, unknown> = {},
+  deviceType?: string,
+): string {
+  switch (action) {
+    case 'turn_on':
+      return typeof params.brightness === 'number'
+        ? `开启 · 亮度 ${params.brightness}%`
+        : '开启';
+    case 'turn_off':
+      return '关闭';
+    case 'toggle':
+      return '切换开关';
+    case 'set_brightness':
+      return typeof params.brightness === 'number'
+        ? `亮度 ${Math.round(params.brightness)}%`
+        : '调节亮度';
+    case 'set_color_temp':
+      return typeof params.color_temp_k === 'number'
+        ? `色温 ${Math.round(params.color_temp_k)}K`
+        : '调节色温';
+    case 'set_mode':
+      return typeof params.mode === 'string'
+        ? `模式：${formatHvacMode(params.mode)}`
+        : '切换模式';
+    case 'set_target_temp':
+      return typeof params.temperature === 'number'
+        ? `目标 ${params.temperature}°C`
+        : '调节温度';
+    case 'set_target_temp_range':
+      return typeof params.target_temp_low === 'number' &&
+        typeof params.target_temp_high === 'number'
+        ? `温度区间 ${params.target_temp_low}–${params.target_temp_high}°C`
+        : '调节温度区间';
+    case 'set_fan_mode':
+      return typeof params.fan_mode === 'string'
+        ? `风速：${formatFanMode(params.fan_mode)}`
+        : '切换风速';
+    case 'open':
+      return '打开';
+    case 'close':
+      return '关闭';
+    case 'stop':
+      return deviceType === 'ev_charger' ? '停止充电' : '停止';
+    case 'set_position':
+      return typeof params.position === 'number'
+        ? `开合度 ${Math.round(params.position)}%`
+        : '调节开合度';
+    case 'set_percentage':
+      return typeof params.percentage === 'number'
+        ? `风速 ${Math.round(params.percentage)}%`
+        : '调节风速';
+    case 'set_preset_mode':
+      return typeof params.preset_mode === 'string' ? `预设：${params.preset_mode}` : '切换预设';
+    case 'oscillate':
+      return params.oscillating === true ? '开启摇头' : '关闭摇头';
+    case 'set_direction':
+      return params.direction === 'reverse' ? '反转送风' : '正转送风';
+    case 'start':
+      return '开始充电';
+    case 'set_current':
+      return typeof params.current_a === 'number'
+        ? `电流限制 ${params.current_a}A`
+        : '调节充电电流';
+    case 'schedule':
+      return typeof params.delay_minutes === 'number'
+        ? `预约 ${params.delay_minutes} 分钟后启动`
+        : '预约延时充电';
+    case 'cancel_schedule':
+      return '取消预约充电';
+    case 'set_duration_limit':
+      return params.hours === 0
+        ? '充电时长不限时'
+        : typeof params.hours === 'number'
+          ? `充电限时 ${params.hours} 小时`
+          : '设置充电限时';
+    case 'set_target_soc':
+      return params.target_soc === null
+        ? '目标电量不限制'
+        : typeof params.target_soc === 'number'
+          ? `目标电量 ${params.target_soc}%`
+          : '设置目标电量';
+    default:
+      return action;
+  }
+}

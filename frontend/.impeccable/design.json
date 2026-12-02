@@ -1,0 +1,461 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T08:33:00Z",
+  "title": "Design System: 家 — 智能家居控制面板",
+  "extensions": {
+    "colorMeta": {
+      "hearth-terracotta": {
+        "role": "primary",
+        "displayName": "Hearth Terracotta",
+        "canonical": "#E85D2A",
+        "tonalRamp": ["#3D1407", "#62210C", "#8A3013", "#B5411B", "#E85D2A", "#F17F53", "#F6A989", "#FBE4DA"]
+      },
+      "hearth-terracotta-hover": {
+        "role": "primary",
+        "displayName": "Hearth Terracotta Hover",
+        "canonical": "#F06D3D",
+        "tonalRamp": ["#411708", "#682610", "#913718", "#BF4D25", "#F06D3D", "#F48D66", "#F8B397", "#FCE8DF"]
+      },
+      "hearth-terracotta-text": {
+        "role": "primary",
+        "displayName": "Hearth Terracotta Text",
+        "canonical": "#F48358",
+        "tonalRamp": ["#451D0F", "#6C2F1A", "#954326", "#C35B36", "#F48358", "#F7A17F", "#FAC2AA", "#FDECE4"]
+      },
+      "kiln-ember": {
+        "role": "primary",
+        "displayName": "Kiln Ember",
+        "canonical": "#C2410C",
+        "tonalRamp": ["#351003", "#561B05", "#7B2808", "#A0350A", "#C2410C", "#DF6330", "#F09B76", "#FBE2D6"]
+      },
+      "kiln-ember-hover": {
+        "role": "primary",
+        "displayName": "Kiln Ember Hover",
+        "canonical": "#A83709",
+        "tonalRamp": ["#2D0D02", "#4B1704", "#6C2206", "#8D2E08", "#A83709", "#CC5A2B", "#E69572", "#F9DFD4"]
+      },
+      "kiln-ember-text": {
+        "role": "primary",
+        "displayName": "Kiln Ember Text",
+        "canonical": "#A53408",
+        "tonalRamp": ["#2C0C02", "#491604", "#692005", "#892C07", "#A53408", "#C8562A", "#E39271", "#F8DDD2"]
+      },
+      "walnut-charcoal": {
+        "role": "neutral",
+        "displayName": "Walnut Charcoal",
+        "canonical": "#151311",
+        "tonalRamp": ["#0E0D0B", "#151311", "#24211E", "#3A3530", "#554E47", "#797067", "#ACA398", "#E6DFD6"]
+      },
+      "espresso-subtle": {
+        "role": "neutral",
+        "displayName": "Espresso Subtle",
+        "canonical": "#1D1A17",
+        "tonalRamp": ["#110F0D", "#1D1A17", "#2B2723", "#403A34", "#5C544C", "#80766D", "#B2A89D", "#EAE3DA"]
+      },
+      "espresso-surface": {
+        "role": "neutral",
+        "displayName": "Espresso Surface",
+        "canonical": "#221F1C",
+        "tonalRamp": ["#141210", "#221F1C", "#302C28", "#453F39", "#615951", "#857B72", "#B6ACA1", "#ECE6DD"]
+      },
+      "espresso-surface-active": {
+        "role": "neutral",
+        "displayName": "Espresso Surface Active",
+        "canonical": "#2B2622",
+        "tonalRamp": ["#181513", "#2B2622", "#3A342F", "#4F4841", "#6B6259", "#8E8378", "#BEB4A9", "#EFEAE2"]
+      },
+      "espresso-elevated": {
+        "role": "neutral",
+        "displayName": "Espresso Elevated",
+        "canonical": "#27231F",
+        "tonalRamp": ["#161411", "#27231F", "#36312C", "#4B443E", "#675E56", "#8A7F75", "#BAB0A5", "#EDE8E0"]
+      },
+      "walnut-hairline": {
+        "role": "neutral",
+        "displayName": "Walnut Hairline",
+        "canonical": "#38322C",
+        "tonalRamp": ["#1D1A17", "#2A2521", "#38322C", "#4E463F", "#6B6158", "#8F847A", "#BFB6AA", "#EFE9E2"]
+      },
+      "walnut-control-border": {
+        "role": "neutral",
+        "displayName": "Walnut Control Border",
+        "canonical": "#73685D",
+        "tonalRamp": ["#25211D", "#3A342E", "#524941", "#73685D", "#918579", "#AFA397", "#D1C8BE", "#F2EDE7"]
+      },
+      "oat-parchment": {
+        "role": "neutral",
+        "displayName": "Oat Parchment",
+        "canonical": "#F5F0E8",
+        "tonalRamp": ["#26231F", "#413C35", "#605950", "#847C70", "#AAA194", "#CDC5B9", "#EAE3D8", "#F5F0E8"]
+      },
+      "stone-muted": {
+        "role": "neutral",
+        "displayName": "Stone Muted",
+        "canonical": "#B8AEA1",
+        "tonalRamp": ["#24211D", "#3D3832", "#595249", "#786F64", "#988E82", "#B8AEA1", "#D8CFC4", "#F3EDE6"]
+      },
+      "stone-subtle": {
+        "role": "neutral",
+        "displayName": "Stone Subtle",
+        "canonical": "#9A8F82",
+        "tonalRamp": ["#221E1A", "#38332D", "#534C43", "#70675C", "#9A8F82", "#B7ADA0", "#D7CEC3", "#F2EDE6"]
+      },
+      "warm-oat": {
+        "role": "neutral",
+        "displayName": "Warm Oat",
+        "canonical": "#F3EFE7",
+        "tonalRamp": ["#26231F", "#403B34", "#5F574E", "#837B70", "#A9A093", "#CCC4B8", "#E6DFD4", "#F3EFE7"]
+      },
+      "stoneware-subtle": {
+        "role": "neutral",
+        "displayName": "Stoneware Subtle",
+        "canonical": "#E9E3D8",
+        "tonalRamp": ["#25221D", "#3F3932", "#5D554B", "#7E7568", "#A3998B", "#C6BDB0", "#E9E3D8", "#F6F2EB"]
+      },
+      "stoneware-surface": {
+        "role": "neutral",
+        "displayName": "Stoneware Surface",
+        "canonical": "#FDFBF7",
+        "tonalRamp": ["#272521", "#444039", "#656057", "#8B857B", "#B1ABA0", "#D4CEC4", "#EFECE5", "#FDFBF7"]
+      },
+      "stoneware-surface-active": {
+        "role": "neutral",
+        "displayName": "Stoneware Surface Active",
+        "canonical": "#FFFFFF",
+        "tonalRamp": ["#242424", "#424242", "#636363", "#878787", "#ACACAC", "#D0D0D0", "#EDEDED", "#FFFFFF"]
+      },
+      "stoneware-hairline": {
+        "role": "neutral",
+        "displayName": "Stoneware Hairline",
+        "canonical": "#DDD5C8",
+        "tonalRamp": ["#24211D", "#3D3730", "#5B5349", "#7C7266", "#A19688", "#C1B7A9", "#DDD5C8", "#F4EFE8"]
+      },
+      "stoneware-control-border": {
+        "role": "neutral",
+        "displayName": "Stoneware Control Border",
+        "canonical": "#8C8276",
+        "tonalRamp": ["#221E1B", "#39342D", "#534C43", "#70675C", "#8C8276", "#ABA196", "#CFC6BC", "#EFEAE3"]
+      },
+      "charcoal-ink": {
+        "role": "neutral",
+        "displayName": "Charcoal Ink",
+        "canonical": "#1C1916",
+        "tonalRamp": ["#100E0C", "#1C1916", "#2E2A26", "#45403A", "#635C54", "#888076", "#BAB2A7", "#EAE5DD"]
+      },
+      "umber-muted": {
+        "role": "neutral",
+        "displayName": "Umber Muted",
+        "canonical": "#574F46",
+        "tonalRamp": ["#1C1916", "#2E2A25", "#423C35", "#574F46", "#766D62", "#9A9085", "#C4BBB0", "#EEE9E2"]
+      },
+      "umber-subtle": {
+        "role": "neutral",
+        "displayName": "Umber Subtle",
+        "canonical": "#5F574D",
+        "tonalRamp": ["#1D1A17", "#302B26", "#474038", "#5F574D", "#7F7569", "#A3998C", "#CAC1B5", "#F0EBE4"]
+      },
+      "cool-glaze": {
+        "role": "secondary",
+        "displayName": "Cool Glaze",
+        "canonical": "#4FAEC2",
+        "tonalRamp": ["#0D2A31", "#16444E", "#216170", "#328395", "#4FAEC2", "#75C3D3", "#A4D9E4", "#DDF1F6"]
+      },
+      "deep-glaze": {
+        "role": "secondary",
+        "displayName": "Deep Glaze",
+        "canonical": "#156E82",
+        "tonalRamp": ["#08232A", "#0E3B46", "#156E82", "#28899E", "#48A6BB", "#77C1D1", "#ACDAE5", "#E0F2F6"]
+      },
+      "amber-heat": {
+        "role": "secondary",
+        "displayName": "Amber Heat",
+        "canonical": "#ECA043",
+        "tonalRamp": ["#382005", "#5B360B", "#834F12", "#B26F1E", "#ECA043", "#F1B76B", "#F6CF99", "#FCECD6"]
+      },
+      "ochre-heat": {
+        "role": "secondary",
+        "displayName": "Ochre Heat",
+        "canonical": "#A85C08",
+        "tonalRamp": ["#2D1602", "#4B2604", "#6E3A06", "#A85C08", "#C87822", "#DE9B50", "#EDC18B", "#FBE8CE"]
+      },
+      "sage-ok": {
+        "role": "semantic",
+        "displayName": "Sage OK",
+        "canonical": "#4BB57D",
+        "tonalRamp": ["#0C2C1B", "#15492E", "#216A44", "#318E5E", "#4BB57D", "#72C89B", "#A2DCC0", "#DDF4E8"]
+      },
+      "forest-ok": {
+        "role": "semantic",
+        "displayName": "Forest OK",
+        "canonical": "#16663F",
+        "tonalRamp": ["#082315", "#0E3C25", "#16663F", "#248656", "#42A574", "#70C199", "#A7DBC1", "#DFF3E9"]
+      },
+      "honey-warn": {
+        "role": "semantic",
+        "displayName": "Honey Warn",
+        "canonical": "#E6A832",
+        "tonalRamp": ["#372304", "#5A3B08", "#81560E", "#B1781A", "#E6A832", "#EDBD60", "#F4D493", "#FBEFD3"]
+      },
+      "bronze-warn": {
+        "role": "semantic",
+        "displayName": "Bronze Warn",
+        "canonical": "#7D4D00",
+        "tonalRamp": ["#251500", "#412700", "#5F3A00", "#7D4D00", "#A46B11", "#C68F3B", "#E0B97C", "#F7E6CA"]
+      },
+      "vermilion-danger": {
+        "role": "semantic",
+        "displayName": "Vermilion Danger",
+        "canonical": "#F57B72",
+        "tonalRamp": ["#41120F", "#681F1A", "#932D27", "#C2453D", "#F57B72", "#F79B94", "#FABEB9", "#FDE7E5"]
+      },
+      "crimson-danger": {
+        "role": "semantic",
+        "displayName": "Crimson Danger",
+        "canonical": "#B0241B",
+        "tonalRamp": ["#320806", "#53100C", "#791812", "#B0241B", "#D1463D", "#E4746C", "#F1ACA7", "#FCE0DE"]
+      },
+      "circadian-night-bg": {
+        "role": "neutral",
+        "displayName": "Circadian Night Bg",
+        "canonical": "#110F0D",
+        "tonalRamp": ["#0A0907", "#110F0D", "#201D1A", "#35302B", "#4F4841", "#736960", "#A69B90", "#E5DDD2"]
+      },
+      "circadian-night-accent": {
+        "role": "primary",
+        "displayName": "Circadian Night Accent",
+        "canonical": "#DC5827",
+        "tonalRamp": ["#391306", "#5D200C", "#832F12", "#AC411A", "#DC5827", "#E67950", "#F0A587", "#FAE3D9"]
+      },
+      "circadian-light-bg": {
+        "role": "neutral",
+        "displayName": "Circadian Light Bg",
+        "canonical": "#EAE3D5",
+        "tonalRamp": ["#25221C", "#3F3A31", "#5D5549", "#7F7566", "#A49988", "#C8BEB0", "#EAE3D5", "#FAF6EE"]
+      }
+    },
+    "typographyMeta": {
+      "kiosk-clock": {
+        "displayName": "Kiosk Clock",
+        "purpose": "Wall-mounted Kiosk burn-in screensaver primary time readout."
+      },
+      "display": {
+        "displayName": "Display",
+        "purpose": "Device detail stage hero numeric readouts (target temperature, brightness %, cover position %)."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Top-level view headings and home greeting."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings, dialog titles, and device group headers."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Device labels, scene summaries, and dialog descriptions."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Buttons, navigation items, segmented pills, and status metadata."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Kiosk pairing URLs and diagnostic counters."
+      }
+    },
+    "shadows": [
+      {
+        "name": "tile-active-dark",
+        "value": "0 8px 24px -8px rgba(0, 0, 0, 0.45)",
+        "purpose": "Subtle ambient grounding under active tiles and login panel in dark mode."
+      },
+      {
+        "name": "tile-active-light",
+        "value": "0 8px 20px -10px rgba(28, 25, 22, 0.16)",
+        "purpose": "Whisper-soft ambient shadow under active stoneware tiles in light mode."
+      },
+      {
+        "name": "sheet-dark",
+        "value": "0 20px 48px -12px rgba(0, 0, 0, 0.65)",
+        "purpose": "High-contrast elevation for modal dialogs and bottom sheets in dark mode."
+      },
+      {
+        "name": "sheet-light",
+        "value": "0 20px 44px -14px rgba(28, 25, 22, 0.24)",
+        "purpose": "Clean sheet elevation on light stoneware backgrounds."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent)",
+        "purpose": "Universal high-contrast keyboard focus outline across both themes."
+      }
+    ],
+    "motion": [
+      {
+        "name": "duration-fast",
+        "value": "140ms",
+        "purpose": "Button presses, switch thumb slides, tick transitions, and hover feedback."
+      },
+      {
+        "name": "duration-base",
+        "value": "200ms",
+        "purpose": "Segmented control indicator translate3d slide, curtains, and lamp intensity shifts."
+      },
+      {
+        "name": "duration-sheet",
+        "value": "240ms",
+        "purpose": "Modal dialogs, sheets, and toast Notification enter/exit transitions."
+      },
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Decisive deceleration curve shared by all interactive transitions."
+      },
+      {
+        "name": "slider-throttle",
+        "value": "200ms",
+        "purpose": "Throttle cadence for continuous dimmer, color temperature, fan speed, and cover drags."
+      },
+      {
+        "name": "screensaver-burnin-drift",
+        "value": "45s linear infinite alternate",
+        "purpose": "Slow orbital OLED/LCD burn-in protection drift paused automatically under reduced-motion."
+      }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "375px", "note": "Single-column header & 2-col tile grid with fixed 64px bottom tabbar." },
+      { "name": "tablet", "value": "640px", "note": "3-col device grid and unrestricted horizontal scene strip." },
+      { "name": "desktop-rail", "value": "900px", "note": "220px left rail replaces bottom tabbar; Home adopts 1.15fr/0.85fr split and Detail 1.05fr/1fr." },
+      { "name": "detail-max", "value": "1080px", "note": "Max container width for device detail view." },
+      { "name": "wide", "value": "1160px", "note": "Max container width for standard dashboard views." },
+      { "name": "kiosk", "value": "[data-kiosk='true']", "note": "2-3m wall mode: 1.25x type scale, 52px min touch target, 120px min tile height." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main confirmation and scene execution action button.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\">执行场景</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch-min, 44px); padding: 0 18px; border: none; border-radius: var(--radius-pill, 9999px); background: var(--color-accent, #E85D2A); color: var(--color-accent-ink, #151311); font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1); }\n.ds-btn-primary:hover { background: var(--color-accent-hover, #F06D3D); }\n.ds-btn-primary:focus-visible { outline: 2px solid transparent; box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Secondary toolbar and settings action pill.",
+      "html": "<button type=\"button\" class=\"ds-btn-ghost\">刷新诊断</button>",
+      "css": ".ds-btn-ghost { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch-min, 44px); padding: 0 16px; border: 1px solid var(--color-border-control, #73685D); border-radius: var(--radius-pill, 9999px); background: var(--color-bg-subtle, #1D1A17); color: var(--color-ink, #F5F0E8); font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: border-color 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms cubic-bezier(0.16, 1, 0.3, 1); }\n.ds-btn-ghost:hover { background: var(--color-surface-active, #2B2622); }\n.ds-btn-ghost:focus-visible { outline: 2px solid transparent; box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }"
+    },
+    {
+      "name": "Device Tile (Active)",
+      "kind": "card",
+      "refersTo": "device-tile-active",
+      "description": "Mi Home split-hit device tile with navigation surface and sibling power circle.",
+      "html": "<div class=\"ds-tile\"><button type=\"button\" class=\"ds-tile-open\"><span class=\"ds-tile-icon\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"currentColor\"><path d=\"M20,11H23V13H20V11M1,11H4V13H1V11M13,1V4H11V1H13M4.92,3.5L7.05,5.64L5.63,7.05L3.5,4.93L4.92,3.5M16.95,5.63L19.07,3.5L20.5,4.93L18.37,7.05L16.95,5.63M12,6A6,6 0 0,1 18,12C18,14.22 16.79,16.16 15,17.2V19A1,1 0 0,1 14,20H10A1,1 0 0,1 9,19V17.2C7.21,16.16 6,14.22 6,12A6,6 0 0,1 12,6M14,21V22A1,1 0 0,1 13,23H11A1,1 0 0,1 10,22V21H14M11,18H13V15.87C14.73,15.43 16,13.86 16,12A4,4 0 0,0 12,8A4,4 0 0,0 8,12C8,13.86 9.27,15.43 11,15.87V18Z\"/></svg></span><span class=\"ds-tile-title\">吸顶灯</span><span class=\"ds-tile-status\">客厅 · 开启 · 亮度 72%</span></button><button type=\"button\" class=\"ds-tile-power\" aria-pressed=\"true\" aria-label=\"关闭吸顶灯\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"currentColor\"><path d=\"M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13\"/></svg></button></div>",
+      "css": ".ds-tile { position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 112px; border-radius: var(--radius-md, 16px); border: 1px solid rgba(232, 93, 42, 0.45); background: radial-gradient(circle at 20% 0%, rgba(232, 93, 42, 0.16), transparent 62%), var(--color-surface-active, #2B2622); box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.45); }\n.ds-tile-open { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; padding: 14px 66px 14px 14px; border: none; background: transparent; color: var(--color-ink, #F5F0E8); text-align: left; cursor: pointer; border-radius: var(--radius-md, 16px); }\n.ds-tile-open:focus-visible { outline: 2px solid transparent; box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }\n.ds-tile-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--color-accent-soft, rgba(232, 93, 42, 0.16)); color: var(--color-accent-text, #F48358); margin-bottom: 6px; }\n.ds-tile-title { font-size: 1rem; font-weight: 600; }\n.ds-tile-status { font-size: 0.75rem; color: var(--color-accent-text, #F48358); font-variant-numeric: tabular-nums; }\n.ds-tile-power { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 9999px; border: 1px solid var(--color-accent, #E85D2A); background: var(--color-accent, #E85D2A); color: var(--color-accent-ink, #151311); cursor: pointer; transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1); }\n.ds-tile-power:hover { transform: scale(1.04); }\n.ds-tile-power:focus-visible { outline: 2px solid transparent; box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }"
+    },
+    {
+      "name": "Scene Chip",
+      "kind": "chip",
+      "refersTo": "scene-chip",
+      "description": "Split-action capsule triggering a home scene or opening its member actions.",
+      "html": "<div class=\"ds-scene-chip\"><button type=\"button\" class=\"ds-scene-run\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"currentColor\"><path d=\"M12 5.69L17 10.19V18H15V12H9V18H7V10.19L12 5.69M12 3L2 12H5V20H11V14H13V20H19V12H22\"/></svg><span>回家</span></button><button type=\"button\" class=\"ds-scene-more\" aria-label=\"查看回家详情\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"currentColor\"><path d=\"M16,12A2,2 0 0,1 18,10A2,2 0 0,1 20,12A2,2 0 0,1 18,14A2,2 0 0,1 16,12M10,12A2,2 0 0,1 12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12M4,12A2,2 0 0,1 6,10A2,2 0 0,1 8,12A2,2 0 0,1 6,14A2,2 0 0,1 4,12Z\"/></svg></button></div>",
+      "css": ".ds-scene-chip { display: inline-flex; align-items: stretch; border-radius: var(--radius-pill, 9999px); border: 1px solid var(--color-border, #38322C); background: var(--color-surface, #221F1C); }\n.ds-scene-run { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px 0 14px; border: none; border-radius: 9999px 0 0 9999px; background: transparent; color: var(--color-ink, #F5F0E8); font-size: 0.875rem; font-weight: 500; cursor: pointer; }\n.ds-scene-run:hover { background: var(--color-surface-active, #2B2622); }\n.ds-scene-more { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: none; border-left: 1px solid var(--color-border, #38322C); border-radius: 0 9999px 9999px 0; background: transparent; color: var(--color-ink-muted, #B8AEA1); cursor: pointer; }\n.ds-scene-more:hover { background: var(--color-surface-active, #2B2622); color: var(--color-ink, #F5F0E8); }\n.ds-scene-run:focus-visible, .ds-scene-more:focus-visible { outline: 2px solid transparent; box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }"
+    },
+    {
+      "name": "Tick Slider",
+      "kind": "custom",
+      "refersTo": "slider-thumb",
+      "description": "Hardware-tactile dimmer and thermostat range control with calibrated ruler ticks and min/max bounds.",
+      "html": "<div class=\"ds-slider\"><div class=\"ds-slider-head\"><span>亮度调节</span><span class=\"ds-slider-val\">72%</span></div><div class=\"ds-ruler\" aria-hidden=\"true\"><i class=\"major\"></i><i></i><i></i><i></i><i></i><i class=\"major\"></i><i></i><i></i><i></i><i></i><i class=\"major\"></i></div><div class=\"ds-track\" role=\"slider\" tabindex=\"0\" aria-label=\"亮度调节\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"72\"><span class=\"ds-fill\" style=\"width:72%\"></span><span class=\"ds-thumb\" style=\"left:72%\"></span></div><div class=\"ds-bounds\"><span>0%</span><span>100%</span></div></div>",
+      "css": ".ds-slider { padding: 14px 16px; border-radius: var(--radius-md, 16px); border: 1px solid var(--color-border, #38322C); background: var(--color-bg-subtle, #1D1A17); color: var(--color-ink, #F5F0E8); }\n.ds-slider-head { display: flex; justify-content: space-between; font-size: 0.875rem; color: var(--color-ink-muted, #B8AEA1); margin-bottom: 10px; }\n.ds-slider-val { font-weight: 600; color: var(--color-ink, #F5F0E8); font-variant-numeric: tabular-nums; }\n.ds-ruler { display: flex; justify-content: space-between; align-items: flex-end; height: 12px; margin-bottom: 10px; padding: 0 6px; }\n.ds-ruler i { display: block; width: 1px; height: 6px; background: var(--color-border-control, #73685D); }\n.ds-ruler i.major { height: 11px; background: var(--color-ink-subtle, #9A8F82); }\n.ds-track { position: relative; height: 12px; border-radius: 9999px; background: var(--color-surface, #221F1C); border: 1px solid var(--color-border-control, #73685D); cursor: pointer; }\n.ds-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 9999px; background: var(--color-accent, #E85D2A); }\n.ds-thumb { position: absolute; top: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); border-radius: 9999px; background: var(--color-accent, #E85D2A); border: 3px solid var(--color-surface-active, #2B2622); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }\n.ds-track:focus-visible .ds-thumb { box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }\n.ds-bounds { display: flex; justify-content: space-between; margin-top: 8px; font-size: 11px; color: var(--color-ink-subtle, #9A8F82); font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Password Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Token entry input with visibility toggle and high-contrast focus ring.",
+      "html": "<div class=\"ds-field\"><label for=\"ds-tok\" class=\"ds-field-label\">访问令牌</label><div class=\"ds-pw-box\"><input id=\"ds-tok\" type=\"password\" class=\"ds-pw-input\" placeholder=\"输入配置中的访问令牌\" /><button type=\"button\" class=\"ds-pw-toggle\" aria-label=\"显示访问令牌\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"currentColor\"><path d=\"M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9M12,4.5C17,4.5 21.27,7.61 23,12C21.27,16.39 17,19.5 12,19.5C7,19.5 2.73,16.39 1,12C2.73,7.61 7,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C15.76,17.5 19.17,15.36 20.82,12C19.17,8.64 15.76,6.5 12,6.5C8.24,6.5 4.83,8.64 3.18,12Z\"/></svg></button></div></div>",
+      "css": ".ds-field-label { display: block; margin-bottom: 8px; font-size: 0.875rem; font-weight: 500; color: var(--color-ink, #F5F0E8); }\n.ds-pw-box { display: flex; align-items: center; min-height: 48px; padding-inline: 12px 4px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--color-border-control, #73685D); background: var(--color-bg-subtle, #1D1A17); }\n.ds-pw-box:has(input:focus-visible) { outline: 2px solid transparent; box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }\n.ds-pw-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--color-ink, #F5F0E8); font-size: 1rem; outline: none; }\n.ds-pw-toggle { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: none; border-radius: 8px; background: transparent; color: var(--color-ink-muted, #B8AEA1); cursor: pointer; }\n.ds-pw-toggle:hover { color: var(--color-ink, #F5F0E8); background: var(--color-surface, #221F1C); }"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "chip",
+      "refersTo": "segmented-item-active",
+      "description": "Settings appearance selector using elevated surface plate over recessed channel.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\" aria-label=\"选择颜色主题\"><button type=\"button\" role=\"radio\" aria-checked=\"false\" class=\"ds-seg-item\">跟随系统</button><button type=\"button\" role=\"radio\" aria-checked=\"true\" class=\"ds-seg-item\">浅色器物</button><button type=\"button\" role=\"radio\" aria-checked=\"false\" class=\"ds-seg-item\">深色胡桃</button></div>",
+      "css": ".ds-seg { display: inline-grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--color-border, #38322C); background: var(--color-bg-subtle, #1D1A17); gap: 2px; }\n.ds-seg-item { min-height: 44px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-xs, 6px); background: transparent; color: var(--color-ink-muted, #B8AEA1); font-size: 0.875rem; cursor: pointer; transition: color 140ms cubic-bezier(0.16, 1, 0.3, 1); }\n.ds-seg-item[aria-checked=\"true\"] { background: var(--color-surface-active, #2B2622); border-color: var(--color-border, #38322C); color: var(--color-ink, #F5F0E8); font-weight: 600; box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.16); }\n.ds-seg-item:focus-visible { outline: 2px solid transparent; box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }"
+    },
+    {
+      "name": "Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Desktop side-rail destination link with crisp active container and border.",
+      "html": "<a href=\"#\" class=\"ds-nav-link\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"currentColor\"><path d=\"M12 5.69L17 10.19V18H15V12H9V18H7V10.19L12 5.69M12 3L2 12H5V20H11V14H13V20H19V12H22\"/></svg><span>首页</span></a>",
+      "css": ".ds-nav-link { display: inline-flex; align-items: center; gap: 12px; min-width: 180px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-sm, 10px); border: 1px solid transparent; text-decoration: none; color: var(--color-ink-muted, #B8AEA1); font-size: 0.875rem; font-weight: 600; }\n.ds-nav-link:hover { background: var(--color-surface, #221F1C); color: var(--color-ink, #F5F0E8); }\n.ds-nav-link[aria-current=\"page\"] { background: var(--color-surface-active, #2B2622); border-color: var(--color-border, #38322C); color: var(--color-ink, #F5F0E8); }\n.ds-nav-link:focus-visible { outline: 2px solid transparent; box-shadow: var(--ring-focus, 0 0 0 2px #151311, 0 0 0 4px #E85D2A); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "暖木声学与器物志",
+    "overview": "本系统以居家日常操控（Operate 模式）为唯一中心，把智能家居面板打造成一件贴合掌心或挂在墙面的哑光器物：夜间不刺眼、日间不发灰、待机状态自然退后，仅将当下正在点亮、制冷、制热或移动中的物理设备温和地推到视觉前景。\n\n界面不模仿极客运维后台，拒绝密集仪表盘、霓虹光环和无止境的数据堆砌；它服务于家中的每一位成员——在 1 秒内看清哪些灯开着、空调设在多少度、中枢是否在线，并在单指轻触后立即给出与物理设备一致的即时反馈与可信纠错。工程上采用原生 CSS 自定义属性、`@ui-sdk/vue` 无头原语桥接层与 Vue Scoped CSS，无 Tailwind 运行时依赖，全量初始入口产物控制在 80 KB gzip 以内。",
+    "keyCharacteristics": [
+      "**双极温润材质**：深色采用核桃木炭底色（#151311），浅色采用温润陶石器面（#F3EFE7），并借助 CSS `light-dark()` 与显式 `[data-theme]` 同步切换。",
+      "**活跃聚焦（Active-Trace Emphasis）**：熄灭与待机设备沉入安静卡面，唯开启设备提亮至激活表面并叠加柔光或状态底色，让全屋状态一扫即明。",
+      "**米家式拆分热区（Split Hit Area）**：列表卡片整面点击进入二级物理级控制详情页，右上角独立圆形开关（`≥ 44px × 44px`）一键直控且绝不嵌套按钮。",
+      "**真实物理映射模型**：二级页内建灯光束光角、空调导风叶与扇形刻度弧、双开窗帘日照透光量、风扇叶片转速 SVG 模型，随拖拽平滑联动。",
+      "**壁挂 Kiosk 与夜间生理节律**：支持 `2–3m` 视距放大（`1.25×`）、防烧屏微幅漂移时钟屏保及深浅双主题夜间柔和衰减。"
+    ],
+    "rules": [
+      {
+        "name": "The Active-Trace Emphasis Rule.",
+        "body": "首页与房间网格中的关闭或只读卡片保持扁平静置，唯开启中的灯光、运行中的空调、运动中的窗帘或运行中风扇启用激活表面与局部氛围光斑，且单屏高饱和强调色面积严格克制在 10% 以下。",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast-Locked Status Badge Rule.",
+        "body": "动态列表与 Toast 中的状态徽章绝不把低透明彩色字直接叠在同色浅底上产生糊边；失败卡片内的徽章固定回落至实心器皿表层背景（`var(--color-surface)`）搭配锁定对比度的语义文字色。",
+        "section": "colors"
+      },
+      {
+        "name": "The Circadian Attenuation Rule.",
+        "body": "生理柔光模式同时支持深色（降低峰值对比至 `#E5DDD2`/`#110F0D`）与浅色（收敛刺眼纯白至羊皮纸 `#EAE3D5`/`#F6F1E6`），确保夜间任何主题开关均产生可感降眩效果。",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Live-Readout Rule.",
+        "body": "所有会随滑动、计时或 WebSocket 推送高频变化的数字（室温、目标温度、亮度%、色温 K、开合%、时钟、功耗与诊断率）必须声明 `tabular-nums`，杜绝数值跳变引发左右抖动或核心指标布局偏移。",
+        "section": "typography"
+      },
+      {
+        "name": "The Fixed-Cell State Glyphs Rule.",
+        "body": "卡片右上角电源按钮/状态位宽度与位置固定（`min-width: var(--touch-min)`，`flex-shrink: 0`），状态文字更新、Pending 呼吸印记（通过 `::after` 伪元素描边实现）或能力徽标切换绝不改变兄弟节点几何尺寸（实测核心路由 Lighthouse `CLS = 0`）。",
+        "section": "layout"
+      },
+      {
+        "name": "The Mi Home Split Hit-Area Rule.",
+        "body": "控制类设备卡片内部严格划分为两个平级 `<button>`——主信息区负责导航进入详情，右上角独立开关按钮（`@click.stop`）负责即时切换，严禁出现 `<button>` 内嵌 `<button>` 的非法语义或误触冲突。",
+        "section": "layout"
+      },
+      {
+        "name": "The Tonal Calm Rule.",
+        "body": "静态信息卡、诊断折叠框、设置列表条目、次级胶囊在静止态不使用阴影，通过浅色层差与 `1px solid var(--color-border)` 维持器皿般的平整桌感。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** 对所有交互控件强制保底 `min-height: var(--touch-min)`（日常 `44px`，Kiosk `52px`），长文本容器配置 `min-width: 0; overflow-wrap: anywhere;`。",
+      "**Do** 在离线（`ha_connected === false` 或 `available === false`）与失败态展示明确文本印记和可点击“重试/重新加载”路径，区分加载骨架、无数据和网络报错三类状态。",
+      "**Do** 为所有异步渲染图表（`SensorHistoryChart` uPlot）通过 DOM 探针解析 CSS `light-dark()` 变量，并监听主题、夜间模式与容器尺寸实时重绘。",
+      "**Do** 使用 `tabular-nums` 对齐所有数值、读数、时钟与百分比进度标签。"
+    ],
+    "donts": [
+      "**Don't** 在卡片外层交互按钮内部嵌套另一个 `<button>`（如开关圆钮或场景细节热区）。",
+      "**Don't** 对整张离线卡片强加 `opacity: 0.48` 整体半透明导致名称与图标低于对比度下限；改用暗沉表面+虚线框配合柔和图标衰减。",
+      "**Don't** 在侧栏、底栏、设置卡片或卡片内容区使用截断重点信息或隐藏焦点的 `overflow: hidden`；焦点环必须完整可见。",
+      "**Don't** 使用 `border-left: 4px solid` 作为卡片/Toast 强调条纹，改用完整闭合描边与克制柔底色表达状态。",
+      "**Don't** 在生产源码中使用任何 `entity_id`、底层运维缩写或虚假连续轮询（全部动作经统一别名与能力表驱动）。"
+    ]
+  }
+}

@@ -1,0 +1,259 @@
+"""REST API (PLAN.md 7.1). Everything under ``/api`` requires a bearer token; ``/health`` does not."""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from app.api.auth import Principal, issue_device_token, require_admin, require_auth
+from app.core.actions import ActionResult
+from app.core.ha_client import HAError
+from app.services import Services
+
+public_router = APIRouter()
+router = APIRouter(prefix="/api", dependencies=[Depends(require_auth)])
+token_router = APIRouter(prefix="/api/tokens", dependencies=[Depends(require_admin)])
+
+
+def svc(request: Request) -> Services:
+    return request.app.state.services
+
+
+class DeviceTokenCreate(BaseModel):
+    name: str
+
+
+@token_router.get("")
+async def list_device_tokens(request: Request) -> list[dict[str, Any]]:
+    return await svc(request).db.list_device_tokens()
+
+
+@token_router.post("", status_code=201)
+async def create_device_token(
+    request: Request, response: Response, body: DeviceTokenCreate
+) -> dict[str, Any]:
+    try:
+        issued = await issue_device_token(svc(request).db, body.name)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return issued
+
+
+@token_router.delete("/{token_id}", status_code=204)
+async def revoke_device_token(request: Request, token_id: int = Path(ge=1, le=2**63 - 1)) -> Response:
+    if not await svc(request).db.revoke_device_token(token_id):
+        raise HTTPException(404, detail="device token not found")
+    return Response(status_code=204)
+
+
+def _action_response(result: ActionResult) -> JSONResponse:
+    return JSONResponse(result.to_dict(), status_code=result.http_status)
+
+
+# ---------------------------------------------------------------------------- health
+def health_payload(s: Services) -> dict[str, Any]:
+    last_event = s.store.last_event_at
+    client = s.client
+    connected = bool(s.store.ha_connected)
+    return {
+        # HTTP stays 200 either way: the docker healthcheck is about backend liveness only
+        "status": "ok" if connected else "degraded",
+        "ha_connected": connected,
+        "ha_auth_failed": bool(getattr(client, "auth_failed", False)),
+        "ha_version": getattr(client, "ha_version", None),
+        "last_ha_event": (
+            datetime.fromtimestamp(last_event, tz=timezone.utc).isoformat() if last_event else None
+        ),
+        "ha_reconnects": getattr(client, "connect_count", 0),
+        "ha_disconnects": getattr(client, "disconnect_count", 0),
+        "ha_last_error": getattr(client, "last_error", None),
+        "calls_total": getattr(client, "calls_total", 0),
+        "calls_failed": getattr(client, "calls_failed", 0),
+        "devices": len(s.mapper.aliases),
+        "uptime_s": round(time.time() - s.started_at, 1),
+    }
+
+
+@public_router.get("/health")
+@public_router.get("/api/health")
+async def health(request: Request) -> dict[str, Any]:
+    return health_payload(svc(request))
+
+
+# ---------------------------------------------------------------------------- rooms / devices
+@router.get("/rooms")
+async def list_rooms(request: Request) -> list[dict[str, Any]]:
+    return svc(request).mapper.rooms_list()
+
+
+@router.get("/devices")
+async def list_devices(request: Request) -> dict[str, dict[str, Any]]:
+    """``{alias: device}`` (same shape as ``devices`` in the WS snapshot)."""
+    return svc(request).store.device_states()
+
+
+@router.get("/devices/{alias}")
+async def get_device(alias: str, request: Request) -> dict[str, Any]:
+    state = svc(request).store.device_state(alias)
+    if state is None:
+        raise HTTPException(404, f"unknown device '{alias}'")
+    return state
+
+
+@router.post("/devices/{alias}/actions/{action}")
+async def run_action(
+    alias: str,
+    action: str,
+    request: Request,
+    params: dict[str, Any] | None = Body(default=None),
+    principal: Principal = Depends(require_auth),
+) -> JSONResponse:
+    result = await svc(request).actions.execute(alias, action, params or {}, source=f"user:{principal.name}")
+    return _action_response(result)
+
+
+# ---------------------------------------------------------------------------- history
+def downsample(entries: list[dict[str, Any]], max_points: int = 240) -> list[dict[str, Any]]:
+    """Bucket-average numeric history; non-numeric states are returned as-is (capped)."""
+    points: list[tuple[float, Any]] = []
+    for e in entries:
+        t = e.get("lu") or e.get("lc") or e.get("last_updated") or e.get("last_changed")
+        s = e.get("s", e.get("state"))
+        if t is None:
+            continue
+        if isinstance(t, str):
+            try:
+                t = datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+        points.append((float(t), s))
+    numeric: list[tuple[float, float]] = []
+    for t, s in points:
+        try:
+            numeric.append((t, float(s)))
+        except (TypeError, ValueError):
+            numeric = []
+            break
+    if numeric:
+        if len(numeric) <= max_points:
+            return [{"t": t, "v": v} for t, v in numeric]
+        size = len(numeric) / max_points
+        out = []
+        for i in range(max_points):
+            chunk = numeric[int(i * size) : int((i + 1) * size)]
+            if chunk:
+                out.append({"t": chunk[0][0], "v": round(sum(v for _, v in chunk) / len(chunk), 3)})
+        return out
+    return [{"t": t, "s": s} for t, s in points[-max_points:]]
+
+
+@router.get("/devices/{alias}/history")
+async def device_history(alias: str, request: Request, hours: float = Query(24, gt=0, le=24 * 30)) -> dict[str, Any]:
+    s = svc(request)
+    cfg = s.mapper.get(alias)
+    if cfg is None:
+        raise HTTPException(404, f"unknown device '{alias}'")
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(hours=hours)
+    try:
+        result = await s.client.send_command(
+            {
+                "type": "history/history_during_period",
+                "start_time": start.isoformat(),
+                "end_time": end.isoformat(),
+                "entity_ids": [cfg.entity],
+                "minimal_response": True,
+                "no_attributes": True,
+                "significant_changes_only": False,
+            },
+            timeout=15.0,
+        )
+    except HAError as exc:
+        raise HTTPException(502, f"history unavailable: {exc}") from exc
+    entries = (result or {}).get(cfg.entity, [])
+    return {"alias": alias, "hours": hours, "points": downsample(entries)}
+
+
+# ---------------------------------------------------------------------------- scenes
+@router.get("/scenes")
+async def list_scenes(request: Request) -> list[dict[str, Any]]:
+    return [sc.model_dump() for sc in svc(request).scenes]
+
+
+@router.post("/scenes/{scene_id}/run")
+async def run_scene(scene_id: str, request: Request, principal: Principal = Depends(require_auth)) -> JSONResponse:
+    s = svc(request)
+    scene = next((sc for sc in s.scenes if sc.id == scene_id), None)
+    if scene is None:
+        raise HTTPException(404, f"unknown scene '{scene_id}'")
+    results = await s.actions.run_scene(scene, source=f"user:{principal.name}")
+    ok = all(r.ok for r in results)
+    return JSONResponse({"ok": ok, "scene": scene_id, "results": [r.to_dict() for r in results]}, status_code=200 if ok else 502)
+
+
+# ---------------------------------------------------------------------------- activity
+@router.get("/activity")
+async def activity(request: Request, limit: int = Query(50, ge=1, le=1000)) -> list[dict[str, Any]]:
+    return await svc(request).db.recent_activity(limit)
+
+
+# ---------------------------------------------------------------------------- camera
+@router.get("/camera/{alias}")
+async def camera(alias: str, request: Request) -> Response:
+    s = svc(request)
+    cfg = s.mapper.get(alias)
+    if cfg is None or cfg.type != "camera":
+        raise HTTPException(404, f"unknown camera '{alias}'")
+    try:
+        body, content_type = await s.client.fetch_camera(cfg.entity)
+    except HAError as exc:
+        raise HTTPException(502, f"camera unavailable: {exc}") from exc
+    return Response(body, media_type=content_type, headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------------------- automations
+def _engine(request: Request):
+    engine = svc(request).automations
+    if engine is None:
+        raise HTTPException(503, "automations are disabled")
+    return engine
+
+
+@router.get("/automations")
+async def list_automations(request: Request) -> list[dict[str, Any]]:
+    engine = svc(request).automations
+    return engine.list() if engine is not None else []
+
+
+@router.post("/automations/{name}/enable")
+async def enable_automation(name: str, request: Request) -> dict[str, Any]:
+    engine = _engine(request)
+    if name not in engine.runtimes:
+        raise HTTPException(404, f"unknown automation '{name}'")
+    return await engine.set_enabled(name, True)
+
+
+@router.post("/automations/{name}/disable")
+async def disable_automation(name: str, request: Request) -> dict[str, Any]:
+    engine = _engine(request)
+    if name not in engine.runtimes:
+        raise HTTPException(404, f"unknown automation '{name}'")
+    return await engine.set_enabled(name, False)
+
+
+@router.post("/automations/{name}/run")
+async def run_automation(name: str, request: Request) -> JSONResponse:
+    engine = _engine(request)
+    if name not in engine.runtimes:
+        raise HTTPException(404, f"unknown automation '{name}'")
+    res = await engine.run_manual(name)
+    return JSONResponse(
+        {"ok": res.ok, "rule": res.rule, "trigger": res.trigger, "error": res.error, "duration_ms": res.duration_ms},
+        status_code=200 if res.ok else 500,
+    )

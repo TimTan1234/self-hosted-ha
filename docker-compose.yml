@@ -1,0 +1,130 @@
+# Self-hosted smart home hub: headless Home Assistant + custom FastAPI backend.
+# Usage:  cp .env.example .env  (fill in HA_TOKEN)  &&  docker compose up -d
+name: self-hosted-ha
+
+services:
+  # Bundled demo Home Assistant. Optional: `docker compose --profile ha up -d`.
+  # Skip it when using an external HA (set HA_URL in .env).
+  homeassistant:
+    profiles: ["ha"]
+    # Pinned to a specific version (PLAN.md section 10.10). Upgrade deliberately:
+    # run the backend test-suite against a demo instance first.
+    image: ghcr.io/home-assistant/home-assistant:2025.1.4
+    container_name: homeassistant
+    # HA listens directly on host TCP/8123. Restrict it to the backend and administrator
+    # devices with the host firewall. See backend/README.md for example rules.
+    network_mode: host
+    restart: unless-stopped
+    privileged: false
+    environment:
+      TZ: ${TZ:-Asia/Kuala_Lumpur}
+    volumes:
+      - ./ha:/config
+      - /etc/localtime:/etc/localtime:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8123/manifest.json"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+
+  # Web front: PWA + reverse proxy for /api, /health, /ws. The only service meant to be exposed.
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: hub-web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${WEB_PORT:-8080}:80"
+
+  backend:
+    build: ./backend
+    container_name: hub-backend
+    restart: unless-stopped
+    # Preserve the immediate client address for optional Tailscale identity checks.
+    command: ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    env_file: .env
+    environment:
+      TZ: ${TZ:-Asia/Kuala_Lumpur}
+      TIMEZONE: ${TZ:-Asia/Kuala_Lumpur}
+      CONFIG_DIR: /config
+      DB_PATH: /data/hub.db
+      # HA runs with network_mode: host, so reach it through the host gateway.
+      HA_URL: ${HA_URL:-http://host.docker.internal:8123}
+      FEYREE_TOKEN: ${FEYREE_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./config:/config:ro
+      - ./data:/data
+    healthcheck:
+      # Only reports backend liveness; HA being down must not mark the backend unhealthy.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Feyree EV charger service (PLAN.md Phase 3.5). Optional: `docker compose --profile ev up -d`.
+  # Internal network only (no published ports): the backend reaches it as http://ev-charger:8000.
+  # Defaults to MOCK_MODE=true. Real device: set MOCK_MODE=false and DEVICE_ID/DEVICE_IP/LOCAL_KEY in .env
+  # (see the charger project's README; its single-connection rule applies, never run two instances).
+  ev-charger:
+    profiles: ["ev"]
+    build: ../feyree-ev-charger    # or: image: <your registry>/feyree-local-charger:latest
+    container_name: ev-charger
+    restart: unless-stopped
+    # Compose interpolates required variables even when a profile is inactive.
+    # Check the token at startup, then run the charger image's default command.
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if [ -z "$$API_TOKEN" ]; then
+          echo 'Set FEYREE_TOKEN before starting ev-charger.' >&2
+          exit 1
+        fi
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips '*'
+    expose:
+      - "8000"
+    environment:
+      TZ: ${TZ:-Asia/Kuala_Lumpur}
+      API_TOKEN: ${FEYREE_TOKEN:-}
+      MOCK_MODE: ${FEYREE_MOCK_MODE:-true}
+      DEVICE_ID: ${FEYREE_DEVICE_ID:-}
+      DEVICE_IP: ${FEYREE_DEVICE_IP:-}
+      LOCAL_KEY: ${FEYREE_LOCAL_KEY:-}
+      BYD_ENABLED: ${BYD_ENABLED:-false}
+      VEHICLE_PROVIDER: ${VEHICLE_PROVIDER:-auto}
+      VEHICLE_NAME: ${VEHICLE_NAME:-BYD M6}
+      VEHICLE_BATTERY_KWH: ${VEHICLE_BATTERY_KWH:-71.8}
+      BYD_VIN: ${BYD_VIN:-}
+      BYD_POLL_INTERVAL_SECONDS: ${BYD_POLL_INTERVAL_SECONDS:-300}
+      BYD_REFRESH_COOLDOWN_SECONDS: ${BYD_REFRESH_COOLDOWN_SECONDS:-60}
+      BYD_REQUEST_TIMEOUT: ${BYD_REQUEST_TIMEOUT:-60}
+      BYD_IDLE_FETCH: ${BYD_IDLE_FETCH:-status}
+      BYD_ACTIVE_FETCH: ${BYD_ACTIVE_FETCH:-realtime}
+      MOCK_VEHICLE_INITIAL_SOC: ${MOCK_VEHICLE_INITIAL_SOC:-42}
+      MOCK_VEHICLE_POLL_SECONDS: ${MOCK_VEHICLE_POLL_SECONDS:-20}
+      # Pass through optional pybyd settings and preserve its defaults for unset keys.
+      BYD_USERNAME:
+      BYD_PASSWORD:
+      BYD_COUNTRY_CODE:
+      BYD_LANGUAGE:
+      BYD_TIME_ZONE:
+      BYD_BASE_URL:
+      BYD_MQTT_ENABLED:
+      BYD_SESSION_TTL:
+      BYD_MQTT_KEEPALIVE:
+      BYD_MQTT_TIMEOUT:
+      BYD_APP_VERSION:
+      DATA_DIR: /app/data
+    user: "${PUID:-1000}:${PGID:-1000}"
+    volumes:
+      - ./data/ev-charger:/app/data
+      - ../feyree-ev-charger/config:/app/config:ro

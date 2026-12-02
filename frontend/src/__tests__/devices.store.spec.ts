@@ -1,0 +1,372 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import type { ClimateDevice, LightDevice, SwitchDevice } from '@/api/types';
+import { useConnectionStore } from '@/stores/connection';
+import { useDevicesStore } from '@/stores/devices';
+import { useUiStore } from '@/stores/ui';
+
+function makeLight(overrides: Partial<LightDevice> = {}): LightDevice {
+  return {
+    alias: 'room_a.main_light',
+    name: '主灯',
+    room: 'room_a',
+    type: 'light',
+    favorite: true,
+    icon: null,
+    options: {},
+    actions: ['turn_on', 'turn_off', 'toggle', 'set_brightness', 'set_color_temp'],
+    available: true,
+    last_changed: '2026-12-02T00:00:00Z',
+    pending: false,
+    on: false,
+    brightness: null,
+    color_temp_k: 4000,
+    rgb: null,
+    min_color_temp_k: 2000,
+    max_color_temp_k: 6500,
+    color_modes: ['color_temp'],
+    ...overrides,
+  };
+}
+
+function makeSwitch(overrides: Partial<SwitchDevice> = {}): SwitchDevice {
+  return {
+    alias: 'room_a.outlet',
+    name: '插座',
+    room: 'room_a',
+    type: 'switch',
+    favorite: false,
+    icon: null,
+    options: {},
+    actions: ['turn_on', 'turn_off', 'toggle'],
+    available: true,
+    last_changed: '2026-12-02T00:00:00Z',
+    pending: false,
+    on: false,
+    ...overrides,
+  };
+}
+
+function makeClimate(overrides: Partial<ClimateDevice> = {}): ClimateDevice {
+  return {
+    alias: 'room_a.ac',
+    name: '空调',
+    room: 'room_a',
+    type: 'climate',
+    favorite: true,
+    icon: null,
+    options: { temp_range: [16, 30] },
+    actions: ['set_mode', 'set_target_temp', 'set_fan_mode'],
+    available: true,
+    last_changed: '2026-12-02T00:00:00Z',
+    pending: false,
+    mode: 'cool',
+    current_temp: 25,
+    target_temp: 23,
+    target_temp_low: null,
+    target_temp_high: null,
+    fan_mode: 'auto',
+    hvac_action: 'cooling',
+    modes: ['off', 'cool', 'heat', 'auto'],
+    fan_modes: ['auto', 'low', 'high'],
+    min_temp: 16,
+    max_temp: 30,
+    ...overrides,
+  };
+}
+
+describe('useDevicesStore state machine', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setActivePinia(createPinia());
+  });
+
+  afterEach(() => {
+    useDevicesStore().reset();
+    useUiStore().reset();
+    vi.useRealTimers();
+  });
+
+  it('snapshot replaces all devices and removes stale entries', () => {
+    const store = useDevicesStore();
+    store.applySnapshot({
+      'room_a.main_light': makeLight(),
+      'room_a.outlet': makeSwitch(),
+    });
+    expect(Object.keys(store.byAlias)).toHaveLength(2);
+
+    store.applySnapshot({
+      'room_a.main_light': makeLight({ on: true, brightness: 80 }),
+    });
+    expect(Object.keys(store.byAlias)).toEqual(['room_a.main_light']);
+    expect((store.byAlias['room_a.main_light'] as LightDevice).brightness).toBe(80);
+  });
+
+  it('device_update merges a single device without overwriting siblings', () => {
+    const store = useDevicesStore();
+    store.applySnapshot({
+      'room_a.main_light': makeLight({ on: false }),
+      'room_a.outlet': makeSwitch({ on: true }),
+    });
+
+    store.applyDeviceUpdate('room_a.main_light', makeLight({ on: true, brightness: 65 }));
+
+    expect((store.byAlias['room_a.main_light'] as LightDevice).on).toBe(true);
+    expect((store.byAlias['room_a.main_light'] as LightDevice).brightness).toBe(65);
+    expect((store.byAlias['room_a.outlet'] as SwitchDevice).on).toBe(true);
+  });
+
+  it('optimistic success when action_result arrives before device_update', async () => {
+    const store = useDevicesStore();
+    store.applySnapshot({ 'room_a.main_light': makeLight({ on: false }) });
+    store.setActionSender(() => 'req-1');
+
+    await store.dispatchAction('room_a.main_light', 'toggle');
+    expect((store.byAlias['room_a.main_light'] as LightDevice).on).toBe(true);
+    expect(store.isDevicePending('room_a.main_light')).toBe(true);
+
+    store.handleActionResult({
+      type: 'action_result',
+      request_id: 'req-1',
+      ok: true,
+      error: null,
+      message: null,
+      superseded: false,
+    });
+    expect(store.isDevicePending('room_a.main_light')).toBe(true);
+
+    store.applyDeviceUpdate('room_a.main_light', makeLight({ on: true, brightness: 72 }));
+    expect(store.isDevicePending('room_a.main_light')).toBe(false);
+    expect((store.byAlias['room_a.main_light'] as LightDevice).brightness).toBe(72);
+  });
+
+  it('optimistic success when device_update arrives before action_result', async () => {
+    const store = useDevicesStore();
+    store.applySnapshot({ 'room_a.main_light': makeLight({ on: false }) });
+    store.setActionSender(() => 'req-2');
+
+    await store.dispatchAction('room_a.main_light', 'turn_on', { brightness: 50 });
+    expect(store.isDevicePending('room_a.main_light')).toBe(true);
+
+    store.applyDeviceUpdate('room_a.main_light', makeLight({ on: true, brightness: 48 }));
+    expect((store.byAlias['room_a.main_light'] as LightDevice).brightness).toBe(48);
+    expect(store.isDevicePending('room_a.main_light')).toBe(true);
+
+    store.handleActionResult({
+      type: 'action_result',
+      request_id: 'req-2',
+      ok: true,
+      error: null,
+      message: null,
+      superseded: false,
+    });
+    expect(store.isDevicePending('room_a.main_light')).toBe(false);
+  });
+
+  it('settles after 2000ms if action_result ok arrives and no device_update follows', async () => {
+    const store = useDevicesStore();
+    store.applySnapshot({ 'room_a.main_light': makeLight({ on: false }) });
+    store.setActionSender(() => 'req-3');
+
+    await store.dispatchAction('room_a.main_light', 'toggle');
+    store.handleActionResult({
+      type: 'action_result',
+      request_id: 'req-3',
+      ok: true,
+      error: null,
+      message: null,
+    });
+
+    vi.advanceTimersByTime(1999);
+    expect(store.isDevicePending('room_a.main_light')).toBe(true);
+
+    vi.advanceTimersByTime(1);
+    expect(store.isDevicePending('room_a.main_light')).toBe(false);
+  });
+
+  it('rolls back snapshot and pushes error toast on action_result ok:false', async () => {
+    const store = useDevicesStore();
+    const ui = useUiStore();
+    store.applySnapshot({
+      'room_a.main_light': makeLight({ on: false, brightness: null }),
+    });
+    store.setActionSender(() => 'req-err');
+
+    await store.dispatchAction('room_a.main_light', 'toggle');
+    expect((store.byAlias['room_a.main_light'] as LightDevice).on).toBe(true);
+
+    store.handleActionResult({
+      type: 'action_result',
+      request_id: 'req-err',
+      ok: false,
+      error: 'ha_error',
+      message: 'device failed',
+      superseded: false,
+    });
+
+    expect((store.byAlias['room_a.main_light'] as LightDevice).on).toBe(false);
+    expect(store.isDevicePending('room_a.main_light')).toBe(false);
+    expect(store.hasDeviceErrorFlash('room_a.main_light')).toBe(true);
+    expect(ui.toasts[0]?.variant).toBe('error');
+    expect(ui.toasts[0]?.title).toContain('设备执行失败');
+  });
+
+  it('rolls back and notifies timeout after 5000ms with no action_result', async () => {
+    const store = useDevicesStore();
+    const ui = useUiStore();
+    store.applySnapshot({ 'room_a.main_light': makeLight({ on: false }) });
+    store.setActionSender(() => 'req-timeout');
+
+    await store.dispatchAction('room_a.main_light', 'toggle');
+    expect((store.byAlias['room_a.main_light'] as LightDevice).on).toBe(true);
+
+    vi.advanceTimersByTime(4999);
+    expect(store.isDevicePending('room_a.main_light')).toBe(true);
+
+    vi.advanceTimersByTime(1);
+    expect(store.isDevicePending('room_a.main_light')).toBe(false);
+    expect((store.byAlias['room_a.main_light'] as LightDevice).on).toBe(false);
+    expect(ui.toasts[0]?.title).toBe('设备没有响应');
+  });
+
+  it('ignores superseded action_result without rollback or toast', async () => {
+    const store = useDevicesStore();
+    const ui = useUiStore();
+    let seq = 0;
+    store.applySnapshot({ 'room_a.main_light': makeLight({ on: true, brightness: 20 }) });
+    store.setActionSender(() => `req-${++seq}`);
+
+    await store.dispatchAction('room_a.main_light', 'set_brightness', { brightness: 40 });
+    await store.dispatchAction('room_a.main_light', 'set_brightness', { brightness: 85 });
+
+    store.handleActionResult({
+      type: 'action_result',
+      request_id: 'req-1',
+      ok: true,
+      error: null,
+      message: null,
+      superseded: true,
+    });
+
+    expect(ui.toasts).toHaveLength(0);
+    expect(store.isDevicePending('room_a.main_light')).toBe(true);
+    expect((store.byAlias['room_a.main_light'] as LightDevice).brightness).toBe(85);
+  });
+
+  it('preserves original snapshot across rapid double taps and ignores stale first result', async () => {
+    const store = useDevicesStore();
+    let seq = 0;
+    store.applySnapshot({ 'room_a.outlet': makeSwitch({ on: false }) });
+    store.setActionSender(() => `tap-${++seq}`);
+
+    await store.dispatchAction('room_a.outlet', 'toggle'); // optimistic: true, snapshotBefore: false
+    await store.dispatchAction('room_a.outlet', 'toggle'); // optimistic: false, keeps snapshotBefore: false
+
+    store.handleActionResult({
+      type: 'action_result',
+      request_id: 'tap-1',
+      ok: true,
+      error: null,
+      message: null,
+    });
+    expect(store.isDevicePending('room_a.outlet')).toBe(true);
+
+    store.handleActionResult({
+      type: 'action_result',
+      request_id: 'tap-2',
+      ok: true,
+      error: null,
+      message: null,
+    });
+    store.applyDeviceUpdate('room_a.outlet', makeSwitch({ on: false }));
+    expect(store.isDevicePending('room_a.outlet')).toBe(false);
+  });
+
+  it('blocks actions when available=false or ha_connected=false', async () => {
+    const store = useDevicesStore();
+    const connection = useConnectionStore();
+    const sender = vi.fn(() => 'should-not-send');
+    store.setActionSender(sender);
+
+    store.applySnapshot({
+      'room_a.main_light': makeLight({ available: false }),
+      'room_a.outlet': makeSwitch({ available: true }),
+    });
+
+    const unavailableRes = await store.dispatchAction('room_a.main_light', 'toggle');
+    expect(unavailableRes.accepted).toBe(false);
+    expect(store.isDeviceOffline('room_a.main_light')).toBe(true);
+
+    connection.setHaConnected(false);
+    const haOfflineRes = await store.dispatchAction('room_a.outlet', 'toggle');
+    expect(haOfflineRes.accepted).toBe(false);
+    expect(store.isDeviceOffline('room_a.outlet')).toBe(true);
+    expect(sender).not.toHaveBeenCalled();
+  });
+
+  it('buffers incoming device_update during active slider drag and reconciles on endDrag', () => {
+    const store = useDevicesStore();
+    store.applySnapshot({
+      'room_a.main_light': makeLight({ on: true, brightness: 30 }),
+    });
+
+    store.beginDrag('room_a.main_light');
+    store.previewDragState('room_a.main_light', { brightness: 75 });
+    store.applyDeviceUpdate('room_a.main_light', makeLight({ on: true, brightness: 45 }));
+
+    // Stomping prevented while dragging
+    expect((store.byAlias['room_a.main_light'] as LightDevice).brightness).toBe(75);
+
+    store.endDrag('room_a.main_light');
+    expect((store.byAlias['room_a.main_light'] as LightDevice).brightness).toBe(45);
+  });
+
+  it('falls back to REST executor when WS is unavailable', async () => {
+    const store = useDevicesStore();
+    store.applySnapshot({ 'room_a.outlet': makeSwitch({ on: false }) });
+    store.setActionSender(() => null);
+
+    const restSpy = vi.fn(async () => ({
+      ok: false,
+      alias: 'room_a.outlet',
+      action: 'toggle',
+      error: 'ha_unavailable' as const,
+      message: 'down',
+      context_id: null,
+      superseded: false,
+    }));
+    store.setRestActionExecutor(restSpy);
+
+    await store.dispatchAction('room_a.outlet', 'toggle');
+    expect(restSpy).toHaveBeenCalledWith('room_a.outlet', 'toggle', {});
+    expect((store.byAlias['room_a.outlet'] as SwitchDevice).on).toBe(false);
+    expect(useUiStore().toasts[0]?.title).toBe('智能家居中枢未连接');
+  });
+
+  it('toggleDevicePower switches climate off and restores remembered mode', async () => {
+    const store = useDevicesStore();
+    const sent: Array<{ alias: string; action: string; params: Record<string, unknown> }> = [];
+    store.setActionSender((alias, action, params) => {
+      sent.push({ alias, action, params });
+      return `c-${sent.length}`;
+    });
+
+    store.applySnapshot({
+      'room_a.ac': makeClimate({ mode: 'heat', hvac_action: 'heating' }),
+    });
+
+    await store.toggleDevicePower('room_a.ac');
+    expect(sent[0]).toEqual({ alias: 'room_a.ac', action: 'set_mode', params: { mode: 'off' } });
+    store.applyDeviceUpdate('room_a.ac', makeClimate({ mode: 'off', hvac_action: 'off' }));
+    store.handleActionResult({
+      type: 'action_result',
+      request_id: 'c-1',
+      ok: true,
+      error: null,
+      message: null,
+    });
+
+    await store.toggleDevicePower('room_a.ac');
+    expect(sent[1]).toEqual({ alias: 'room_a.ac', action: 'set_mode', params: { mode: 'heat' } });
+  });
+});

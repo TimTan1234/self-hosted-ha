@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="description" content="本地优先智能家居控制面板" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F3EFE7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151311" media="(prefers-color-scheme: dark)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="家" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png" />
+    <title>家 · 智能家居</title>
+    <script>
+      try {
+        var t = localStorage.getItem('ha_theme');
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (t === 'light' || t === 'dark') {
+          if (meta) meta.setAttribute('content', t);
+          document.documentElement.dataset.theme = t;
+        }
+        var h = new Date().getHours();
+        document.documentElement.dataset.circadian = h >= 22 || h < 7 ? 'night' : 'day';
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

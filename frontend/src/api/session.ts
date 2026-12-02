@@ -1,0 +1,197 @@
+import { clearToken, notifyUnauthorized } from './auth';
+import type { WsServerMessage } from './types';
+import { HomeWsClient } from './ws';
+import { useActivityStore } from '@/stores/activity';
+import { useAutomationsStore } from '@/stores/automations';
+import { useConnectionStore } from '@/stores/connection';
+import { useDevicesStore } from '@/stores/devices';
+import { useRoomsStore } from '@/stores/rooms';
+import { useScenesStore } from '@/stores/scenes';
+import { useUiStore } from '@/stores/ui';
+
+let wsClient: HomeWsClient | null = null;
+let sessionStartedToken: string | null = null;
+let cacheSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let deferredFetchTimer: ReturnType<typeof setTimeout> | null = null;
+let activityFetchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearDeferredFetchTimer(): void {
+  if (deferredFetchTimer !== null) {
+    clearTimeout(deferredFetchTimer);
+    deferredFetchTimer = null;
+  }
+}
+
+function clearActivityFetchTimer(): void {
+  if (activityFetchTimer !== null) {
+    clearTimeout(activityFetchTimer);
+    activityFetchTimer = null;
+  }
+}
+
+function clearCacheSaveTimer(): void {
+  if (cacheSaveTimer !== null) {
+    clearTimeout(cacheSaveTimer);
+    cacheSaveTimer = null;
+  }
+}
+
+function scheduleSnapshotCacheSave(): void {
+  clearCacheSaveTimer();
+  cacheSaveTimer = setTimeout(() => {
+    cacheSaveTimer = null;
+    const connection = useConnectionStore();
+    const rooms = useRoomsStore();
+    const devices = useDevicesStore();
+    if (Object.keys(devices.byAlias).length > 0) {
+      connection.saveSnapshotCache(devices.byAlias, rooms.rooms, connection.haConnected);
+    }
+  }, 250);
+}
+
+function handleWsMessage(message: WsServerMessage): void {
+  const connection = useConnectionStore();
+  const rooms = useRoomsStore();
+  const devices = useDevicesStore();
+  const scenes = useScenesStore();
+  const activity = useActivityStore();
+  const automations = useAutomationsStore();
+
+  switch (message.type) {
+    case 'snapshot': {
+      clearCacheSaveTimer();
+      connection.setHaConnected(message.ha_connected);
+      connection.markLiveSnapshot();
+      rooms.setRooms(message.rooms);
+      devices.applySnapshot(message.devices);
+      scheduleSnapshotCacheSave();
+      if (!scenes.loading && scenes.scenes.length === 0) {
+        void scenes.fetchScenes().catch(() => {});
+      }
+      if (automations.loaded && !automations.loading) {
+        void automations.fetchAutomations().catch(() => {});
+      }
+      break;
+    }
+    case 'device_update': {
+      devices.applyDeviceUpdate(message.alias, message.state);
+      scheduleSnapshotCacheSave();
+      break;
+    }
+    case 'connection': {
+      connection.setHaConnected(message.ha_connected);
+      devices.handleConnectionChange(message.ha_connected);
+      break;
+    }
+    case 'activity': {
+      activity.prependItem(message.item);
+      break;
+    }
+    case 'automation': {
+      automations.applyWsEvent(message);
+      break;
+    }
+    case 'action_result': {
+      devices.handleActionResult(message);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+export function hydrateOfflineSnapshot(): boolean {
+  const connection = useConnectionStore();
+  const rooms = useRoomsStore();
+  const devices = useDevicesStore();
+
+  if (Object.keys(devices.byAlias).length > 0) return true;
+
+  const cached = connection.loadSnapshotCache();
+  if (!cached) return false;
+  rooms.setRooms(cached.rooms);
+  devices.applySnapshot(cached.devices);
+  return true;
+}
+
+export function startSession(token: string): void {
+  const trimmed = token.trim();
+  if (!trimmed) return;
+  if (sessionStartedToken === trimmed && wsClient) return;
+
+  stopSession({ keepSnapshotCache: true });
+  sessionStartedToken = trimmed;
+
+  const connection = useConnectionStore();
+  const devices = useDevicesStore();
+  const scenes = useScenesStore();
+  const activity = useActivityStore();
+  const ui = useUiStore();
+
+  hydrateOfflineSnapshot();
+
+  wsClient = new HomeWsClient({
+    onStatus: (status) => {
+      connection.setWsStatus(status);
+    },
+    onMessage: handleWsMessage,
+    onAuthFailed: () => {
+      clearToken();
+      stopSession();
+      ui.pushToast('访问令牌无效或已过期，请重新登录', 'error');
+      notifyUnauthorized();
+    },
+  });
+
+  devices.setActionSender((alias, action, params) =>
+    wsClient ? wsClient.sendAction(alias, action, params) : null,
+  );
+
+  wsClient.connect(trimmed);
+  clearDeferredFetchTimer();
+  clearActivityFetchTimer();
+  deferredFetchTimer = setTimeout(() => {
+    deferredFetchTimer = null;
+    if (!sessionStartedToken) return;
+    if (!scenes.loading && scenes.scenes.length === 0) {
+      void scenes.fetchScenes().catch(() => {});
+    }
+  }, 50);
+  activityFetchTimer = setTimeout(() => {
+    activityFetchTimer = null;
+    if (!sessionStartedToken) return;
+    if (!activity.loading && activity.items.length === 0) {
+      void activity.fetchActivity(50).catch(() => {});
+    }
+  }, 1000);
+}
+
+export function stopSession(options: { keepSnapshotCache?: boolean } = {}): void {
+  sessionStartedToken = null;
+  clearCacheSaveTimer();
+  clearDeferredFetchTimer();
+  clearActivityFetchTimer();
+  if (wsClient) {
+    wsClient.disconnect();
+    wsClient = null;
+  }
+
+  const connection = useConnectionStore();
+  const rooms = useRoomsStore();
+  const devices = useDevicesStore();
+  const scenes = useScenesStore();
+  const activity = useActivityStore();
+  const automations = useAutomationsStore();
+
+  devices.setActionSender(null);
+  devices.reset();
+  rooms.clear();
+  scenes.reset();
+  activity.reset();
+  automations.reset();
+  connection.reset();
+
+  if (!options.keepSnapshotCache) {
+    connection.clearSnapshotCache();
+  }
+}

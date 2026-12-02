@@ -1,0 +1,143 @@
+"""Application settings (pydantic-settings).
+
+Precedence (high to low): explicit kwargs > environment / .env > config/settings.yaml > defaults.
+Use :meth:`Settings.load` to include settings.yaml; constructing ``Settings(...)`` directly
+only uses kwargs, env and defaults (convenient for tests).
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+log = logging.getLogger(__name__)
+
+DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", case_sensitive=False
+    )
+
+    # --- Home Assistant connection ---
+    ha_url: str = "http://localhost:8123"  # http(s):// or ws(s)://
+    ha_token: str = ""
+    ha_ping_interval: float = 30.0
+    ha_pong_timeout: float = 10.0
+    ha_call_timeout: float = 5.0
+    ha_connect_timeout: float = 10.0
+    ha_backoff_base: float = 1.0
+    ha_backoff_max: float = 60.0
+    ha_rest_fallback: bool = False
+
+    # --- Feyree EV charger service (PLAN.md Phase 3.5); empty FEYREE_URL = driver disabled ---
+    feyree_url: str = ""
+    feyree_token: str = ""
+    feyree_call_timeout: float = 8.0
+    feyree_backoff_base: float = 1.0
+    feyree_backoff_max: float = 60.0
+
+    # --- paths ---
+    config_dir: Path = DEFAULT_CONFIG_DIR
+    devices_file: Path | None = None  # default: <config_dir>/devices.yaml
+    scenes_file: Path | None = None  # default: <config_dir>/scenes.yaml
+    db_path: str = "data/hub.db"  # ":memory:" allowed
+
+    # --- frontend auth ---
+    auth_enabled: bool = True
+    api_tokens: str = ""  # "name:token,name2:token2" (or bare tokens)
+    auth_tokens: list[dict[str, Any]] = Field(default_factory=list)  # from settings.yaml
+    tailscale_auth_enabled: bool = False
+    tailscale_trusted_proxies: str = ""  # comma-separated direct peer IP addresses
+
+    # --- automations ---
+    automations_enabled: bool = True
+    automations_dir: Path | None = None  # optional extra folder with rule *.py files
+    automations_reload: bool = False
+    automations_timeout: float = 30.0
+
+    # --- misc ---
+    timezone: str = "Asia/Kuala_Lumpur"
+    log_level: str = "INFO"
+    log_json: bool = True
+
+    # ------------------------------------------------------------------
+    @property
+    def devices_path(self) -> Path:
+        return self.devices_file or self.config_dir / "devices.yaml"
+
+    @property
+    def scenes_path(self) -> Path:
+        return self.scenes_file or self.config_dir / "scenes.yaml"
+
+    @property
+    def ha_ws_url(self) -> str:
+        url = self.ha_url.strip().rstrip("/")
+        if url.startswith("http://"):
+            url = "ws://" + url[len("http://"):]
+        elif url.startswith("https://"):
+            url = "wss://" + url[len("https://"):]
+        if not url.endswith("/api/websocket"):
+            url += "/api/websocket"
+        return url
+
+    @property
+    def ha_rest_url(self) -> str:
+        url = self.ha_url.strip().rstrip("/")
+        if url.endswith("/api/websocket"):
+            url = url[: -len("/api/websocket")]
+        if url.startswith("ws://"):
+            url = "http://" + url[len("ws://"):]
+        elif url.startswith("wss://"):
+            url = "https://" + url[len("wss://"):]
+        return url
+
+    def token_map(self) -> dict[str, str]:
+        """Return ``{token: device_name}`` from API_TOKENS and settings.yaml."""
+        out: dict[str, str] = {}
+        for i, item in enumerate(p.strip() for p in self.api_tokens.split(",") if p.strip()):
+            name, sep, token = item.partition(":")
+            if not sep:
+                name, token = f"device-{i + 1}", item
+            if token.strip():
+                out[token.strip()] = name.strip() or f"device-{i + 1}"
+        for entry in self.auth_tokens:
+            token = str(entry.get("token") or "").strip()
+            if token:
+                out[token] = str(entry.get("name") or "device")
+        return out
+
+    # ------------------------------------------------------------------
+    @classmethod
+    def load(cls, **overrides: Any) -> "Settings":
+        """Build settings from env + config/settings.yaml (env wins over the YAML file)."""
+        base = cls(**overrides)
+        path = base.config_dir / "settings.yaml"
+        if not path.is_file():
+            return base
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        except yaml.YAMLError:
+            log.exception("invalid %s, ignoring", path)
+            return base
+        flat = _flatten(data)
+        explicit = {k: getattr(base, k) for k in base.model_fields_set}
+        updates = {k: v for k, v in flat.items() if k in cls.model_fields and k not in explicit}
+        return cls(**{**updates, **explicit})
+
+
+def _flatten(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in data.items():
+        name = f"{prefix}{key}"
+        if isinstance(value, dict):
+            out.update(_flatten(value, f"{name}_"))
+        else:
+            out[name] = value
+    return out

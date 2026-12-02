@@ -1,0 +1,368 @@
+export type DeviceType =
+  | 'switch'
+  | 'light'
+  | 'climate'
+  | 'cover'
+  | 'fan'
+  | 'sensor'
+  | 'binary_sensor'
+  | 'ev_charger'
+  | 'vehicle'
+  | (string & {});
+
+export interface Room {
+  id: string;
+  name: string;
+  icon: string | null;
+}
+
+export interface DeviceBase {
+  alias: string;
+  name: string;
+  room: string;
+  type: DeviceType;
+  favorite: boolean;
+  icon: string | null;
+  options: Record<string, unknown>;
+  actions: string[];
+  available: boolean;
+  last_changed: string | null;
+  pending: boolean;
+}
+
+export interface SwitchDevice extends DeviceBase {
+  type: 'switch';
+  on: boolean;
+}
+
+export interface LightDevice extends DeviceBase {
+  type: 'light';
+  on: boolean;
+  brightness: number | null;
+  color_temp_k: number | null;
+  rgb: [number, number, number] | null;
+  min_color_temp_k: number | null;
+  max_color_temp_k: number | null;
+  color_modes: string[];
+}
+
+export interface ClimateDevice extends DeviceBase {
+  type: 'climate';
+  mode: string | null;
+  current_temp: number | null;
+  target_temp: number | null;
+  target_temp_low: number | null;
+  target_temp_high: number | null;
+  fan_mode: string | null;
+  hvac_action: string | null;
+  modes: string[];
+  fan_modes: string[];
+  min_temp: number | null;
+  max_temp: number | null;
+}
+
+export interface CoverDevice extends DeviceBase {
+  type: 'cover';
+  position: number | null;
+  moving: boolean;
+  state: string | null;
+}
+
+export interface FanDevice extends DeviceBase {
+  type: 'fan';
+  on: boolean;
+  percentage: number | null;
+  percentage_step: number | null;
+  preset_mode: string | null;
+  preset_modes: string[];
+  oscillating: boolean | null;
+  direction: 'forward' | 'reverse' | null;
+}
+
+export interface SensorDevice extends DeviceBase {
+  type: 'sensor';
+  value: number | string | null;
+  unit: string | null;
+  device_class: string | null;
+}
+
+export interface BinarySensorDevice extends DeviceBase {
+  type: 'binary_sensor';
+  active: boolean;
+  device_class: string | null;
+}
+
+export interface EVChargerSchedule {
+  active?: boolean;
+  start_at?: string | null;
+  source?: string | null;
+}
+
+export interface EVChargerDevice extends DeviceBase {
+  type: 'ev_charger';
+  status: string | null;
+  power_kw: number | null;
+  current_a: number | null;
+  current_limit_a: number | null;
+  session_energy_kwh: number | null;
+  charge_duration_s: number | null;
+  duration_limit_hours: number | null;
+  schedule: EVChargerSchedule | null;
+  faults: string[];
+}
+
+export interface VehicleDevice extends DeviceBase {
+  type: 'vehicle';
+  soc: number | null;
+  range_km: number | null;
+  target_soc: number | null;
+  charging: boolean | null;
+}
+
+export type Device =
+  | SwitchDevice
+  | LightDevice
+  | ClimateDevice
+  | CoverDevice
+  | FanDevice
+  | SensorDevice
+  | BinarySensorDevice
+  | EVChargerDevice
+  | VehicleDevice
+  | DeviceBase;
+
+export type ErrorCode =
+  | 'unknown_device'
+  | 'unknown_scene'
+  | 'unknown_action'
+  | 'invalid_params'
+  | 'ha_unavailable'
+  | 'ha_error'
+  | 'driver_unavailable'
+  | 'driver_error'
+  | 'rate_limited'
+  | 'timeout'
+  | 'internal';
+
+export interface ActionResult {
+  ok: boolean;
+  alias: string | null;
+  action: string | null;
+  error: ErrorCode | null;
+  message: string | null;
+  context_id: string | null;
+  superseded: boolean;
+}
+
+export type HistoryPoint = { t: number; v: number } | { t: number; s: string };
+
+export interface History {
+  alias: string;
+  hours: number;
+  points: HistoryPoint[];
+}
+
+export interface SceneAction {
+  device: string;
+  action: string;
+  params: Record<string, unknown>;
+}
+
+export interface Scene {
+  id: string;
+  name: string;
+  icon: string | null;
+  actions: SceneAction[];
+}
+
+export interface SceneRunResponse {
+  ok: boolean;
+  scene: string;
+  results: ActionResult[];
+}
+
+export interface ActivityItem {
+  id: number;
+  ts: string;
+  kind: 'action' | 'scene' | string;
+  source: string;
+  alias: string | null;
+  action: string;
+  params: Record<string, unknown>;
+  ok: boolean;
+  error: string | null;
+  message: string | null;
+  context_id: string | null;
+  latency_ms: number | null;
+}
+
+export interface HealthResponse {
+  status: 'ok' | 'degraded' | string;
+  ha_connected: boolean;
+  ha_auth_failed: boolean;
+  ha_version: string | null;
+  last_ha_event: string | null;
+  ha_reconnects: number;
+  ha_disconnects: number;
+  ha_last_error: string | null;
+  calls_total: number;
+  calls_failed: number;
+  devices: number;
+  uptime_s: number;
+}
+
+export interface WsSnapshotMessage {
+  type: 'snapshot';
+  devices: Record<string, Device>;
+  rooms: Room[];
+  ha_connected: boolean;
+}
+
+export interface WsDeviceUpdateMessage {
+  type: 'device_update';
+  alias: string;
+  state: Device;
+}
+
+export interface WsConnectionMessage {
+  type: 'connection';
+  ha_connected: boolean;
+}
+
+export interface WsActivityMessage {
+  type: 'activity';
+  item: ActivityItem;
+}
+
+export interface WsActionResultMessage {
+  type: 'action_result';
+  request_id: string | null;
+  ok: boolean;
+  error: ErrorCode | null;
+  message: string | null;
+  superseded?: boolean;
+}
+
+export interface WsPongMessage {
+  type: 'pong';
+}
+
+export interface WsErrorMessage {
+  type: 'error';
+  error: 'invalid_message' | 'unknown_message_type' | string;
+  request_id?: string | null;
+}
+
+export interface WsAutomationMessage {
+  type: 'automation';
+  rule: string;
+  trigger?: string;
+  ok?: boolean;
+  error?: string | null;
+  duration_ms?: number | null;
+  run_count?: number;
+  last_run?: string | null;
+  enabled?: boolean;
+  [key: string]: unknown;
+}
+
+export interface AutomationRule {
+  name: string;
+  description: string | null;
+  module: string;
+  triggers: string[];
+  enabled: boolean;
+  last_run: string | null;
+  last_result: 'ok' | 'error' | string | null;
+  last_error: string | null;
+  last_duration_ms: number | null;
+  run_count: number;
+  error_count: number;
+  skipped_count: number;
+  load_error: string | null;
+}
+
+export interface AutomationRunResponse {
+  ok: boolean;
+  rule: string;
+  trigger: string;
+  error: string | null;
+  duration_ms: number | null;
+}
+
+export interface DeviceTokenInfo {
+  id: number;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked: boolean;
+}
+
+export interface IssuedDeviceToken extends DeviceTokenInfo {
+  token: string;
+}
+
+export interface AdminRuleDuration {
+  rule: string;
+  count: number;
+  average_ms: number;
+  max_ms: number;
+}
+
+export interface AdminMetrics {
+  ha_disconnects: number;
+  calls_total: number;
+  calls_failed: number;
+  call_failure_rate: number;
+  rule_durations: AdminRuleDuration[];
+}
+
+export type WsServerMessage =
+  | WsSnapshotMessage
+  | WsDeviceUpdateMessage
+  | WsConnectionMessage
+  | WsActivityMessage
+  | WsActionResultMessage
+  | WsPongMessage
+  | WsErrorMessage
+  | WsAutomationMessage;
+
+export interface WsActionRequest {
+  type: 'action';
+  request_id: string;
+  alias: string;
+  action: string;
+  params: Record<string, unknown>;
+}
+
+export interface WsPingRequest {
+  type: 'ping';
+}
+
+export type WsClientMessage = WsActionRequest | WsPingRequest;
+
+export const ERROR_MESSAGES: Record<ErrorCode, string> = {
+  unknown_device: '设备不存在，请刷新',
+  unknown_scene: '设备不存在，请刷新',
+  unknown_action: '操作无效',
+  invalid_params: '操作无效',
+  ha_unavailable: '智能家居中枢未连接',
+  ha_error: '设备执行失败',
+  driver_unavailable: '充电桩服务未连接',
+  driver_error: '充电桩执行失败',
+  rate_limited: '充电桩正在保护继电器，请稍后再试',
+  timeout: '设备没有响应',
+  internal: '系统错误',
+};
+
+export function formatErrorMessage(
+  error: ErrorCode | string | null | undefined,
+  detail?: string | null,
+): string {
+  if (!error) return '系统错误';
+  const base = ERROR_MESSAGES[error as ErrorCode] ?? '操作失败';
+  if ((error === 'ha_error' || error === 'driver_error') && detail) {
+    return `${base}：${detail}`;
+  }
+  return base;
+}

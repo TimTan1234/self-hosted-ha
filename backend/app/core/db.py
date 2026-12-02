@@ -1,0 +1,219 @@
+"""SQLite persistence for activity, automation state and device tokens."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import aiosqlite
+
+log = logging.getLogger(__name__)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'action',
+    source TEXT NOT NULL,
+    alias TEXT,
+    action TEXT,
+    params TEXT,
+    ok INTEGER NOT NULL DEFAULT 1,
+    error TEXT,
+    message TEXT,
+    context_id TEXT,
+    latency_ms REAL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity(ts);
+CREATE TABLE IF NOT EXISTS automation_state (
+    name TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS device_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    token_hash BLOB NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+KEEP_ROWS = 20000
+ACTIVITY_WRITE_TIMEOUT_S = 5.0  # a stuck DB write must never block an action or rule run
+
+
+async def log_activity_bounded(db: Any, **fields: Any) -> dict[str, Any] | None:
+    """``db.log_activity`` bounded by a timeout; returns None (and warns) when it takes too long."""
+    try:
+        return await asyncio.wait_for(db.log_activity(**fields), ACTIVITY_WRITE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        log.warning("activity log write timed out after %.0fs; skipped", ACTIVITY_WRITE_TIMEOUT_S)
+        return None
+TOKEN_FIELDS = "id, name, created_at, last_used_at, revoked"
+
+
+def _token_metadata(row: aiosqlite.Row) -> dict[str, Any]:
+    return {**dict(row), "revoked": bool(row["revoked"])}
+
+
+class Database:
+    def __init__(self, path: str | Path = "data/hub.db") -> None:
+        self.path = str(path)
+        self._conn: aiosqlite.Connection | None = None
+
+    async def connect(self, *, prune_activity: bool = True) -> None:
+        if self._conn is not None:
+            return
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        conn = await aiosqlite.connect(self.path)
+        conn.row_factory = aiosqlite.Row
+        if self.path != ":memory:":
+            await conn.execute("PRAGMA journal_mode=WAL")
+        await conn.executescript(SCHEMA)
+        if prune_activity:
+            await conn.execute(
+                "DELETE FROM activity WHERE id <= (SELECT COALESCE(MAX(id), 0) FROM activity) - ?", (KEEP_ROWS,)
+            )
+        await conn.commit()
+        self._conn = conn
+
+    async def close(self) -> None:
+        if self._conn is not None:
+            await self._conn.close()
+            self._conn = None
+
+    def _c(self) -> aiosqlite.Connection:
+        if self._conn is None:
+            raise RuntimeError("database not connected")
+        return self._conn
+
+    async def create_device_token(self, name: str, token_hash: bytes) -> dict[str, Any]:
+        rows = await self._c().execute_fetchall(
+            "INSERT INTO device_tokens (name, token_hash, created_at) VALUES (?, ?, ?)"
+            f" RETURNING {TOKEN_FIELDS}",
+            (name, token_hash, datetime.now(timezone.utc).isoformat()),
+        )
+        await self._c().commit()
+        return _token_metadata(rows[0])
+
+    async def list_device_tokens(self) -> list[dict[str, Any]]:
+        async with self._c().execute(f"SELECT {TOKEN_FIELDS} FROM device_tokens ORDER BY id") as cur:
+            return [_token_metadata(row) for row in await cur.fetchall()]
+
+    async def active_device_token_hashes(self) -> list[tuple[int, bytes]]:
+        async with self._c().execute("SELECT id, token_hash FROM device_tokens WHERE revoked = 0") as cur:
+            return [(row["id"], row["token_hash"]) for row in await cur.fetchall()]
+
+    async def use_device_token(self, token_id: int) -> str | None:
+        rows = await self._c().execute_fetchall(
+            "UPDATE device_tokens SET last_used_at = ? WHERE id = ? AND revoked = 0 RETURNING name",
+            (datetime.now(timezone.utc).isoformat(), token_id),
+        )
+        await self._c().commit()
+        return rows[0]["name"] if rows else None
+
+    async def revoke_device_token(self, token_id: int) -> bool:
+        async with self._c().execute(
+            "UPDATE device_tokens SET revoked = 1 WHERE id = ?", (token_id,)
+        ) as cur:
+            found = cur.rowcount > 0
+        await self._c().commit()
+        return found
+
+    async def rule_durations(self) -> list[dict[str, Any]]:
+        async with self._c().execute(
+            "SELECT substr(source, 6) AS rule, COUNT(*) AS count,"
+            " ROUND(AVG(latency_ms), 1) AS average_ms, MAX(latency_ms) AS max_ms"
+            " FROM activity WHERE kind = 'automation' AND latency_ms IS NOT NULL"
+            " GROUP BY source ORDER BY source"
+        ) as cur:
+            return [dict(row) for row in await cur.fetchall()]
+
+    async def log_activity(
+        self,
+        *,
+        source: str,
+        kind: str = "action",
+        alias: str | None = None,
+        action: str | None = None,
+        params: dict[str, Any] | None = None,
+        ok: bool = True,
+        error: str | None = None,
+        message: str | None = None,
+        context_id: str | None = None,
+        latency_ms: float | None = None,
+    ) -> dict[str, Any]:
+        ts = time.time()
+        cur = await self._c().execute(
+            "INSERT INTO activity (ts, kind, source, alias, action, params, ok, error, message, context_id, latency_ms)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                ts,
+                kind,
+                source,
+                alias,
+                action,
+                json.dumps(params, ensure_ascii=False) if params else None,
+                1 if ok else 0,
+                error,
+                message,
+                context_id,
+                latency_ms,
+            ),
+        )
+        await self._c().commit()
+        return {
+            "id": cur.lastrowid,
+            "ts": datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(),
+            "kind": kind,
+            "source": source,
+            "alias": alias,
+            "action": action,
+            "params": params or {},
+            "ok": ok,
+            "error": error,
+            "message": message,
+            "context_id": context_id,
+            "latency_ms": latency_ms,
+        }
+
+    async def load_automation_states(self) -> dict[str, bool]:
+        async with self._c().execute("SELECT name, enabled FROM automation_state") as cur:
+            return {r["name"]: bool(r["enabled"]) for r in await cur.fetchall()}
+
+    async def set_automation_enabled(self, name: str, enabled: bool) -> None:
+        await self._c().execute(
+            "INSERT INTO automation_state (name, enabled) VALUES (?, ?)"
+            " ON CONFLICT(name) DO UPDATE SET enabled = excluded.enabled",
+            (name, 1 if enabled else 0),
+        )
+        await self._c().commit()
+
+    async def recent_activity(self, limit: int = 50) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 1000))
+        async with self._c().execute("SELECT * FROM activity ORDER BY id DESC LIMIT ?", (limit,)) as cur:
+            rows = await cur.fetchall()
+        return [
+            {
+                "id": r["id"],
+                "ts": datetime.fromtimestamp(r["ts"], tz=timezone.utc).isoformat(),
+                "kind": r["kind"],
+                "source": r["source"],
+                "alias": r["alias"],
+                "action": r["action"],
+                "params": json.loads(r["params"]) if r["params"] else {},
+                "ok": bool(r["ok"]),
+                "error": r["error"],
+                "message": r["message"],
+                "context_id": r["context_id"],
+                "latency_ms": r["latency_ms"],
+            }
+            for r in rows
+        ]

@@ -1,0 +1,22 @@
+# Minimal Home Assistant configuration for use as a headless hardware-driver layer.
+homeassistant:
+  name: Home
+  time_zone: Asia/Kuala_Lumpur
+  unit_system: metric
+
+# Brings in the API, websocket_api, frontend (ops console), history, etc.
+default_config:
+
+# DEV ONLY: virtual lights / climate / covers / sensors so the backend and frontend
+# can be developed without real devices. Remove for production.
+demo:
+
+recorder:
+  purge_keep_days: 10
+  # Enable and customize this example for high-frequency entities you do not need in History.
+  # exclude:
+  #   entities:
+  #     - sensor.example_instantaneous_power
+
+logger:
+  default: warning

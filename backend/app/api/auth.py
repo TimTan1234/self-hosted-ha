@@ -1,0 +1,190 @@
+"""Static admin tokens, issued device tokens and optional Tailscale identity."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import secrets
+from dataclasses import dataclass
+from ipaddress import ip_address
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from starlette.requests import HTTPConnection
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from app.core.db import Database
+
+
+@dataclass(frozen=True)
+class Principal:
+    name: str
+
+
+def token_digest(token: str) -> bytes:
+    return hashlib.sha256(token.encode()).digest()
+
+
+def device_token_name(name: str) -> str:
+    name = name.strip()
+    if not 1 <= len(name) <= 100 or not name.isprintable():
+        raise ValueError("name must contain 1–100 printable characters")
+    return name
+
+
+async def issue_device_token(db: Database, name: str) -> dict[str, Any]:
+    name = device_token_name(name)
+    token = secrets.token_urlsafe(32)
+    metadata = await db.create_device_token(name, token_digest(token))
+    return {**metadata, "token": token}
+
+
+class Authenticator:
+    def __init__(
+        self,
+        tokens: dict[str, str],
+        enabled: bool = True,
+        *,
+        db: Database | None = None,
+        tailscale_auth_enabled: bool = False,
+        tailscale_trusted_proxies: str = "",
+    ) -> None:
+        self.enabled = enabled
+        self._db = db
+        self._tokens = {token_digest(token): name for token, name in tokens.items()}
+        self._trusted_proxies = {
+            ip_address(peer.strip())
+            for peer in tailscale_trusted_proxies.split(",") if peer.strip()
+        } if tailscale_auth_enabled else set()
+
+    def verify_admin(self, token: str | None) -> Principal | None:
+        if not token:
+            return None
+        digest = token_digest(token)
+        found = None
+        for known, name in self._tokens.items():
+            if hmac.compare_digest(known, digest):
+                found = Principal(name)
+        return found
+
+    def verify(self, token: str | None) -> Principal | None:
+        return self.verify_admin(token) if self.enabled else Principal("anonymous")
+
+    def authenticate(self, conn: HTTPConnection) -> Principal | None:
+        # The existing WebSocket endpoint reads the result of asynchronous handshake auth here.
+        return conn.scope.get("hub_ws_principal")
+
+    async def authenticate_request(self, conn: HTTPConnection) -> Principal | None:
+        token = extract_token(conn)
+        principal = self.verify(token)
+        if principal is not None:
+            return principal
+        if token and self._db is not None:
+            digest = token_digest(token)
+            match = None
+            for token_id, known in await self._db.active_device_token_hashes():
+                if hmac.compare_digest(known, digest):
+                    match = token_id
+            if match is not None:
+                name = await self._db.use_device_token(match)
+                if name is not None:
+                    return Principal(name)
+            return None
+        if not token and self._trusted_proxies and conn.client is not None:
+            try:
+                peer = ip_address(conn.client.host)
+            except ValueError:
+                return None
+            logins = conn.headers.getlist("tailscale-user-login")
+            if peer in self._trusted_proxies and len(logins) == 1:
+                login = logins[0].strip()
+                if login and login.isprintable():
+                    return Principal(login)
+        return None
+
+
+class WebSocketAuthMiddleware:
+    def __init__(self, app: ASGIApp, auth: Authenticator) -> None:
+        self.app = app
+        self.auth = auth
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":
+            scope["hub_ws_principal"] = await self.auth.authenticate_request(HTTPConnection(scope))
+        await self.app(scope, receive, send)
+
+
+def bearer_token(conn: HTTPConnection) -> str | None:
+    header = conn.headers.get("authorization", "")
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() == "bearer":
+        return value.strip() or None
+    return None
+
+
+def extract_token(conn: HTTPConnection) -> str | None:
+    return bearer_token(conn) or conn.query_params.get("token")
+
+
+def unauthorized() -> HTTPException:
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        detail="invalid or missing token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+async def require_auth(conn: HTTPConnection) -> Principal:
+    principal = await conn.app.state.services.auth.authenticate_request(conn)
+    if principal is None:
+        raise unauthorized()
+    return principal
+
+
+async def require_admin(conn: HTTPConnection) -> Principal:
+    auth = conn.app.state.services.auth
+    principal = auth.verify_admin(bearer_token(conn))
+    if principal is not None:
+        return principal
+    if auth.enabled and await auth.authenticate_request(conn) is None:
+        raise unauthorized()
+    raise HTTPException(status.HTTP_403_FORBIDDEN, detail="admin bearer token required")
+
+
+class CredentialLogFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        # Protocol debug logs can include entire requests or WebSocket frames.
+        if record.levelno < logging.INFO:
+            return False
+        if record.name in {"uvicorn.access", "uvicorn.error"} and isinstance(record.args, tuple):
+            record.args = tuple(
+                arg.partition("?")[0] if isinstance(arg, str) and arg.startswith("/") else arg
+                for arg in record.args
+            )
+        return True
+
+
+def protect_credential_logs() -> None:
+    for name in ("uvicorn.access", "uvicorn.error", "uvicorn.asgi", "websockets.client", "websockets.server"):
+        logger = logging.getLogger(name)
+        if not any(isinstance(existing, CredentialLogFilter) for existing in logger.filters):
+            logger.addFilter(CredentialLogFilter())
+
+
+metrics_router = APIRouter(dependencies=[Depends(require_admin)])
+
+
+@metrics_router.get("/api/metrics")
+async def metrics(conn: HTTPConnection) -> dict[str, Any]:
+    services = conn.app.state.services
+    client = services.client
+    calls_total = getattr(client, "calls_total", 0)
+    calls_failed = getattr(client, "calls_failed", 0)
+    return {
+        "ha_disconnects": getattr(client, "disconnect_count", 0),
+        "calls_total": calls_total,
+        "calls_failed": calls_failed,
+        "call_failure_rate": calls_failed / calls_total if calls_total else 0.0,
+        "rule_durations": await services.db.rule_durations(),
+    }

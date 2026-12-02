@@ -1,0 +1,587 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { mdiContentCopy, mdiKeyPlus, mdiTrashCanOutline } from '@mdi/js';
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/vue/dialog';
+import { createDeviceToken, getDeviceTokens, revokeDeviceToken } from '@/api/http';
+import type { DeviceTokenInfo, IssuedDeviceToken } from '@/api/types';
+import MdiIcon from '@/components/MdiIcon.vue';
+import { formatRelativeTime } from '@/composables/useRelativeTime';
+import { useUiStore } from '@/stores/ui';
+
+const props = defineProps<{
+  initialTokens: DeviceTokenInfo[];
+}>();
+
+const ui = useUiStore();
+const tokens = ref<DeviceTokenInfo[]>(props.initialTokens);
+const deviceNameInput = ref('');
+const createError = ref('');
+const creating = ref(false);
+
+const issuedToken = ref<IssuedDeviceToken | null>(null);
+const qrSvgData = ref<{ size: number; path: string } | null>(null);
+
+const revokeTarget = ref<DeviceTokenInfo | null>(null);
+const revoking = ref(false);
+
+watch(
+  () => props.initialTokens,
+  (next) => {
+    tokens.value = next;
+  },
+);
+
+const pairingUrl = computed(() => {
+  if (!issuedToken.value) return '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return `${origin}/?token=${encodeURIComponent(issuedToken.value.token)}`;
+});
+
+async function refreshTokens(): Promise<void> {
+  tokens.value = await getDeviceTokens();
+}
+
+async function buildQrSvgPath(text: string): Promise<{ size: number; path: string } | null> {
+  try {
+    const { create } = await import('qrcode');
+    const qr = create(text, { errorCorrectionLevel: 'M' });
+    const size = qr.modules.size;
+    const margin = 3;
+    const cmds: string[] = [];
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        if (qr.modules.get(y, x)) {
+          cmds.push(`M${x + margin} ${y + margin}h1v1h-1z`);
+        }
+      }
+    }
+    return {
+      size: size + margin * 2,
+      path: cmds.join(''),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function handleCreateToken(): Promise<void> {
+  createError.value = '';
+  const trimmed = deviceNameInput.value.trim();
+  if (!trimmed) {
+    createError.value = '请输入设备名称';
+    return;
+  }
+  creating.value = true;
+  try {
+    const issued = await createDeviceToken(trimmed);
+    const url = `${window.location.origin}/?token=${encodeURIComponent(issued.token)}`;
+    qrSvgData.value = await buildQrSvgPath(url);
+    issuedToken.value = issued;
+    deviceNameInput.value = '';
+    await refreshTokens().catch(() => {});
+  } catch (err) {
+    createError.value = err instanceof Error ? err.message : '生成设备令牌失败';
+  } finally {
+    creating.value = false;
+  }
+}
+
+function closeIssuedModal(): void {
+  issuedToken.value = null;
+  qrSvgData.value = null;
+}
+
+async function copyText(text: string, successTitle: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    ui.pushToast(successTitle, 'success');
+  } catch {
+    ui.pushToast('请长按或手动复制文本', 'info');
+  }
+}
+
+function openRevokeConfirm(tokenInfo: DeviceTokenInfo): void {
+  revokeTarget.value = tokenInfo;
+}
+
+function closeRevokeConfirm(): void {
+  if (revoking.value) return;
+  revokeTarget.value = null;
+}
+
+async function confirmRevoke(): Promise<void> {
+  const target = revokeTarget.value;
+  if (!target || revoking.value) return;
+  revoking.value = true;
+  try {
+    await revokeDeviceToken(target.id);
+    revokeTarget.value = null;
+    ui.pushToast(`已吊销设备「${target.name}」的访问令牌`, 'success');
+    await refreshTokens();
+  } catch (err) {
+    ui.pushToast(err instanceof Error ? err.message : '吊销令牌失败', 'error');
+  } finally {
+    revoking.value = false;
+  }
+}
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return '尚未使用';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const rel = formatRelativeTime(iso);
+  const stamp = d.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  return rel ? `${stamp} (${rel})` : stamp;
+}
+</script>
+
+<template>
+  <div class="settings-card pairing-section">
+    <div class="card-head">
+      <div>
+        <h2>设备配对与令牌管理</h2>
+        <p class="hint">仅管理员可见 · 生成新设备一次性配对二维码或吊销旧设备令牌</p>
+      </div>
+    </div>
+
+    <form class="create-form" @submit.prevent="handleCreateToken">
+      <label for="pairing-device-name" class="field-label">新设备名称</label>
+      <div class="create-row">
+        <input
+          id="pairing-device-name"
+          v-model="deviceNameInput"
+          type="text"
+          maxlength="48"
+          placeholder="例如：客厅平板、iPhone"
+          :disabled="creating"
+          class="name-input"
+        />
+        <button type="submit" class="create-btn" :disabled="creating">
+          <MdiIcon :path="mdiKeyPlus" :size="18" />
+          <span>{{ creating ? '生成中…' : '生成配对令牌' }}</span>
+        </button>
+      </div>
+      <p v-if="createError" class="error-text" role="alert">{{ createError }}</p>
+    </form>
+
+    <ul v-if="tokens.length" class="token-list">
+      <li
+        v-for="item in tokens"
+        :key="item.id"
+        class="token-item"
+        :data-revoked="item.revoked || undefined"
+      >
+        <div class="token-meta">
+          <div class="token-title-row">
+            <strong>{{ item.name }}</strong>
+            <span class="token-badge" :data-revoked="item.revoked || undefined">
+              {{ item.revoked ? '已吊销' : '有效' }}
+            </span>
+          </div>
+          <p class="token-times tabular-nums">
+            <span>创建：{{ formatDateTime(item.created_at) }}</span>
+            <span>·</span>
+            <span>最近使用：{{ formatDateTime(item.last_used_at) }}</span>
+          </p>
+        </div>
+
+        <button
+          v-if="!item.revoked"
+          type="button"
+          class="revoke-btn"
+          :aria-label="`吊销令牌 ${item.name}`"
+          @click="openRevokeConfirm(item)"
+        >
+          <MdiIcon :path="mdiTrashCanOutline" :size="16" />
+          <span>吊销</span>
+        </button>
+      </li>
+    </ul>
+    <p v-else class="hint">暂无通过系统配对生成的设备令牌。</p>
+
+    <Dialog
+      v-if="issuedToken"
+      :open="Boolean(issuedToken)"
+      presentation="auto"
+      @update:open="(v) => !v && closeIssuedModal()"
+    >
+      <DialogBackdrop class="modal-backdrop" />
+      <DialogContent class="modal-dialog" aria-labelledby="issued-token-title">
+        <DialogTitle id="issued-token-title" class="modal-title">
+          设备「{{ issuedToken.name }}」配对令牌已生成
+        </DialogTitle>
+        <DialogDescription class="modal-desc warn-note">
+          此令牌仅显示这一次，关闭弹窗后将无法再次查看，请立即扫码或复制保存。
+        </DialogDescription>
+
+        <div v-if="qrSvgData" class="qr-frame">
+          <svg
+            class="qr-svg"
+            :viewBox="`0 0 ${qrSvgData.size} ${qrSvgData.size}`"
+            role="img"
+            :aria-label="`设备 ${issuedToken.name} 的配对二维码`"
+            shape-rendering="crispEdges"
+          >
+            <path :d="qrSvgData.path" fill="#151311" />
+          </svg>
+        </div>
+
+        <div class="secret-box">
+          <span class="secret-label">一次性令牌</span>
+          <code class="secret-code" data-testid="one-time-token">{{ issuedToken.token }}</code>
+          <button
+            type="button"
+            class="copy-inline-btn"
+            @click="copyText(issuedToken.token, '设备令牌已复制')"
+          >
+            <MdiIcon :path="mdiContentCopy" :size="16" />
+            <span>复制令牌</span>
+          </button>
+        </div>
+
+        <div class="secret-box">
+          <span class="secret-label">快捷配对链接</span>
+          <code class="secret-code">{{ pairingUrl }}</code>
+          <button
+            type="button"
+            class="copy-inline-btn"
+            @click="copyText(pairingUrl, '快捷配对链接已复制')"
+          >
+            <MdiIcon :path="mdiContentCopy" :size="16" />
+            <span>复制链接</span>
+          </button>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="primary-close-btn" @click="closeIssuedModal">
+            我已保存并关闭
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog
+      v-if="revokeTarget"
+      :open="Boolean(revokeTarget)"
+      presentation="auto"
+      @update:open="(v) => !v && closeRevokeConfirm()"
+    >
+      <DialogBackdrop class="modal-backdrop" />
+      <DialogContent class="modal-dialog" aria-labelledby="revoke-dialog-title">
+        <DialogTitle id="revoke-dialog-title" class="modal-title">
+          确认吊销「{{ revokeTarget.name }}」？
+        </DialogTitle>
+        <DialogDescription class="modal-desc">
+          吊销后该设备下一次请求失败，已打开的连接会保持到断开。该操作不可撤销。
+        </DialogDescription>
+        <div class="modal-actions">
+          <button
+            type="button"
+            class="ghost-btn"
+            autofocus
+            :disabled="revoking"
+            @click="closeRevokeConfirm"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="danger-confirm-btn"
+            :disabled="revoking"
+            @click="confirmRevoke"
+          >
+            {{ revoking ? '吊销中…' : '确认吊销' }}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </div>
+</template>
+
+<style scoped>
+.card-head h2 {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.hint {
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+}
+
+.create-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.field-label {
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+  font-weight: 500;
+}
+
+.create-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.name-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-bg-subtle);
+  font-size: var(--text-sm);
+}
+
+.create-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.create-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.error-text {
+  font-size: var(--text-xs);
+  color: var(--color-danger);
+}
+
+.token-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.token-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+}
+
+.token-item[data-revoked] {
+  opacity: 0.65;
+}
+
+.token-meta {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.token-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.token-title-row strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.token-badge {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+.token-badge[data-revoked] {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.token-times {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+}
+
+.revoke-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--touch-min);
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-danger);
+  background: var(--color-surface);
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--color-overlay);
+}
+
+.modal-dialog {
+  position: fixed;
+  z-index: 51;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-sheet);
+}
+
+.modal-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.modal-desc {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+  line-height: 1.5;
+}
+
+.warn-note {
+  color: var(--color-warn);
+  font-weight: 500;
+}
+
+.qr-frame {
+  margin: var(--space-4) auto;
+  width: 192px;
+  height: 192px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  border: 1px solid var(--color-border);
+}
+
+.qr-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.secret-box {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.secret-label {
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+}
+
+.secret-code {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  word-break: break-all;
+}
+
+.copy-inline-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-surface);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.modal-actions {
+  margin-top: var(--space-5);
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.ghost-btn,
+.primary-close-btn,
+.danger-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-bg-subtle);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.primary-close-btn {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.danger-confirm-btn {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: #ffffff;
+}
+
+.ghost-btn:disabled,
+.danger-confirm-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+</style>

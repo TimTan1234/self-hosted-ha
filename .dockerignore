@@ -1,0 +1,16 @@
+.git
+.dev-ha
+.env
+data
+ha
+backend/.venv
+backend/.venv-test
+backend/data
+backend/.pytest_cache
+**/__pycache__
+**/node_modules
+frontend/dist
+frontend/test-results
+frontend/screenshots
+frontend/e2e
+frontend/wireframes

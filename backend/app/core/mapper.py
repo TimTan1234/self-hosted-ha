@@ -1,0 +1,186 @@
+"""devices.yaml / scenes.yaml parsing and HA raw state -> business model mapping."""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from app.core.capabilities import CAPABILITIES, build_state, get_capability
+
+if TYPE_CHECKING:  # pragma: no cover
+    from app.core.state_store import EntityState
+
+log = logging.getLogger(__name__)
+
+
+FEYREE_TYPES = frozenset({"ev_charger", "vehicle"})
+
+
+class ConfigError(ValueError):
+    """Invalid devices.yaml / scenes.yaml."""
+
+
+class RoomConfig(BaseModel):
+    id: str
+    name: str
+    icon: str | None = None
+    order: int | None = None
+
+
+class DeviceConfig(BaseModel):
+    entity: str
+    name: str
+    room: str | None = None
+    type: str
+    favorite: bool = False
+    source: Literal["ha", "feyree"] = "ha"  # which driver owns the entity (app/drivers)
+    options: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("type")
+    @classmethod
+    def _known_type(cls, v: str) -> str:
+        if v not in CAPABILITIES:
+            raise ValueError(f"unknown device type '{v}' (known: {', '.join(CAPABILITIES)})")
+        return v
+
+    @field_validator("entity")
+    @classmethod
+    def _entity_format(cls, v: str) -> str:
+        if "." not in v:
+            raise ValueError(f"'{v}' is not a valid entity_id")
+        return v
+
+
+class SceneActionConfig(BaseModel):
+    device: str
+    action: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class SceneConfig(BaseModel):
+    id: str
+    name: str
+    icon: str | None = None
+    actions: list[SceneActionConfig] = Field(default_factory=list)
+
+
+class DeviceMapper:
+    def __init__(self, rooms: list[RoomConfig] | None = None, devices: dict[str, DeviceConfig] | None = None):
+        self._rooms = list(rooms or [])
+        self._devices = dict(devices or {})
+        room_ids = {r.id for r in self._rooms}
+        if len(room_ids) != len(self._rooms):
+            raise ConfigError("duplicate room ids in devices.yaml")
+        self._by_entity: dict[str, list[str]] = defaultdict(list)
+        self._source_of: dict[str, str] = {}
+        for alias, cfg in self._devices.items():
+            if cfg.room is not None and cfg.room not in room_ids:
+                raise ConfigError(f"device '{alias}' references unknown room '{cfg.room}'")
+            domain = cfg.entity.split(".", 1)[0]
+            cap = get_capability(cfg.type)
+            if (cfg.type in FEYREE_TYPES) != (cfg.source == "feyree"):
+                raise ConfigError(f"device '{alias}': type '{cfg.type}' requires source '{'feyree' if cfg.type in FEYREE_TYPES else 'ha'}'")
+            if domain not in cap.domains:
+                raise ConfigError(
+                    f"device '{alias}': type '{cfg.type}' does not support entity domain '{domain}' ({cfg.entity})"
+                )
+            self._by_entity[cfg.entity].append(alias)
+            self._source_of[cfg.entity] = cfg.source
+
+    # ---- construction -------------------------------------------------------------
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> "DeviceMapper":
+        data = data or {}
+        try:
+            rooms = [RoomConfig.model_validate(r) for r in data.get("rooms") or []]
+            devices = {
+                str(alias): DeviceConfig.model_validate(cfg) for alias, cfg in (data.get("devices") or {}).items()
+            }
+        except ValidationError as exc:
+            raise ConfigError(f"invalid devices config: {exc}") from exc
+        return cls(rooms, devices)
+
+    @classmethod
+    def from_file(cls, path: Path | str) -> "DeviceMapper":
+        path = Path(path)
+        if not path.is_file():
+            log.warning("devices file %s not found; starting with no devices", path)
+            return cls()
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except yaml.YAMLError as exc:
+            raise ConfigError(f"cannot parse {path}: {exc}") from exc
+        return cls.from_dict(data)
+
+    # ---- lookups ------------------------------------------------------------------
+    @property
+    def aliases(self) -> list[str]:
+        return list(self._devices)
+
+    def get(self, alias: str) -> DeviceConfig | None:
+        return self._devices.get(alias)
+
+    def entity_ids(self, source: str = "ha") -> list[str]:
+        return sorted(e for e in self._by_entity if self._source_of[e] == source)
+
+    def source_of(self, entity_id: str) -> str:
+        return self._source_of.get(entity_id, "ha")
+
+    def aliases_for_entity(self, entity_id: str) -> list[str]:
+        return list(self._by_entity.get(entity_id, ()))
+
+    def rooms_list(self) -> list[dict[str, Any]]:
+        indexed = list(enumerate(self._rooms))
+        indexed.sort(key=lambda p: (p[1].order if p[1].order is not None else 1000 + p[0], p[0]))
+        return [
+            {"id": r.id, "name": r.name, "icon": r.icon, "order": n + 1} for n, (_, r) in enumerate(indexed)
+        ]
+
+    # ---- state mapping -----------------------------------------------------------
+    def device_state(self, alias: str, raw: "EntityState | None") -> dict[str, Any]:
+        """Full business model for one device (meta + capability state)."""
+        cfg = self._devices[alias]
+        cap = get_capability(cfg.type)
+        icon = raw.attributes.get("icon") if raw is not None else None
+        return {
+            "alias": alias,
+            "name": cfg.name,
+            "room": cfg.room,
+            "type": cfg.type,
+            "favorite": cfg.favorite,
+            "icon": icon,
+            "options": cfg.options,
+            "actions": list(cap.actions_for(raw, cfg.options)),
+            **build_state(cfg.type, raw, cfg.options),
+        }
+
+
+def load_scenes(path: Path | str, mapper: DeviceMapper | None = None) -> list[SceneConfig]:
+    path = Path(path)
+    if not path.is_file():
+        log.warning("scenes file %s not found; no scenes", path)
+        return []
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        scenes = [SceneConfig.model_validate(s) for s in data.get("scenes") or []]
+    except (yaml.YAMLError, ValidationError) as exc:
+        raise ConfigError(f"invalid scenes file {path}: {exc}") from exc
+    ids = [s.id for s in scenes]
+    if len(set(ids)) != len(ids):
+        raise ConfigError("duplicate scene ids")
+    if mapper is not None:
+        for scene in scenes:
+            for act in scene.actions:
+                cfg = mapper.get(act.device)
+                if cfg is None:
+                    raise ConfigError(f"scene '{scene.id}' references unknown device '{act.device}'")
+                if act.action not in get_capability(cfg.type).actions:
+                    raise ConfigError(
+                        f"scene '{scene.id}': device '{act.device}' ({cfg.type}) has no action '{act.action}'"
+                    )
+    return scenes

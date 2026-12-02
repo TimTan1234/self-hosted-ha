@@ -1,0 +1,37 @@
+{
+  "name": "self-hosted-ha-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@mdi/js": "^7.4.47",
+    "@ui-sdk/core": "0.1.0-beta.23",
+    "@ui-sdk/vue": "0.1.0-beta.23",
+    "pinia": "^3.0.1",
+    "qrcode": "^1.5.4",
+    "uplot": "^1.6.31",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/qrcode": "^1.5.6",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "^2.4.6",
+    "happy-dom": "^17.4.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vite-plugin-pwa": "^0.21.1",
+    "vitest": "^3.0.8",
+    "vue-tsc": "^2.2.4"
+  }
+}

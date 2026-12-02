@@ -1,0 +1,2966 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>家 · M0 交互线框原型（暖木声学与器物志）</title>
+  <link rel="stylesheet" href="../src/styles/tokens.css" />
+  <style>
+    @layer base {
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        font-family: var(--font-sans);
+        background: #0d0c0b;
+        color: #f5f0e8;
+        -webkit-font-smoothing: antialiased;
+      }
+      button, input, select { font: inherit; color: inherit; }
+      button { cursor: pointer; background: none; border: 0; }
+      button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+        outline: none;
+        box-shadow: var(--ring-focus);
+      }
+    }
+
+    @layer components {
+      /* 顶部 M0 原型控制台（仅用于线框审阅切换，不属于产品界面） */
+      .review-bar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 16px;
+        padding: 10px 18px;
+        background: #1a1714;
+        border-bottom: 1px solid #352f29;
+        font-size: 13px;
+      }
+      .review-brand {
+        font-weight: 600;
+        color: #f5f0e8;
+        margin-right: 4px;
+        white-space: nowrap;
+      }
+      .review-group {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+        background: #12100e;
+        padding: 3px;
+        border-radius: 10px;
+        border: 1px solid #2e2924;
+      }
+      .review-group-label {
+        color: #a69c8f;
+        padding: 0 6px;
+        font-size: 12px;
+      }
+      .rev-btn {
+        padding: 6px 10px;
+        border-radius: 7px;
+        color: #cfc6ba;
+        font-size: 12px;
+        font-weight: 500;
+        transition: background-color 140ms ease, color 140ms ease;
+      }
+      .rev-btn:hover { background: #26221e; color: #ffffff; }
+      .rev-btn[aria-pressed="true"] {
+        background: #e85d2a;
+        color: #151311;
+        font-weight: 600;
+      }
+      .rev-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: #12100e;
+        border: 1px solid #2e2924;
+        color: #cfc6ba;
+        font-size: 12px;
+      }
+      .rev-toggle input { accent-color: #e85d2a; width: 15px; height: 15px; }
+
+      /* 原型舞台容器 */
+      .stage {
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding: 20px 16px 40px;
+        min-height: calc(100vh - 58px);
+        background: radial-gradient(circle at 50% 0%, #211c18 0%, #0d0c0b 65%);
+      }
+
+      /* 模拟设备框 */
+      .device-frame {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        width: 375px;
+        height: 812px;
+        background: var(--color-bg);
+        color: var(--color-ink);
+        border-radius: 36px;
+        border: 8px solid #2d2824;
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72);
+        overflow: hidden;
+        transition: width 220ms var(--ease-out), height 220ms var(--ease-out), border-radius 220ms var(--ease-out);
+      }
+      .device-frame[data-viewport="tablet"] {
+        width: min(1024px, 100%);
+        height: 768px;
+        border-radius: 26px;
+      }
+      .device-frame[data-viewport="kiosk"] {
+        width: min(1280px, 100%);
+        height: 800px;
+        border-radius: 22px;
+      }
+
+      /* 产品应用壳层 */
+      .app-shell {
+        position: relative;
+        display: flex;
+        flex: 1;
+        min-height: 0;
+        background: var(--color-bg);
+        color: var(--color-ink);
+      }
+
+      /* 左侧导轨（平板 >=900px，Kiosk 隐藏） */
+      .side-rail {
+        display: none;
+        flex-direction: column;
+        justify-content: space-between;
+        width: var(--rail-width);
+        flex-shrink: 0;
+        padding: 24px 14px 20px;
+        background: var(--color-bg-subtle);
+        border-right: 1px solid var(--color-border);
+      }
+      .device-frame[data-viewport="tablet"] .side-rail { display: flex; }
+      .device-frame[data-viewport="kiosk"] .side-rail { display: none; }
+
+      .rail-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 4px 10px 20px;
+        font-size: var(--text-lg);
+        font-weight: 600;
+      }
+      .rail-mark {
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: var(--color-accent);
+        color: var(--color-accent-ink);
+      }
+      .rail-nav { display: flex; flex-direction: column; gap: 4px; }
+      .nav-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: var(--touch-min);
+        padding: 10px 14px;
+        border-radius: var(--radius-sm);
+        color: var(--color-ink-muted);
+        font-size: var(--text-base);
+        font-weight: 500;
+        text-align: left;
+        transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+      }
+      .nav-item:hover { background: var(--color-surface); color: var(--color-ink); }
+      .nav-item[aria-current="page"] {
+        background: var(--color-surface-active);
+        color: var(--color-ink);
+        font-weight: 600;
+        box-shadow: inset 0 0 0 1px var(--color-border);
+      }
+      .nav-item[aria-current="page"] svg { color: var(--color-accent); }
+      .rail-footer {
+        padding: 12px 10px 0;
+        border-top: 1px solid var(--color-border);
+        font-size: var(--text-xs);
+        color: var(--color-ink-muted);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      /* 主滚动工作区 */
+      .app-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+      .app-scroller {
+        flex: 1;
+        overflow-y: auto;
+        padding: 18px 16px 24px;
+      }
+      .device-frame[data-viewport="tablet"] .app-scroller,
+      .device-frame[data-viewport="kiosk"] .app-scroller {
+        padding: 24px 28px 32px;
+      }
+
+      /* 底部 Tab 栏（手机专用） */
+      .bottom-tabs {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        height: var(--tabbar-height);
+        padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+        background: var(--color-bg-subtle);
+        border-top: 1px solid var(--color-border);
+        flex-shrink: 0;
+      }
+      .device-frame[data-viewport="tablet"] .bottom-tabs,
+      .device-frame[data-viewport="kiosk"] .bottom-tabs,
+      .device-frame[data-subpage="true"] .bottom-tabs { display: none; }
+
+      /* 二级详情页顶栏与双栏布局（米家模式：点卡片进入二级页） */
+      .subpage-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: -4px 0 18px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--color-border);
+      }
+      .subpage-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .back-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: var(--touch-min);
+        min-height: var(--touch-min);
+        padding: 8px 12px 8px 8px;
+        border-radius: var(--radius-pill);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        color: var(--color-ink);
+        font-size: var(--text-sm);
+        font-weight: 600;
+        flex-shrink: 0;
+      }
+      .back-btn:hover { background: var(--color-surface-active); border-color: var(--color-border-control); }
+      .subpage-title {
+        margin: 0;
+        font-size: var(--text-xl);
+        font-weight: 600;
+        line-height: 1.25;
+      }
+      .subpage-sub {
+        font-size: var(--text-xs);
+        color: var(--color-ink-muted);
+        margin-top: 2px;
+      }
+      .detail-layout { display: block; }
+      .device-frame[data-viewport="tablet"] .detail-layout,
+      .device-frame[data-viewport="kiosk"] .detail-layout {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+        align-items: start;
+      }
+      .device-frame[data-subpage="true"] .hw-stage-light { height: 228px; }
+      .device-frame[data-subpage="true"] .hw-stage-cover { height: 208px; }
+      .device-frame[data-subpage="true"] .hw-stage-climate { height: 132px; }
+
+      .tab-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-height: 44px;
+        border-radius: var(--radius-sm);
+        color: var(--color-ink-muted);
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .tab-btn[aria-current="page"] { color: var(--color-accent-text); font-weight: 600; }
+
+      /* 顶部状态条 */
+      .top-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      .greeting-title {
+        margin: 0;
+        font-size: var(--text-xl);
+        font-weight: 600;
+        line-height: 1.25;
+      }
+      .status-meta-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+        font-size: var(--text-sm);
+        color: var(--color-ink-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .outdoor-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px;
+        border-radius: var(--radius-pill);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        font-size: var(--text-xs);
+        color: var(--color-ink-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .conn-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 32px;
+        padding: 5px 11px;
+        border-radius: var(--radius-pill);
+        font-size: var(--text-xs);
+        font-weight: 600;
+        white-space: nowrap;
+        border: 1px solid transparent;
+      }
+      .conn-pill[data-conn="connected"] {
+        background: var(--color-ok-soft);
+        color: var(--color-ok);
+        border-color: color-mix(in srgb, var(--color-ok) 28%, transparent);
+      }
+      .conn-pill[data-conn="ha_offline"] {
+        background: var(--color-warn-soft);
+        color: var(--color-warn);
+        border-color: color-mix(in srgb, var(--color-warn) 38%, transparent);
+      }
+      .conn-pill[data-conn="backend_offline"] {
+        background: var(--color-danger-soft);
+        color: var(--color-danger);
+        border-color: color-mix(in srgb, var(--color-danger) 38%, transparent);
+      }
+      .conn-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: currentColor;
+        flex-shrink: 0;
+      }
+
+      /* 离线/警告横幅（Ticket Wallet 显性印记） */
+      .status-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 14px;
+        margin-bottom: 16px;
+        border-radius: var(--radius-md);
+        font-size: var(--text-sm);
+        font-weight: 500;
+      }
+      .status-banner[data-kind="warn"] {
+        background: var(--color-warn-soft);
+        color: var(--color-warn);
+        border: 1px solid color-mix(in srgb, var(--color-warn) 42%, transparent);
+      }
+      .status-banner[data-kind="danger"] {
+        background: var(--color-danger-soft);
+        color: var(--color-danger);
+        border: 1px solid color-mix(in srgb, var(--color-danger) 42%, transparent);
+      }
+
+      /* 夜间生理模式条 */
+      .night-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 11px 14px;
+        margin-bottom: 18px;
+        border-radius: var(--radius-md);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+      }
+      .night-strip-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .night-title { font-size: var(--text-sm); font-weight: 600; }
+      .night-sub { font-size: var(--text-xs); color: var(--color-ink-muted); font-variant-numeric: tabular-nums; }
+
+      /* @ui-sdk/vue Switch 风格复刻 */
+      .ui-switch {
+        position: relative;
+        width: 48px;
+        height: 28px;
+        border-radius: var(--radius-pill);
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border-control);
+        flex-shrink: 0;
+        transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+      }
+      .ui-switch[aria-checked="true"] {
+        background: var(--color-accent);
+        border-color: var(--color-accent);
+      }
+      .ui-switch-thumb {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: var(--color-ink);
+        transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+      }
+      .ui-switch[aria-checked="true"] .ui-switch-thumb {
+        transform: translateX(20px);
+        background: var(--color-accent-ink);
+      }
+
+      /* 模拟扩展标记徽章 */
+      .mock-tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: var(--radius-pill);
+        border: 1px dashed var(--color-border-control);
+        color: var(--color-ink-subtle);
+        font-size: 11px;
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      /* 节标题（上间距 > 下间距） */
+      .section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 22px 0 10px;
+      }
+      .section-head:first-child { margin-top: 4px; }
+      .section-title {
+        margin: 0;
+        font-size: 1.0625rem;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+      .section-link {
+        font-size: var(--text-xs);
+        color: var(--color-accent-text);
+        font-weight: 600;
+        min-height: 36px;
+        padding: 6px 8px;
+        border-radius: var(--radius-xs);
+      }
+      .section-link:hover { background: var(--color-accent-soft); }
+
+      /* 场景横向快捷条 */
+      .scene-row {
+        display: flex;
+        gap: 10px;
+        overflow-x: auto;
+        padding: 2px 2px 6px;
+        scrollbar-width: none;
+      }
+      .scene-row::-webkit-scrollbar { display: none; }
+
+      .scene-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: var(--touch-min);
+        padding: 8px 15px;
+        border-radius: var(--radius-pill);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        color: var(--color-ink);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+      }
+      .scene-chip:hover { background: var(--color-surface-active); border-color: var(--color-border-control); }
+      .scene-chip[data-active="true"] {
+        background: var(--color-accent);
+        color: var(--color-accent-ink);
+        border-color: var(--color-accent);
+        font-weight: 600;
+      }
+      .scene-chip[data-loading="true"] {
+        border-color: var(--color-accent);
+        background: var(--color-accent-soft);
+      }
+      .scene-chip[data-add="true"] {
+        border-style: dashed;
+        color: var(--color-ink-muted);
+      }
+
+      /* 响应式设备网格与平板双栏 */
+      .home-columns { display: block; }
+      .device-frame[data-viewport="tablet"] .home-columns {
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 24px;
+        align-items: start;
+      }
+
+      .tiles-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .device-frame[data-viewport="tablet"] .tiles-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+      .device-frame[data-viewport="tablet"] .room-tiles-grid,
+      .device-frame[data-viewport="kiosk"] .tiles-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+
+      /* 设备卡片（统一 >=88x88，固定状态坐标位） */
+      .tile {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 112px;
+        min-width: var(--tile-min);
+        padding: 14px;
+        border-radius: var(--radius-md);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        overflow: hidden;
+        transition:
+          background-color var(--duration-base) var(--ease-out),
+          border-color var(--duration-base) var(--ease-out),
+          opacity var(--duration-base) var(--ease-out),
+          box-shadow var(--duration-base) var(--ease-out);
+      }
+      .tile-wide { grid-column: span 2; }
+      .device-frame[data-viewport="kiosk"] .tile {
+        min-height: 148px;
+        padding: 18px;
+      }
+
+      /* 活跃态上浮与灯光专属微光（仅在真实开启亮灯时出现） */
+      .tile[data-on="true"] {
+        background: var(--color-surface-active);
+        border-color: color-mix(in srgb, var(--color-accent) 44%, var(--color-border));
+        box-shadow: var(--shadow-tile-active);
+      }
+      .tile[data-type="light"][data-on="true"]::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto 0;
+        height: 54%;
+        background: radial-gradient(ellipse at 32% 0%, rgba(var(--tile-lamp-rgb, 232, 93, 42), 0.22) 0%, transparent 72%);
+        pointer-events: none;
+      }
+      .tile[data-type="climate"][data-mode="cool"] {
+        background: var(--color-surface-active);
+        border-color: color-mix(in srgb, var(--color-cool) 44%, var(--color-border));
+      }
+      .tile[data-type="climate"][data-mode="heat"] {
+        background: var(--color-surface-active);
+        border-color: color-mix(in srgb, var(--color-warm) 44%, var(--color-border));
+      }
+
+      /* 乐观更新 Pending / Offline / Error 视觉表现 */
+      .tile[data-pending="true"] {
+        border-color: var(--color-accent);
+      }
+      .tile[data-error="true"] {
+        border-color: var(--color-danger);
+        box-shadow: 0 0 0 2px var(--color-danger-soft);
+      }
+      .tile[data-disabled="true"] {
+        opacity: 0.48;
+      }
+
+      .tile-top {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .tile-icon {
+        display: grid;
+        place-items: center;
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+        background: var(--color-bg-subtle);
+        color: var(--color-ink-muted);
+        flex-shrink: 0;
+      }
+      .tile[data-on="true"] .tile-icon {
+        background: var(--color-accent-soft);
+        color: var(--color-accent-text);
+      }
+      .tile[data-type="climate"][data-mode="cool"] .tile-icon {
+        background: var(--color-cool-soft);
+        color: var(--color-cool);
+      }
+
+      /* 米家式右上角 44x44 圆形电源/直控按钮（z-index 高于伸展卡点击层） */
+      .tile-corner {
+        position: relative;
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: var(--touch-min);
+      }
+      .tile-power-btn {
+        display: grid;
+        place-items: center;
+        width: var(--touch-min);
+        height: var(--touch-min);
+        border-radius: 50%;
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border-control);
+        color: var(--color-ink-muted);
+        transition:
+          background-color var(--duration-fast) var(--ease-out),
+          border-color var(--duration-fast) var(--ease-out),
+          color var(--duration-fast) var(--ease-out),
+          transform var(--duration-fast) var(--ease-out);
+      }
+      .tile-power-btn:hover:not(:disabled) {
+        border-color: var(--color-ink-subtle);
+        color: var(--color-ink);
+      }
+      .tile-power-btn[data-active="true"] {
+        background: var(--color-accent);
+        border-color: transparent;
+        color: var(--color-accent-ink);
+      }
+      .tile[data-type="climate"] .tile-power-btn[data-active="true"][data-mode="cool"] {
+        background: var(--color-cool);
+        color: #111518;
+      }
+      .tile[data-type="climate"] .tile-power-btn[data-active="true"][data-mode="heat"] {
+        background: var(--color-warm);
+        color: #151311;
+      }
+      .tile-power-btn[data-pending="true"] {
+        box-shadow: 0 0 0 3px var(--color-accent-soft);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .tile-power-btn[data-pending="true"] {
+          animation: power-pulse 720ms ease-in-out infinite alternate;
+        }
+      }
+      @keyframes power-pulse {
+        from { transform: scale(1); box-shadow: 0 0 0 2px var(--color-accent-soft); }
+        to { transform: scale(0.95); box-shadow: 0 0 0 5px var(--color-accent-soft); }
+      }
+      .tile-power-btn[data-error="true"] {
+        border-color: var(--color-danger);
+        box-shadow: 0 0 0 3px var(--color-danger-soft);
+        color: var(--color-danger);
+      }
+      .tile-power-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .state-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 7px;
+        border-radius: var(--radius-pill);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .state-badge[data-kind="pending"] {
+        background: var(--color-accent-soft);
+        color: var(--color-accent-text);
+      }
+      .state-badge[data-kind="offline"] {
+        background: var(--color-warn-soft);
+        color: var(--color-warn);
+      }
+      .state-badge[data-kind="error"] {
+        background: var(--color-danger-soft);
+        color: var(--color-danger);
+      }
+      .state-badge[data-kind="readonly"] {
+        background: var(--color-bg-subtle);
+        color: var(--color-ink-subtle);
+        border: 1px solid var(--color-border);
+      }
+
+      /* 卡片主体入口按钮（通过 ::after 覆盖整张卡片底面，不与按钮嵌套） */
+      .tile-body {
+        position: static;
+        padding-top: 10px;
+      }
+      .tile-open-btn {
+        position: static;
+        text-align: left;
+        width: 100%;
+        min-height: 44px;
+      }
+      .tile-open-btn::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        border-radius: inherit;
+      }
+      .tile-name {
+        position: relative;
+        font-size: var(--text-base);
+        font-weight: 600;
+        line-height: 1.3;
+        color: var(--color-ink);
+      }
+      .tile-status {
+        position: relative;
+        margin-top: 3px;
+        font-size: var(--text-sm);
+        color: var(--color-ink-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .tile[data-on="true"] .tile-status { color: var(--color-accent-text); font-weight: 500; }
+      .tile[data-type="climate"][data-mode="cool"] .tile-status { color: var(--color-cool); font-weight: 500; }
+
+      /* 窗帘开/停/关三段控件（位于独立按钮层 z-index: 2） */
+      .cover-controls {
+        position: relative;
+        z-index: 2;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-top: 12px;
+      }
+
+      /* 灯光底部精密亮度条 */
+      .tile-meter {
+        margin-top: 10px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--color-bg-subtle);
+        overflow: hidden;
+      }
+      .tile-meter-fill {
+        height: 100%;
+        border-radius: 2px;
+        background: rgb(var(--tile-lamp-rgb, 232, 93, 42));
+        transition: width var(--duration-fast) var(--ease-out);
+      }
+
+      /* 窗帘卡内双开比例预览条 */
+      .cover-mini {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        justify-content: space-between;
+        align-items: stretch;
+        height: 8px;
+        margin-top: 10px;
+        border-radius: 4px;
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border);
+        overflow: hidden;
+      }
+      .cover-mini-wing {
+        background: var(--color-ink-subtle);
+        transition: width var(--duration-base) var(--ease-out);
+      }
+      .tile[data-moving="true"] .cover-mini-wing {
+        background: var(--color-accent);
+      }
+
+      /* 方案 A 实时硬件可视化舞台 */
+      .hw-stage {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: var(--radius-md);
+        margin-bottom: 14px;
+        overflow: hidden;
+      }
+      .hw-stage-light {
+        height: 204px;
+        background: radial-gradient(circle at 50% 24%, #24201c 0%, #141210 100%);
+        border: 1px solid #2e2924;
+      }
+      .hw-stage-cover {
+        height: 184px;
+        background: #171513;
+        border: 1px solid var(--color-border);
+      }
+      .hw-stage-climate {
+        height: 118px;
+        background: linear-gradient(180deg, #1d1a17 0%, #151311 100%);
+        border: 1px solid #2e2924;
+      }
+      .hw-stage svg { width: 100%; height: 100%; display: block; }
+      .hw-fixture-switch {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 2;
+        display: inline-flex;
+        gap: 3px;
+        padding: 3px;
+        border-radius: var(--radius-pill);
+        background: rgba(16, 14, 12, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+      .hw-fix-btn {
+        min-height: 28px;
+        padding: 3px 10px;
+        border-radius: var(--radius-pill);
+        font-size: 11px;
+        font-weight: 500;
+        color: #c8bfb2;
+      }
+      .hw-fix-btn[aria-pressed="true"] {
+        background: #f5f0e8;
+        color: #151311;
+        font-weight: 600;
+      }
+      .hw-stage-caption {
+        position: absolute;
+        left: 12px;
+        bottom: 10px;
+        z-index: 2;
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: #d7cfc3;
+        background: rgba(16, 14, 12, 0.65);
+        padding: 3px 8px;
+        border-radius: var(--radius-pill);
+      }
+
+      /* 空调气流流线动画（严格仅在允许动态时运行） */
+      .ac-airflow {
+        fill: none;
+        stroke-linecap: round;
+        stroke-dasharray: 12 10;
+        transition: opacity 220ms ease, stroke 220ms ease, stroke-width 220ms ease;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .ac-airflow[data-blowing="true"] {
+          animation: ac-stream var(--ac-flow-dur, 2s) linear infinite;
+        }
+      }
+      @keyframes ac-stream {
+        from { stroke-dashoffset: 44; }
+        to { stroke-dashoffset: 0; }
+      }
+
+      /* 窗帘开/停/关三段控件 */
+      .cover-controls {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-top: 12px;
+      }
+      .cover-btn {
+        min-height: var(--touch-min);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border);
+        font-size: var(--text-sm);
+        font-weight: 600;
+        color: var(--color-ink);
+      }
+      .cover-btn:hover:not(:disabled) { border-color: var(--color-border-control); }
+      .cover-btn[aria-pressed="true"] {
+        background: var(--color-accent);
+        color: var(--color-accent-ink);
+        border-color: var(--color-accent);
+      }
+
+      /* 房间概览卡（含氛围底图扩展位） */
+      .room-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .room-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 112px;
+        padding: 14px;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--color-border);
+        text-align: left;
+        overflow: hidden;
+        background: var(--color-surface);
+      }
+      .room-card::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        opacity: 0.45;
+        pointer-events: none;
+      }
+      .room-card[data-room="living_room"]::before {
+        background: linear-gradient(145deg, rgba(232, 93, 42, 0.22) 0%, transparent 72%);
+      }
+      .room-card[data-room="bedroom"]::before {
+        background: linear-gradient(145deg, rgba(168, 128, 86, 0.20) 0%, transparent 72%);
+      }
+      .room-card[data-room="kitchen"]::before {
+        background: linear-gradient(145deg, rgba(75, 181, 125, 0.16) 0%, transparent 72%);
+      }
+      .room-card[data-room="outdoor"]::before {
+        background: linear-gradient(145deg, rgba(79, 174, 194, 0.20) 0%, transparent 72%);
+      }
+      .room-card-top {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .room-card-title { font-size: var(--text-base); font-weight: 600; }
+      .room-card-sub {
+        position: relative;
+        z-index: 1;
+        margin-top: 10px;
+        font-size: var(--text-xs);
+        color: var(--color-ink-muted);
+        line-height: 1.45;
+      }
+
+      /* 能耗汇总卡 */
+      .energy-card {
+        width: 100%;
+        text-align: left;
+        padding: 16px;
+        margin-top: 16px;
+        border-radius: var(--radius-lg);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+      }
+      .energy-card:hover { border-color: var(--color-border-control); }
+      .energy-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .energy-metric {
+        font-size: 1.75rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        margin-top: 4px;
+      }
+      .energy-bars {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 6px;
+        align-items: end;
+        height: 56px;
+        margin-top: 14px;
+      }
+      .ebar-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        height: 100%;
+        justify-content: flex-end;
+      }
+      .ebar {
+        width: 100%;
+        border-radius: 4px;
+        background: var(--color-bg-subtle);
+      }
+      .ebar[data-today="true"] { background: var(--color-accent); }
+      .ebar-lbl { font-size: 10px; color: var(--color-ink-subtle); }
+
+      /* 房间切换胶囊 */
+      .room-tabs {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding-bottom: 14px;
+      }
+      .room-pill {
+        min-height: var(--touch-min);
+        padding: 8px 16px;
+        border-radius: var(--radius-pill);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        color: var(--color-ink-muted);
+        font-size: var(--text-sm);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .room-pill[aria-selected="true"] {
+        background: var(--color-ink);
+        color: var(--color-bg);
+        border-color: var(--color-ink);
+      }
+
+      /* 列表卡片（场景/动态/设置） */
+      .list-stack { display: flex; flex-direction: column; gap: 10px; }
+      .row-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 16px;
+        border-radius: var(--radius-md);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+      }
+      .row-card[data-failed="true"] {
+        border-color: color-mix(in srgb, var(--color-danger) 55%, var(--color-border));
+        background: var(--color-danger-soft);
+      }
+
+      /* 原生 <dialog> 详情控制面板（无多余边线叠加阴影） */
+      dialog.sheet {
+        margin: auto auto 0 auto;
+        width: min(440px, 100%);
+        max-height: 92%;
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+        background: var(--color-surface-elevated);
+        color: var(--color-ink);
+        box-shadow: var(--shadow-sheet);
+        overflow: hidden;
+      }
+      .device-frame[data-viewport="tablet"] dialog.sheet,
+      .device-frame[data-viewport="kiosk"] dialog.sheet {
+        margin: auto;
+        border-radius: var(--radius-lg);
+      }
+      dialog.sheet::backdrop {
+        background: var(--color-overlay);
+        overflow: hidden;
+        overscroll-behavior: contain;
+      }
+      dialog.sheet:modal { overscroll-behavior: contain; }
+
+      .sheet-body {
+        padding: 20px 20px 24px;
+        overflow-y: auto;
+        max-height: 82vh;
+      }
+      .sheet-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .sheet-title { margin: 0; font-size: var(--text-xl); font-weight: 600; }
+      .sheet-sub { font-size: var(--text-xs); color: var(--color-ink-muted); margin-top: 2px; }
+      .sheet-close {
+        display: grid;
+        place-items: center;
+        width: var(--touch-min);
+        height: var(--touch-min);
+        border-radius: var(--radius-pill);
+        background: var(--color-bg-subtle);
+        color: var(--color-ink);
+      }
+
+      .hero-readout {
+        text-align: center;
+        font-size: var(--text-2xl);
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        margin: 4px 0 12px;
+      }
+
+      /* 精密标尺刻度滑杆 */
+      .tick-slider-box {
+        padding: 14px 16px;
+        border-radius: var(--radius-md);
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border);
+        margin-bottom: 14px;
+      }
+      .tick-slider-label {
+        display: flex;
+        justify-content: space-between;
+        font-size: var(--text-sm);
+        color: var(--color-ink-muted);
+        margin-bottom: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+      .tick-ruler {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        height: 12px;
+        margin-bottom: 6px;
+        padding: 0 4px;
+        opacity: 0.78;
+      }
+      .tick-ruler i {
+        width: 1px;
+        height: 6px;
+        background: var(--color-border-control);
+        display: block;
+      }
+      .tick-ruler i.major { height: 11px; background: var(--color-ink-subtle); }
+      input[type="range"].warm-range {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 36px;
+        background: transparent;
+        cursor: pointer;
+      }
+      input[type="range"].warm-range::-webkit-slider-runnable-track {
+        height: 12px;
+        border-radius: var(--radius-pill);
+        background: var(--color-surface);
+        border: 1px solid var(--color-border-control);
+      }
+      input[type="range"].warm-range.ct-track::-webkit-slider-runnable-track {
+        background: linear-gradient(to right, #f29d38, #f7ebd7, #9bd3e6);
+      }
+      input[type="range"].warm-range::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 28px;
+        height: 28px;
+        margin-top: -9px;
+        border-radius: 50%;
+        background: var(--color-accent);
+        border: 3px solid var(--color-surface-active);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      }
+
+      .preset-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-bottom: 16px;
+      }
+      .preset-btn {
+        min-height: var(--touch-min);
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border);
+        font-size: var(--text-sm);
+        font-weight: 500;
+      }
+      .preset-btn[aria-pressed="true"] {
+        background: var(--color-accent-soft);
+        border-color: var(--color-accent);
+        color: var(--color-accent-text);
+        font-weight: 600;
+      }
+
+      /* 空调弧形刻度盘 */
+      .dial-wrap {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin: 6px 0 16px;
+      }
+      .dial-svg { width: 240px; height: 156px; overflow: visible; }
+      .dial-tick { stroke: var(--color-border-control); stroke-width: 3; stroke-linecap: round; cursor: pointer; }
+      .dial-tick[data-lit="true"] { stroke: var(--color-accent); }
+      .dial-tick[data-mode="cool"][data-lit="true"] { stroke: var(--color-cool); }
+      .dial-center {
+        position: absolute;
+        bottom: 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .dial-stepper-row {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+      }
+      .step-circle {
+        display: grid;
+        place-items: center;
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border-control);
+        font-size: 20px;
+        font-weight: 600;
+      }
+      .step-circle:hover { background: var(--color-surface-active); }
+
+      .seg-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 14px;
+      }
+      .seg-pill {
+        flex: 1 1 auto;
+        min-height: 40px;
+        padding: 6px 12px;
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        text-align: center;
+      }
+      .seg-pill[aria-pressed="true"] {
+        background: var(--color-ink);
+        color: var(--color-bg);
+        border-color: var(--color-ink);
+        font-weight: 600;
+      }
+
+      .schedule-box {
+        padding: 12px 14px;
+        border-radius: var(--radius-md);
+        background: var(--color-bg-subtle);
+        border: 1px solid var(--color-border);
+      }
+      .schedule-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 8px;
+        font-size: var(--text-sm);
+        font-weight: 600;
+      }
+      .schedule-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 0;
+        border-top: 1px solid var(--color-border);
+        font-size: var(--text-sm);
+        font-variant-numeric: tabular-nums;
+      }
+      .schedule-row:first-of-type { border-top: 0; }
+
+      /* Kiosk 屏保覆层（防烧屏 + 唤醒吞噬首次点击） */
+      .screensaver {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 32px;
+        background: #0e0c0a;
+        color: #ebe3d5;
+      }
+      .screensaver[hidden] { display: none; }
+      .screensaver[data-night="true"] {
+        background: #090806;
+        color: #c7bdb0;
+      }
+      .saver-stage {
+        margin: auto 0;
+        max-width: 680px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .screensaver:not([data-paused="true"]) .saver-stage {
+          animation: burnin-drift 28s ease-in-out infinite alternate;
+        }
+      }
+      @keyframes burnin-drift {
+        from { transform: translate(0, 0); }
+        to { transform: translate(36px, -18px); }
+      }
+      .saver-clock {
+        font-size: var(--text-kiosk-clock);
+        font-weight: 300;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      .saver-date { margin-top: 12px; font-size: var(--text-xl); color: #b8AEA1; }
+      .saver-metrics {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 28px;
+        font-size: var(--text-lg);
+        font-variant-numeric: tabular-nums;
+      }
+      .saver-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: var(--text-sm);
+        color: #9A8F82;
+      }
+      .saver-pause-btn {
+        min-height: 44px;
+        padding: 8px 14px;
+        border-radius: var(--radius-pill);
+        border: 1px solid #38322C;
+        background: #1B1815;
+        color: #e5ddd2;
+      }
+
+      /* 提示 Toast */
+      .toast {
+        position: absolute;
+        left: 50%;
+        bottom: calc(var(--tabbar-height) + 12px);
+        transform: translateX(-50%);
+        z-index: 35;
+        max-width: calc(100% - 32px);
+        padding: 10px 16px;
+        border-radius: var(--radius-pill);
+        background: var(--color-ink);
+        color: var(--color-bg);
+        font-size: var(--text-sm);
+        font-weight: 500;
+        box-shadow: var(--shadow-sheet);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .device-frame[data-viewport="tablet"] .toast,
+      .device-frame[data-viewport="kiosk"] .toast { bottom: 20px; }
+      .toast[data-kind="error"] {
+        background: var(--color-danger);
+        color: #ffffff;
+      }
+      .toast[hidden] { display: none; }
+
+      /* SVG 图标尺寸约束 */
+      .ico { width: 20px; height: 20px; fill: currentColor; flex-shrink: 0; }
+      .ico-sm { width: 16px; height: 16px; fill: currentColor; flex-shrink: 0; }
+      .primary-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: var(--touch-min);
+        padding: 10px 18px;
+        border-radius: var(--radius-pill);
+        background: var(--color-accent);
+        color: var(--color-accent-ink);
+        font-weight: 600;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="review-bar" aria-label="M0 原型审阅控制台">
+    <span class="review-brand">M0 交互原型审阅台</span>
+    <div class="review-group" role="group" aria-label="设备视口">
+      <span class="review-group-label">视口</span>
+      <button class="rev-btn" data-vp="mobile" aria-pressed="true">手机 375×812</button>
+      <button class="rev-btn" data-vp="tablet" aria-pressed="false">平板 1024×768</button>
+      <button class="rev-btn" data-vp="kiosk" aria-pressed="false">Kiosk 1280×800</button>
+    </div>
+    <div class="review-group" role="group" aria-label="核心审阅画面">
+      <span class="review-group-label">核心直达</span>
+      <button class="rev-btn" data-screen="home" aria-pressed="true">1. 首页</button>
+      <button class="rev-btn" data-screen="room" aria-pressed="false">2. 房间</button>
+      <button class="rev-btn" data-screen="light" aria-pressed="false">3. 灯光二级页</button>
+      <button class="rev-btn" data-screen="climate" aria-pressed="false">4. 空调二级页</button>
+      <button class="rev-btn" data-screen="cover" aria-pressed="false">5. 窗帘二级页</button>
+      <button class="rev-btn" data-screen="saver" aria-pressed="false">6. Kiosk 屏保</button>
+    </div>
+    <div class="review-group" role="group" aria-label="主题方案">
+      <span class="review-group-label">主题</span>
+      <button class="rev-btn" data-theme-pick="dark" aria-pressed="true">深色 · 暖胡桃</button>
+      <button class="rev-btn" data-theme-pick="light" aria-pressed="false">浅色 · 暖燕麦</button>
+    </div>
+    <label class="rev-toggle">
+      <input type="checkbox" id="chk-night" /> 夜间时段 (22:00–07:00)
+    </label>
+    <div class="review-group" role="group" aria-label="状态机模拟">
+      <span class="review-group-label">状态机</span>
+      <button class="rev-btn" data-sim="normal" aria-pressed="true">正常在线</button>
+      <button class="rev-btn" data-sim="fail_next" aria-pressed="false">模拟失败回滚</button>
+      <button class="rev-btn" data-sim="ha_offline" aria-pressed="false">中枢离线 (HA)</button>
+      <button class="rev-btn" data-sim="backend_offline" aria-pressed="false">本地离线</button>
+    </div>
+    <div class="review-group" role="group" aria-label="扩展模块预览">
+      <button class="rev-btn" id="btn-open-energy">能耗分析</button>
+      <button class="rev-btn" id="btn-open-scene">新建场景</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="device-frame" id="device-frame" data-viewport="mobile" data-theme="dark" data-circadian="day" data-kiosk="false">
+      <div class="app-shell">
+        <aside class="side-rail" aria-label="主导航">
+          <div>
+            <div class="rail-brand">
+              <span class="rail-mark" aria-hidden="true">
+                <svg class="ico" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+              </span>
+              <span>家 · 控制面板</span>
+            </div>
+            <nav class="rail-nav" id="rail-nav"></nav>
+          </div>
+          <div class="rail-footer">
+            <span id="rail-conn-text">中枢与服务已连接</span>
+            <span>4 个房间 · 11 台设备</span>
+          </div>
+        </aside>
+
+        <div class="app-main">
+          <div class="app-scroller" id="app-content"></div>
+
+          <nav class="bottom-tabs" id="bottom-tabs" aria-label="底部导航"></nav>
+
+          <!-- 屏幕 5：Kiosk 防烧屏屏保 -->
+          <section class="screensaver" id="kiosk-saver" hidden aria-label="Kiosk 屏保模式" data-night="false" data-paused="false">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:14px;opacity:.8;">客厅墙面终端 · 无操作自动屏保</span>
+              <button type="button" class="saver-pause-btn" id="btn-saver-pause">暂停位置漂移</button>
+            </div>
+            <div class="saver-stage">
+              <div class="saver-clock" id="saver-clock">21:42</div>
+              <div class="saver-date">12月2日 星期三 · 夜间自动调暗</div>
+              <div class="saver-metrics">
+                <span>客厅 22.0°C · 空调制冷中 21°</span>
+                <span>室外 15.6°C · 62%</span>
+              </div>
+              <div class="saver-metrics" id="saver-active-summary" style="font-size:16px;opacity:.85;"></div>
+            </div>
+            <div class="saver-footer">
+              <span>轻触任意空白处唤醒面板（本次触摸不触发控制）</span>
+              <span>防烧屏慢移运行中</span>
+            </div>
+          </section>
+
+          <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+        </div>
+      </div>
+
+      <!-- 扩展模块弹窗：全屋能耗分析（模拟数据） -->
+      <dialog class="sheet" id="energy-dialog" closedby="any" aria-labelledby="energy-sheet-title">
+        <div class="sheet-body" id="energy-sheet-body"></div>
+      </dialog>
+
+      <!-- 扩展模块弹窗：新建场景（模拟数据） -->
+      <dialog class="sheet" id="scene-dialog" closedby="any" aria-labelledby="scene-sheet-title">
+        <div class="sheet-body" id="scene-sheet-body"></div>
+      </dialog>
+    </div>
+  </main>
+
+  <script>
+    const ICONS = {
+      home: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
+      room: "M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z",
+      scene: "M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.3L12 16.7l-6.2 4.5 2.4-7.3L2 9.4h7.6z",
+      activity: "M13 3a9 9 0 0 0-9 9H1l3.9 3.9.1.1L9 12H6a7 7 0 1 1 2 4.9l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8H12z",
+      settings: "M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.49.49 0 0 0-.49-.41h-3.84a.49.49 0 0 0-.49.41l-.36 2.54c-.58.23-1.13.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.83 14.52a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.05.24.25.41.49.41h3.84c.24 0 .44-.17.49-.41l.36-2.54c.58-.23 1.13-.55 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z",
+      light: "M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z",
+      switch: "M17 7H7a5 5 0 0 0 0 10h10a5 5 0 0 0 0-10zm0 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6z",
+      climate: "M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0zM12 4a1 1 0 0 1 1 1v3h-2V5a1 1 0 0 1 1-1z",
+      cover: "M4 4h16v3H4V4zm0 5h7v11H4V9zm9 0h7v11h-7V9z",
+      sensor: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z",
+      motion: "M13.5 5.5A2 2 0 1 0 11.5 3.5a2 2 0 0 0 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6a2 2 0 0 0-1.7-1c-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7z",
+      more: "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+      close: "M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z",
+      moon: "M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z",
+      plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
+      bolt: "M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66L13 3h1l-1 7h3.5c.49 0 .56.33.38.66L11 21z",
+      power: "M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0 1 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.16.98-4.09 2.58-5.41L6.17 5.17A8.932 8.932 0 0 0 3 12a9 9 0 1 0 18 0c0-2.74-1.23-5.18-3.17-6.83z",
+      back: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z",
+      swap: "M9 19l-5-5 5-5v3h6V9l5 5-5 5v-3H9v3z"
+    };
+    const svgIcon = (name, cls = "ico") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name] || ICONS.sensor}"/></svg>`;
+
+    const state = {
+      viewport: "mobile",
+      tab: "home",
+      activeRoom: "living_room",
+      detailAlias: null,
+      returnTab: "home",
+      theme: "dark",
+      nightMode: true,
+      connMode: "normal", // normal | fail_next | ha_offline | backend_offline
+      lightFixtureOverride: null,
+      historyFailPreview: false,
+      activeScene: null,
+      loadingScene: null,
+      saverOpen: false,
+      saverPaused: false,
+      rooms: [
+        { id: "living_room", name: "客厅" },
+        { id: "bedroom", name: "主卧" },
+        { id: "kitchen", name: "厨房" },
+        { id: "outdoor", name: "室外" }
+      ],
+      scenes: [
+        { id: "home", name: "回家", summary: "吸顶灯 80% · 装饰灯开 · 空调 24°" },
+        { id: "away", name: "离家", summary: "关闭客厅/主卧/厨房全部灯光" },
+        { id: "sleep", name: "睡眠", summary: "主灯全关 · 客厅关窗帘 · 床头灯 10%" },
+        { id: "movie", name: "观影", summary: "吸顶灯调至 15% · 客厅关闭窗帘" }
+      ],
+      devices: {
+        "living_room.ceiling_light": { alias: "living_room.ceiling_light", name: "吸顶灯", room: "living_room", type: "light", fixture: "ceiling", favorite: true, on: true, brightness: 71, color_temp_k: 3400, color_modes: ["hs", "color_temp"], pending: false, error: false },
+        "living_room.decor_lights": { alias: "living_room.decor_lights", name: "装饰灯", room: "living_room", type: "switch", favorite: false, on: true, pending: false, error: false },
+        "living_room.hvac": { alias: "living_room.hvac", name: "空调", room: "living_room", type: "climate", favorite: true, mode: "cool", last_mode: "cool", current_temp: 22.0, target_temp: 21.0, fan_mode: "auto", hvac_action: "cooling", pending: false, error: false },
+        "living_room.ecobee": { alias: "living_room.ecobee", name: "温控器", room: "living_room", type: "climate", favorite: false, mode: "auto", last_mode: "auto", current_temp: 22.5, target_temp: 23.0, fan_mode: "auto", hvac_action: "idle", pending: false, error: false },
+        "living_room.curtain": { alias: "living_room.curtain", name: "窗帘", room: "living_room", type: "cover", favorite: false, position: 65, moving: false, state: "open", pending: false, error: false },
+        "bedroom.bed_light": { alias: "bedroom.bed_light", name: "床头灯", room: "bedroom", type: "light", fixture: "bedside", favorite: true, on: false, brightness: 25, color_temp_k: 2700, color_modes: ["color_temp"], pending: false, error: false },
+        "kitchen.lights": { alias: "kitchen.lights", name: "厨房灯", room: "kitchen", type: "light", fixture: "ceiling", favorite: false, on: false, brightness: 80, color_temp_k: 4500, color_modes: ["color_temp"], pending: false, error: false },
+        "kitchen.window": { alias: "kitchen.window", name: "厨房窗", room: "kitchen", type: "cover", favorite: false, position: 100, moving: false, state: "open", pending: false, error: false },
+        "outdoor.temp": { alias: "outdoor.temp", name: "室外温度", room: "outdoor", type: "sensor", favorite: false, value: 15.6, unit: "°C", device_class: "temperature" },
+        "outdoor.humidity": { alias: "outdoor.humidity", name: "室外湿度", room: "outdoor", type: "sensor", favorite: false, value: 62, unit: "%", device_class: "humidity" },
+        "outdoor.backyard_motion": { alias: "outdoor.backyard_motion", name: "后院移动", room: "outdoor", type: "binary_sensor", favorite: false, active: false, rel: "3 分钟前" }
+      },
+      schedules: [
+        { day: "周日", range: "08:00 – 22:00", on: true },
+        { day: "周一", range: "07:00 – 22:00", on: false },
+        { day: "周二", range: "07:00 – 22:00", on: true }
+      ],
+      acTimer: "关闭",
+      activity: [
+        { ts: "21:38", source: "你", desc: "吸顶灯 · 调暗至 71%", ok: true },
+        { ts: "21:15", source: "场景：观影", desc: "执行 2 项设备动作", ok: true },
+        { ts: "20:04", source: "物理按键", desc: "装饰灯 · 打开", ok: true },
+        { ts: "18:42", source: "你", desc: "厨房窗 · 关闭", ok: false, err: "设备响应超时 (5s)" }
+      ]
+    };
+
+    const MODE_TEXT = { off: "已关闭", cool: "制冷", heat: "制热", auto: "自动", dry: "除湿", fan_only: "送风" };
+    const ACTION_TEXT = { cooling: "制冷中", heating: "制热中", idle: "待机", off: "已关闭" };
+    const FAN_TEXT = { auto: "自动", on_low: "低风", on_high: "高风" };
+
+    const $ = (s) => document.querySelector(s);
+    const frameEl = $("#device-frame");
+    const contentEl = $("#app-content");
+    let toastTimer = null;
+    const coverAnimTimers = {};
+
+    /* Tanner 黑体色温算法：2000K-6500K 实时转为物理 RGB */
+    function kelvinToRgb(kelvin) {
+      const k = Math.min(40000, Math.max(1000, kelvin || 3400)) / 100;
+      let r, g, b;
+      if (k <= 66) {
+        r = 255;
+        g = 99.4708025861 * Math.log(k) - 161.1195681661;
+        b = k <= 19 ? 0 : 138.5177312231 * Math.log(k - 10) - 305.0447927307;
+      } else {
+        r = 329.698727446 * Math.pow(k - 60, -0.1332047592);
+        g = 288.1221695283 * Math.pow(k - 60, -0.0755148492);
+        b = 255;
+      }
+      const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+      return { r: clamp(r), g: clamp(g), b: clamp(b) };
+    }
+
+    function mixRgb(a, b, t) {
+      const k = Math.max(0, Math.min(1, t));
+      return {
+        r: Math.round(a.r + (b.r - a.r) * k),
+        g: Math.round(a.g + (b.g - a.g) * k),
+        b: Math.round(a.b + (b.b - a.b) * k)
+      };
+    }
+
+    const rgbStr = (c, alpha = 1) => alpha < 1 ? `rgba(${c.r},${c.g},${c.b},${alpha.toFixed(3)})` : `rgb(${c.r},${c.g},${c.b})`;
+
+    function showToast(msg, kind = "normal") {
+      const el = $("#toast");
+      el.textContent = msg;
+      el.dataset.kind = kind;
+      el.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    }
+
+    function isDisabledAll() {
+      return state.connMode === "ha_offline" || state.connMode === "backend_offline";
+    }
+
+    function runOptimistic(alias, applyFn) {
+      if (isDisabledAll()) {
+        showToast(state.connMode === "ha_offline" ? "智能家居中枢未连接，无法控制" : "离线状态，仅可浏览快照", "error");
+        return;
+      }
+      const d = state.devices[alias];
+      if (!d || d.pending) return;
+      const snapshot = { ...d };
+      d.error = false;
+      d.pending = true;
+      applyFn(d);
+      renderAll();
+
+      setTimeout(() => {
+        if (state.connMode === "fail_next") {
+          Object.assign(d, snapshot, { pending: false, error: true });
+          state.connMode = "normal";
+          syncReviewButtons();
+          showToast("设备执行失败 · 已恢复原状态", "error");
+          renderAll();
+          setTimeout(() => { d.error = false; renderAll(); }, 1800);
+        } else {
+          d.pending = false;
+          renderAll();
+        }
+      }, 320);
+    }
+
+    function renderNav() {
+      const items = [
+        { id: "home", label: "首页", icon: "home" },
+        { id: "room", label: "房间", icon: "room" },
+        { id: "scenes", label: "场景", icon: "scene" },
+        { id: "activity", label: "动态", icon: "activity" },
+        { id: "settings", label: "设置", icon: "settings" }
+      ];
+      $("#rail-nav").innerHTML = items.map(it => `
+        <button class="nav-item" data-nav="${it.id}" aria-current="${state.tab === it.id ? "page" : "false"}">
+          ${svgIcon(it.icon)}<span>${it.label}</span>
+        </button>`).join("");
+      $("#bottom-tabs").innerHTML = items.map(it => `
+        <button class="tab-btn" data-nav="${it.id}" aria-current="${state.tab === it.id ? "page" : "false"}">
+          ${svgIcon(it.icon)}<span>${it.label}</span>
+        </button>`).join("");
+
+      const connLabel = state.connMode === "ha_offline"
+        ? "中枢未连接 (HA)"
+        : state.connMode === "backend_offline"
+          ? "本地服务已断开"
+          : "中枢与服务已连接";
+      $("#rail-conn-text").textContent = connLabel;
+    }
+
+    function connPillHTML() {
+      if (state.connMode === "ha_offline") {
+        return `<span class="conn-pill" data-conn="ha_offline"><span class="conn-dot"></span>中枢离线</span>`;
+      }
+      if (state.connMode === "backend_offline") {
+        return `<span class="conn-pill" data-conn="backend_offline"><span class="conn-dot"></span>离线 · 数据可能已过期</span>`;
+      }
+      return `<span class="conn-pill" data-conn="connected"><span class="conn-dot"></span>已连接</span>`;
+    }
+
+    function bannerHTML() {
+      if (state.connMode === "ha_offline") {
+        return `<div class="status-banner" data-kind="warn" role="alert"><span>智能家居中枢未连接，所有控制暂已禁用</span></div>`;
+      }
+      if (state.connMode === "backend_offline") {
+        return `<div class="status-banner" data-kind="danger" role="alert"><span>离线 · 正在显示上次快照，数据可能已过期</span></div>`;
+      }
+      return "";
+    }
+
+    function formatTileStatus(d, context = "room") {
+      const roomName = (state.rooms.find(r => r.id === d.room) || {}).name || "";
+      const prefix = context === "home" && roomName ? `${roomName} · ` : "";
+      if (d.pending) return `${prefix}同步中…`;
+      if (d.error) return `${prefix}执行失败`;
+      if (d.type === "light") return `${prefix}${d.on ? `开启 · 亮度 ${d.brightness}%` : "已关闭"}`;
+      if (d.type === "switch") return `${prefix}${d.on ? "已开启" : "已关闭"}`;
+      if (d.type === "climate") {
+        if (d.mode === "off") return `${prefix}已关闭 · 室温 ${d.current_temp.toFixed(1)}°`;
+        return context === "home"
+          ? `${prefix}${ACTION_TEXT[d.hvac_action] || MODE_TEXT[d.mode]} ${d.target_temp.toFixed(1)}°`
+          : `${ACTION_TEXT[d.hvac_action] || MODE_TEXT[d.mode]} · 当前 ${d.current_temp.toFixed(1)}° / 目标 ${d.target_temp.toFixed(1)}°`;
+      }
+      if (d.type === "cover") return `${prefix}${d.moving ? "正在移动…" : `开合度 ${d.position}%`}`;
+      if (d.type === "sensor") return `${d.value} ${d.unit}`;
+      if (d.type === "binary_sensor") return `${d.active ? "有人" : "无人"} · ${d.rel}`;
+      return "";
+    }
+
+    function tileHTML(d, context = "room") {
+      const isSensor = d.type === "sensor" || d.type === "binary_sensor";
+      const disabled = isDisabledAll() && !isSensor;
+      const isOn = d.type === "light" || d.type === "switch"
+        ? Boolean(d.on)
+        : d.type === "climate" ? d.mode !== "off" : false;
+      const modeAttr = d.type === "climate" ? `data-mode="${d.mode}"` : "";
+      const iconName = d.type === "binary_sensor" ? "motion" : (d.type || "sensor");
+
+      let rightCtrl = "";
+      if (isSensor) {
+        rightCtrl = `<span class="state-badge" data-kind="readonly">只读</span>`;
+      } else {
+        const powerActive = d.type === "cover" ? d.position > 0 : isOn;
+        const powerIcon = d.type === "cover" ? "swap" : "power";
+        const powerLabel = d.type === "cover"
+          ? `${d.name}${d.position > 0 ? "一键关闭" : "一键打开"}`
+          : `${isOn ? "关闭" : "开启"}${d.name}`;
+        rightCtrl = `
+          ${d.error ? `<span class="state-badge" data-kind="error">失败</span>` : ""}
+          ${disabled ? `<span class="state-badge" data-kind="offline">离线</span>` : ""}
+          <button type="button" class="tile-power-btn" data-power="${d.alias}" data-active="${powerActive}" ${modeAttr} data-pending="${Boolean(d.pending)}" data-error="${Boolean(d.error)}" aria-label="${powerLabel}" aria-pressed="${powerActive}" ${disabled ? "disabled aria-disabled=\"true\"" : ""}>
+            ${svgIcon(powerIcon)}
+          </button>`;
+      }
+
+      const statusText = formatTileStatus(d, context);
+      const lampRgb = d.type === "light" ? kelvinToRgb(d.color_temp_k || 3400) : null;
+      const tileStyle = d.type === "light" && d.on ? `style="--tile-lamp-rgb:${lampRgb.r},${lampRgb.g},${lampRgb.b};"` : "";
+      const meter = d.type === "light" && d.on ? `<div class="tile-meter"><div class="tile-meter-fill" style="width:${d.brightness}%"></div></div>` : "";
+      const wingPct = d.type === "cover" ? Math.max(8, Math.round((100 - d.position) / 2)) : 0;
+      const coverMini = d.type === "cover" ? `
+        <div class="cover-mini" aria-hidden="true">
+          <div class="cover-mini-wing" style="width:${wingPct}%"></div>
+          <div class="cover-mini-wing" style="width:${wingPct}%"></div>
+        </div>` : "";
+      const coverBar = d.type === "cover" ? `
+        <div class="cover-controls">
+          <button type="button" class="cover-btn" data-cover="${d.alias}" data-act="open" aria-pressed="${d.position === 100}" ${disabled ? "disabled" : ""}>开</button>
+          <button type="button" class="cover-btn" data-cover="${d.alias}" data-act="stop" ${disabled ? "disabled" : ""}>停</button>
+          <button type="button" class="cover-btn" data-cover="${d.alias}" data-act="close" aria-pressed="${d.position === 0}" ${disabled ? "disabled" : ""}>关</button>
+        </div>` : "";
+
+      return `
+        <article class="tile ${d.type === "cover" ? "tile-wide" : ""}" data-alias="${d.alias}" data-context="${context}" data-type="${d.type}" data-on="${isOn}" data-moving="${Boolean(d.moving)}" ${modeAttr} ${tileStyle} data-pending="${Boolean(d.pending)}" data-error="${Boolean(d.error)}" data-disabled="${disabled}">
+          <div class="tile-top">
+            <span class="tile-icon">${svgIcon(iconName)}</span>
+            <div class="tile-corner">${rightCtrl}</div>
+          </div>
+          <div class="tile-body">
+            <button type="button" class="tile-open-btn" data-open-device="${d.alias}" aria-label="进入${d.name}控制页">
+              <div class="tile-name">${d.name}</div>
+              <div class="tile-status">${statusText}</div>
+            </button>
+            ${meter}
+            ${coverMini}
+          </div>
+          ${coverBar}
+        </article>`;
+    }
+
+    function roomSummary(roomId) {
+      const list = Object.values(state.devices).filter(d => d.room === roomId);
+      const lightsOn = list.filter(d => d.type === "light" && d.on).length;
+      const ac = list.find(d => d.type === "climate");
+      const temp = list.find(d => d.type === "sensor" && d.device_class === "temperature");
+      const hum = list.find(d => d.type === "sensor" && d.device_class === "humidity");
+      const parts = [];
+      if (lightsOn > 0) parts.push(`${lightsOn} 盏灯亮着`);
+      if (ac && ac.mode !== "off") parts.push(`${ac.name}${ACTION_TEXT[ac.hvac_action] || ""} ${ac.target_temp}°`);
+      if (temp) parts.push(`${temp.value}°C`);
+      if (hum) parts.push(`${hum.value}%`);
+      if (roomId === "outdoor") parts.push(state.devices["outdoor.backyard_motion"].active ? "后院有人" : "后院无人");
+      return parts.length ? parts.join(" · ") : "设备均已待机";
+    }
+
+    function renderHome() {
+      const favs = Object.values(state.devices).filter(d => d.favorite);
+      const outT = state.devices["outdoor.temp"];
+      const outH = state.devices["outdoor.humidity"];
+      const weekBars = [62, 74, 58, 86, 68, 79, 92];
+      const days = ["一", "二", "三", "四", "五", "六", "今"];
+
+      return `
+        <header class="top-header">
+          <div>
+            <h1 class="greeting-title">晚上好</h1>
+            <div class="status-meta-row">
+              <span>21:42</span>
+              <span class="outdoor-chip">室外 ${outT.value}${outT.unit} · ${outH.value}${outH.unit}</span>
+            </div>
+          </div>
+          ${connPillHTML()}
+        </header>
+        ${bannerHTML()}
+        <div class="night-strip">
+          <div class="night-strip-info">
+            <span class="tile-icon" style="width:32px;height:32px;border-radius:9px;">${svgIcon("moon", "ico-sm")}</span>
+            <div>
+              <div class="night-title">夜间生理柔光时段 <span class="mock-tag">模拟 · 后端待扩</span></div>
+              <div class="night-sub">22:00 – 07:00 自动压低屏幕峰值亮度</div>
+            </div>
+          </div>
+          <button type="button" class="ui-switch" role="switch" id="home-night-switch" aria-label="切换夜间时段" aria-checked="${state.nightMode}">
+            <span class="ui-switch-thumb"></span>
+          </button>
+        </div>
+
+        <div class="section-head">
+          <h2 class="section-title">常用场景</h2>
+          <button class="section-link" data-nav="scenes">全部场景</button>
+        </div>
+        <div class="scene-row">
+          ${state.scenes.map(sc => `
+            <button class="scene-chip" data-scene="${sc.id}" data-active="${state.activeScene === sc.id}" data-loading="${state.loadingScene === sc.id}">
+              ${svgIcon("scene", "ico-sm")}<span>${state.loadingScene === sc.id ? "执行中…" : sc.name}</span>
+            </button>`).join("")}
+          <button class="scene-chip" data-add="true" id="home-add-scene">
+            ${svgIcon("plus", "ico-sm")}<span>新建场景</span><span class="mock-tag">模拟</span>
+          </button>
+        </div>
+
+        <div class="home-columns">
+          <section>
+            <div class="section-head"><h2 class="section-title">常用设备</h2><span style="font-size:var(--text-xs);color:var(--color-ink-subtle);">点卡片进详情 · 点圆钮直控</span></div>
+            <div class="tiles-grid">${favs.map(d => tileHTML(d, "home")).join("")}</div>
+          </section>
+          <section>
+            <div class="section-head">
+              <h2 class="section-title">房间概览</h2>
+              <span class="mock-tag">氛围底图 · 后端待扩</span>
+            </div>
+            <div class="room-grid">
+              ${state.rooms.map(r => `
+                <button class="room-card" data-room="${r.id}" data-goto-room="${r.id}">
+                  <div class="room-card-top">
+                    <span class="room-card-title">${r.name}</span>
+                  </div>
+                  <div class="room-card-sub">${roomSummary(r.id)}</div>
+                </button>`).join("")}
+            </div>
+            <button class="energy-card" id="home-energy-card">
+              <div class="energy-head">
+                <div>
+                  <div style="font-size:var(--text-sm);color:var(--color-ink-muted);display:flex;align-items:center;gap:6px;">
+                    <span>本周全屋能耗</span><span class="mock-tag">模拟数据 · 后端待扩</span>
+                  </div>
+                  <div class="energy-metric">18.7 kWh</div>
+                </div>
+                <span class="tile-icon">${svgIcon("bolt")}</span>
+              </div>
+              <div class="energy-bars" aria-hidden="true">
+                ${weekBars.map((h, i) => `
+                  <div class="ebar-col">
+                    <div class="ebar" style="height:${h}%" data-today="${i === 6}"></div>
+                    <span class="ebar-lbl">${days[i]}</span>
+                  </div>`).join("")}
+              </div>
+            </button>
+          </section>
+        </div>`;
+    }
+
+    function renderRoom() {
+      const isKiosk = state.viewport === "kiosk";
+      const roomId = isKiosk ? "living_room" : state.activeRoom;
+      const roomObj = state.rooms.find(r => r.id === roomId) || state.rooms[0];
+      const list = Object.values(state.devices).filter(d => d.room === roomId);
+      const controllable = list.filter(d => d.type !== "sensor" && d.type !== "binary_sensor");
+      const sensors = list.filter(d => d.type === "sensor" || d.type === "binary_sensor");
+      const ordered = [...controllable, ...sensors];
+
+      return `
+        <header class="top-header">
+          <div>
+            <h1 class="greeting-title">${roomObj.name}${isKiosk ? " · 墙面终端" : ""}</h1>
+            <div class="status-meta-row">
+              <span>${roomSummary(roomId)}</span>
+              ${isKiosk ? `<span>· 21:42 · 室外 ${state.devices["outdoor.temp"].value}°C</span>` : ""}
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            ${isKiosk ? `<button class="room-pill" id="btn-enter-saver">进入屏保预览</button>` : ""}
+            ${connPillHTML()}
+          </div>
+        </header>
+        ${bannerHTML()}
+        ${isKiosk ? `
+          <div class="scene-row" style="margin-bottom:16px;">
+            ${state.scenes.map(sc => `
+              <button class="scene-chip" data-scene="${sc.id}" data-active="${state.activeScene === sc.id}">${svgIcon("scene", "ico-sm")}<span>${sc.name}</span></button>`).join("")}
+          </div>` : `
+          <div class="room-tabs" role="tablist" aria-label="切换房间">
+            ${state.rooms.map(r => `
+              <button class="room-pill" role="tab" aria-selected="${r.id === roomId}" data-pick-room="${r.id}">${r.name}</button>`).join("")}
+          </div>`}
+        <div class="tiles-grid room-tiles-grid">${ordered.map(d => tileHTML(d, "room")).join("")}</div>`;
+    }
+
+    function renderScenes() {
+      return `
+        <header class="top-header">
+          <div><h1 class="greeting-title">场景</h1><div class="status-meta-row">一键联动多台设备，执行结果可逐项核验</div></div>
+          ${connPillHTML()}
+        </header>
+        ${bannerHTML()}
+        <div style="margin-bottom:14px;">
+          <button class="primary-btn" id="scenes-add-btn">${svgIcon("plus", "ico-sm")}<span>新建场景</span><span class="mock-tag" style="border-color:currentColor;color:currentColor;">模拟 · 后端待扩</span></button>
+        </div>
+        <div class="list-stack">
+          ${state.scenes.map(sc => `
+            <div class="row-card">
+              <div>
+                <div class="tile-name">${sc.name}</div>
+                <div class="tile-status">${sc.summary}</div>
+              </div>
+              <button class="scene-chip" data-scene="${sc.id}" data-active="${state.activeScene === sc.id}">执行</button>
+            </div>`).join("")}
+        </div>`;
+    }
+
+    function renderActivity() {
+      return `
+        <header class="top-header">
+          <div><h1 class="greeting-title">动态</h1><div class="status-meta-row">今天 · 最近操作与自动化记录</div></div>
+          ${connPillHTML()}
+        </header>
+        <div class="list-stack">
+          ${state.activity.map(item => `
+            <div class="row-card" data-failed="${!item.ok}">
+              <div>
+                <div class="tile-name">${item.desc}</div>
+                <div class="tile-status">${item.ts} · 来源：${item.source}${item.ok ? "" : ` · ${item.err}`}</div>
+              </div>
+              <span class="state-badge" data-kind="${item.ok ? "pending" : "error"}">${item.ok ? "成功" : "失败"}</span>
+            </div>`).join("")}
+        </div>`;
+    }
+
+    function renderSettings() {
+      return `
+        <header class="top-header">
+          <div><h1 class="greeting-title">设置</h1><div class="status-meta-row">外观、墙面终端链接与服务诊断</div></div>
+          ${connPillHTML()}
+        </header>
+        <div class="list-stack">
+          <div class="row-card">
+            <div><div class="tile-name">主题外观</div><div class="tile-status">默认跟随系统，可于顶部控制台实时切换深浅色</div></div>
+            <span class="mock-tag">${state.theme === "dark" ? "当前深色" : "当前浅色"}</span>
+          </div>
+          <div class="row-card">
+            <div><div class="tile-name">Kiosk 墙面终端链接</div><div class="tile-status">?kiosk=1&amp;room=${state.activeRoom} · 60s 无操作进屏保</div></div>
+            <button class="room-pill" id="btn-settings-kiosk">预览 Kiosk</button>
+          </div>
+          <div class="row-card">
+            <div><div class="tile-name">中枢连接诊断</div><div class="tile-status">HA 版本 2026.11 · 重连 0 次 · 指令失败率 0%</div></div>
+            <span class="conn-pill" data-conn="connected"><span class="conn-dot"></span>健康</span>
+          </div>
+        </div>`;
+    }
+
+    function renderMain() {
+      if (state.detailAlias && state.devices[state.detailAlias]) {
+        contentEl.innerHTML = renderDeviceDetail(state.detailAlias);
+        const d = state.devices[state.detailAlias];
+        if (d.type === "light") updateLightStage(d);
+        else if (d.type === "climate") updateClimateStage(d);
+        else if (d.type === "cover") updateCoverStage(d);
+        return;
+      }
+      if (state.viewport === "kiosk" || state.tab === "room") contentEl.innerHTML = renderRoom();
+      else if (state.tab === "scenes") contentEl.innerHTML = renderScenes();
+      else if (state.tab === "activity") contentEl.innerHTML = renderActivity();
+      else if (state.tab === "settings") contentEl.innerHTML = renderSettings();
+      else contentEl.innerHTML = renderHome();
+    }
+
+    function openDevicePage(alias) {
+      if (!state.devices[alias]) return;
+      state.returnTab = state.viewport === "kiosk" ? "room" : state.tab;
+      state.detailAlias = alias;
+      state.lightFixtureOverride = null;
+      renderAll();
+      const scroller = $(".app-scroller");
+      if (scroller) scroller.scrollTop = 0;
+    }
+
+    function closeDevicePage() {
+      state.detailAlias = null;
+      state.tab = state.viewport === "kiosk" ? "room" : (state.returnTab || "home");
+      renderAll();
+    }
+
+    function lightStageSVG(fixture) {
+      if (fixture === "bedside") {
+        return `
+          <svg viewBox="0 0 320 190" aria-hidden="true">
+            <defs>
+              <radialGradient id="lamp-wall-grad" cx="50%" cy="46%" r="54%">
+                <stop id="lamp-wall-s0" offset="0%" stop-color="rgb(255,196,130)" stop-opacity="0.55" />
+                <stop id="lamp-wall-s1" offset="52%" stop-color="rgb(255,169,87)" stop-opacity="0.16" />
+                <stop offset="100%" stop-color="rgb(20,18,16)" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="lamp-dome-grad" cx="50%" cy="65%" r="65%">
+                <stop id="lamp-core-s0" offset="0%" stop-color="#ffffff" stop-opacity="1" />
+                <stop id="lamp-core-s1" offset="68%" stop-color="rgb(255,196,130)" stop-opacity="0.95" />
+                <stop id="lamp-core-s2" offset="100%" stop-color="rgb(232,140,70)" stop-opacity="0.88" />
+              </radialGradient>
+            </defs>
+            <rect x="0" y="0" width="320" height="190" fill="none" />
+            <ellipse id="lamp-wall-wash" cx="160" cy="96" rx="138" ry="86" fill="url(#lamp-wall-grad)" />
+            <ellipse id="lamp-floor" cx="160" cy="166" rx="108" ry="14" fill="rgb(255,180,100)" opacity="0.22" />
+            <rect x="44" y="164" width="232" height="3" rx="1.5" fill="#3a332d" />
+            <path d="M142 164 L148 118 L172 118 L178 164 Z" fill="#2a241f" stroke="#4d443b" stroke-width="1" />
+            <path id="lamp-rim" d="M149 118 L145 162 M171 118 L175 162" stroke="rgb(255,205,150)" stroke-width="1.4" stroke-linecap="round" opacity="0.5" />
+            <ellipse cx="160" cy="118" rx="46" ry="7" fill="#1e1916" opacity="0.85" />
+            <path id="lamp-core" d="M106 116 C106 72, 128 52, 160 52 C192 52, 214 72, 214 116 Z" fill="url(#lamp-dome-grad)" stroke="#62584d" stroke-width="1" />
+            <path d="M114 114 C114 82, 130 62, 158 58" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2" stroke-linecap="round" />
+          </svg>`;
+      }
+      return `
+        <svg viewBox="0 0 320 190" aria-hidden="true">
+          <defs>
+            <radialGradient id="lamp-wall-grad" cx="50%" cy="22%" r="65%">
+              <stop id="lamp-wall-s0" offset="0%" stop-color="rgb(255,196,130)" stop-opacity="0.45" />
+              <stop id="lamp-wall-s1" offset="58%" stop-color="rgb(255,169,87)" stop-opacity="0.12" />
+              <stop offset="100%" stop-color="rgb(20,18,16)" stop-opacity="0" />
+            </radialGradient>
+            <linearGradient id="lamp-cone-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop id="lamp-cone-s0" offset="0%" stop-color="rgb(255,209,163)" stop-opacity="0.62" />
+              <stop id="lamp-cone-s1" offset="55%" stop-color="rgb(255,180,105)" stop-opacity="0.22" />
+              <stop offset="100%" stop-color="rgb(255,180,105)" stop-opacity="0" />
+            </linearGradient>
+            <filter id="cone-blur" x="-20%" y="-10%" width="140%" height="130%">
+              <feGaussianBlur stdDeviation="8" />
+            </filter>
+          </defs>
+          <rect x="64" y="14" width="192" height="2" rx="1" fill="#322c27" />
+          <ellipse id="lamp-wall-wash" cx="160" cy="70" rx="145" ry="74" fill="url(#lamp-wall-grad)" />
+          <polygon id="lamp-cone" points="116,44 204,44 268,176 52,176" fill="url(#lamp-cone-grad)" filter="url(#cone-blur)" />
+          <ellipse id="lamp-floor" cx="160" cy="174" rx="94" ry="11" fill="rgb(255,190,120)" opacity="0.24" />
+          <path d="M104 26 L216 26 L222 38 C222 41 218 44 212 44 L108 44 C102 44 98 41 98 38 Z" fill="#2a2520" stroke="#534a41" stroke-width="1" />
+          <ellipse id="lamp-core" cx="160" cy="43" rx="52" ry="7.5" fill="rgb(255,220,175)" />
+          <path id="lamp-rim" d="M104 42 C122 46, 198 46, 216 42" fill="none" stroke="rgb(255,225,185)" stroke-width="1.6" stroke-linecap="round" opacity="0.65" />
+        </svg>`;
+    }
+
+    function updateLightStage(d) {
+      const lum = d.on ? Math.pow(Math.max(0, d.brightness) / 100, 0.85) : 0;
+      const rgb = kelvinToRgb(d.color_temp_k || 3400);
+      const hotCore = mixRgb(rgb, { r: 255, g: 252, b: 245 }, 0.35 + lum * 0.45);
+      const offCore = { r: 58, g: 52, b: 47 };
+      const activeCore = mixRgb(offCore, hotCore, lum > 0 ? 0.25 + lum * 0.75 : 0);
+
+      const coreEl = $("#lamp-core");
+      const coneEl = $("#lamp-cone");
+      const wallEl = $("#lamp-wall-wash");
+      const floorEl = $("#lamp-floor");
+      const rimEl = $("#lamp-rim");
+
+      if (coreEl) {
+        if ($("#lamp-core-s0")) {
+          $("#lamp-core-s0").setAttribute("stop-color", d.on ? rgbStr(hotCore) : "#4a433c");
+          $("#lamp-core-s0").setAttribute("stop-opacity", (0.25 + lum * 0.75).toFixed(2));
+          $("#lamp-core-s1").setAttribute("stop-color", d.on ? rgbStr(rgb) : "#38322c");
+          $("#lamp-core-s1").setAttribute("stop-opacity", (0.2 + lum * 0.75).toFixed(2));
+          $("#lamp-core-s2").setAttribute("stop-color", d.on ? rgbStr(rgb) : "#2d2824");
+          $("#lamp-core-s2").setAttribute("stop-opacity", (0.18 + lum * 0.72).toFixed(2));
+        } else {
+          coreEl.setAttribute("fill", rgbStr(activeCore));
+        }
+      }
+      if ($("#lamp-wall-s0")) {
+        $("#lamp-wall-s0").setAttribute("stop-color", rgbStr(rgb));
+        $("#lamp-wall-s0").setAttribute("stop-opacity", (lum * 0.62).toFixed(3));
+        $("#lamp-wall-s1").setAttribute("stop-color", rgbStr(rgb));
+        $("#lamp-wall-s1").setAttribute("stop-opacity", (lum * 0.2).toFixed(3));
+      }
+      if (wallEl) wallEl.setAttribute("opacity", d.on ? "1" : "0");
+      if ($("#lamp-cone-s0")) {
+        $("#lamp-cone-s0").setAttribute("stop-color", rgbStr(hotCore));
+        $("#lamp-cone-s0").setAttribute("stop-opacity", (lum * 0.68).toFixed(3));
+        $("#lamp-cone-s1").setAttribute("stop-color", rgbStr(rgb));
+        $("#lamp-cone-s1").setAttribute("stop-opacity", (lum * 0.26).toFixed(3));
+      }
+      if (coneEl) coneEl.setAttribute("opacity", d.on ? "1" : "0");
+      if (floorEl) {
+        floorEl.setAttribute("fill", rgbStr(rgb));
+        floorEl.setAttribute("opacity", (lum * 0.32).toFixed(3));
+      }
+      if (rimEl) {
+        rimEl.setAttribute("stroke", d.on ? rgbStr(hotCore) : "#4d443b");
+        rimEl.setAttribute("opacity", (0.15 + lum * 0.72).toFixed(2));
+      }
+
+      if ($("#light-readout")) $("#light-readout").textContent = d.on ? `${d.brightness}%` : "已关闭";
+      if ($("#light-bri-val")) $("#light-bri-val").textContent = `${d.on ? d.brightness : 0}%`;
+      if ($("#light-ct-val")) $("#light-ct-val").textContent = `${d.color_temp_k} K`;
+      if ($("#light-stage-cap")) $("#light-stage-cap").textContent = d.on ? `${d.brightness}% · ${d.color_temp_k} K` : "已关闭";
+      if ($("#detail-power-sw")) $("#detail-power-sw").setAttribute("aria-checked", String(d.on));
+
+      document.querySelectorAll("[data-bri-preset]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(d.on && d.brightness === Number(btn.dataset.briPreset)));
+      });
+      document.querySelectorAll("[data-ct-preset]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(Math.abs(d.color_temp_k - Number(btn.dataset.ctPreset)) <= 100));
+      });
+      document.querySelectorAll(`.tile[data-alias="${d.alias}"]`).forEach(tile => {
+        tile.dataset.on = String(d.on);
+        tile.style.setProperty("--tile-lamp-rgb", `${rgb.r},${rgb.g},${rgb.b}`);
+        const pbtn = tile.querySelector(".tile-power-btn");
+        if (pbtn) { pbtn.dataset.active = String(d.on); pbtn.setAttribute("aria-pressed", String(d.on)); }
+        const st = tile.querySelector(".tile-status");
+        if (st) st.textContent = formatTileStatus(d, tile.dataset.context || "room");
+        const meter = tile.querySelector(".tile-meter-fill");
+        if (meter) meter.style.width = `${d.brightness}%`;
+      });
+    }
+
+    function lightDetailHTML(d, disabled) {
+      const activeFixture = state.lightFixtureOverride || d.fixture || "ceiling";
+      const presets = [{ label: "夜灯 10%", v: 10 }, { label: "阅读 60%", v: 60 }, { label: "全亮 100%", v: 100 }];
+      const ctPresets = [{ label: "暖光 2700K", v: 2700 }, { label: "中性 4000K", v: 4000 }, { label: "冷白 6000K", v: 6000 }];
+      return `
+        <div class="detail-layout">
+          <div>
+            <div class="hw-stage hw-stage-light" id="light-stage-box">
+              <div class="hw-fixture-switch" role="group" aria-label="切换灯具外形预览">
+                <button type="button" class="hw-fix-btn" data-fixture="ceiling" aria-pressed="${activeFixture === "ceiling"}">吸顶灯盘</button>
+                <button type="button" class="hw-fix-btn" data-fixture="bedside" aria-pressed="${activeFixture === "bedside"}">床头台灯</button>
+              </div>
+              ${lightStageSVG(activeFixture)}
+              <span class="hw-stage-caption" id="light-stage-cap"></span>
+            </div>
+            <div class="hero-readout" id="light-readout">${d.on ? d.brightness + "%" : "已关闭"}</div>
+          </div>
+          <div>
+            <div class="tick-slider-box">
+              <div class="tick-slider-label"><span>亮度调节</span><span id="light-bri-val">${d.on ? d.brightness : 0}%</span></div>
+              <div class="tick-ruler" aria-hidden="true">${Array.from({ length: 21 }, (_, i) => `<i class="${i % 5 === 0 ? "major" : ""}"></i>`).join("")}</div>
+              <input type="range" class="warm-range" id="light-bri-range" min="0" max="100" value="${d.on ? d.brightness : 0}" aria-label="亮度百分比" ${disabled ? "disabled" : ""} />
+            </div>
+            <div class="tick-slider-box">
+              <div class="tick-slider-label"><span>色温</span><span id="light-ct-val">${d.color_temp_k} K</span></div>
+              <input type="range" class="warm-range ct-track" id="light-ct-range" min="2000" max="6500" step="100" value="${d.color_temp_k}" aria-label="色温开尔文" ${disabled ? "disabled" : ""} />
+              <div class="preset-grid" style="margin:8px 0 0;">
+                ${ctPresets.map(p => `<button type="button" class="preset-btn" style="min-height:36px;font-size:12px;" data-ct-preset="${p.v}" aria-pressed="${Math.abs(d.color_temp_k - p.v) <= 100}" ${disabled ? "disabled" : ""}>${p.label}</button>`).join("")}
+              </div>
+            </div>
+            <div class="preset-grid">
+              ${presets.map(p => `<button type="button" class="preset-btn" data-bri-preset="${p.v}" aria-pressed="${d.on && d.brightness === p.v}" ${disabled ? "disabled" : ""}>${p.label}</button>`).join("")}
+            </div>
+            <div class="schedule-box">
+              <div class="schedule-head"><span>周排程</span><span class="mock-tag">模拟数据 · 后端待扩</span></div>
+              ${state.schedules.map((s, idx) => `
+                <div class="schedule-row">
+                  <span>${s.day} · ${s.range}</span>
+                  <button type="button" class="ui-switch" role="switch" data-sched="${idx}" aria-label="${s.day}排程开关" aria-checked="${s.on}"><span class="ui-switch-thumb"></span></button>
+                </div>`).join("")}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function coverStageSVG() {
+      const skyTop = state.nightMode ? "#131b2b" : "#4b7496";
+      const skyBot = state.nightMode ? "#232a3c" : "#b8cfdd";
+      return `
+        <svg viewBox="0 0 320 180" aria-hidden="true">
+          <defs>
+            <linearGradient id="cov-sky" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="${skyTop}" />
+              <stop offset="100%" stop-color="${skyBot}" />
+            </linearGradient>
+            <linearGradient id="cov-fold" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#3c342e" />
+              <stop offset="20%" stop-color="#5e5248" />
+              <stop offset="40%" stop-color="#39312b" />
+              <stop offset="60%" stop-color="#61554a" />
+              <stop offset="80%" stop-color="#3a322c" />
+              <stop offset="100%" stop-color="#5a4f45" />
+            </linearGradient>
+            <clipPath id="cov-win-clip">
+              <rect x="44" y="24" width="232" height="132" rx="4" />
+            </clipPath>
+          </defs>
+          <rect x="38" y="18" width="244" height="144" rx="6" fill="#211d19" stroke="#453d36" stroke-width="1.5" />
+          <rect x="44" y="24" width="232" height="132" rx="3" fill="url(#cov-sky)" />
+          <g clip-path="url(#cov-win-clip)">
+            <line x1="160" y1="24" x2="160" y2="156" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
+            <line x1="44" y1="90" x2="276" y2="90" stroke="rgba(255,255,255,0.16)" stroke-width="1.5" />
+            <polygon id="cov-sunbeam" points="72,24 248,24 276,156 44,156" fill="${state.nightMode ? "rgba(180,200,255,0.12)" : "rgba(255,244,214,0.26)"}" />
+            <g id="cov-drape-left">
+              <rect x="44" y="24" width="117" height="132" fill="url(#cov-fold)" />
+              <line x1="160" y1="24" x2="160" y2="156" stroke="#231e1a" stroke-width="1.5" />
+            </g>
+            <g id="cov-drape-right">
+              <rect x="159" y="24" width="117" height="132" fill="url(#cov-fold)" />
+              <line x1="160" y1="24" x2="160" y2="156" stroke="#231e1a" stroke-width="1.5" />
+            </g>
+          </g>
+          <rect x="30" y="16" width="260" height="4" rx="2" fill="#706458" />
+          <rect x="32" y="160" width="256" height="6" rx="2" fill="#352f29" />
+        </svg>`;
+    }
+
+    function updateCoverStage(d) {
+      const closedFrac = Math.max(0.14, (100 - d.position) / 100);
+      const sx = closedFrac.toFixed(4);
+      const dl = $("#cov-drape-left");
+      const dr = $("#cov-drape-right");
+      const beam = $("#cov-sunbeam");
+      if (dl) dl.setAttribute("transform", `translate(44 0) scale(${sx} 1) translate(-44 0)`);
+      if (dr) dr.setAttribute("transform", `translate(276 0) scale(${sx} 1) translate(-276 0)`);
+      if (beam) beam.setAttribute("opacity", (0.1 + (d.position / 100) * 0.9).toFixed(2));
+      if ($("#cover-readout")) $("#cover-readout").textContent = d.moving ? `正在移动 · ${d.position}%` : `${d.position}%`;
+      if ($("#cover-pos-val")) $("#cover-pos-val").textContent = `${d.position}%`;
+      if ($("#cover-stage-cap")) $("#cover-stage-cap").textContent = d.moving ? "窗帘移动中…" : `开合度 ${d.position}%`;
+
+      document.querySelectorAll("[data-cov-preset]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(d.position === Number(btn.dataset.covPreset)));
+      });
+      document.querySelectorAll(`.tile[data-alias="${d.alias}"]`).forEach(tile => {
+        tile.dataset.moving = String(Boolean(d.moving));
+        const pbtn = tile.querySelector(".tile-power-btn");
+        if (pbtn) { pbtn.dataset.active = String(d.position > 0); pbtn.setAttribute("aria-pressed", String(d.position > 0)); }
+        const st = tile.querySelector(".tile-status");
+        if (st) st.textContent = formatTileStatus(d, tile.dataset.context || "room");
+        const wingPct = Math.max(8, Math.round((100 - d.position) / 2));
+        tile.querySelectorAll(".cover-mini-wing").forEach(w => { w.style.width = `${wingPct}%`; });
+      });
+    }
+
+    function coverDetailHTML(d, disabled) {
+      const presets = [{ label: "全关 0%", v: 0 }, { label: "半开 50%", v: 50 }, { label: "全开 100%", v: 100 }];
+      return `
+        <div class="detail-layout">
+          <div>
+            <div class="hw-stage hw-stage-cover">
+              ${coverStageSVG()}
+              <span class="hw-stage-caption" id="cover-stage-cap"></span>
+            </div>
+            <div class="hero-readout" id="cover-readout">${d.position}%</div>
+          </div>
+          <div>
+            <div class="tick-slider-box">
+              <div class="tick-slider-label"><span>开合度调节</span><span id="cover-pos-val">${d.position}%</span></div>
+              <div class="tick-ruler" aria-hidden="true">${Array.from({ length: 21 }, (_, i) => `<i class="${i % 5 === 0 ? "major" : ""}"></i>`).join("")}</div>
+              <input type="range" class="warm-range" id="cover-pos-range" min="0" max="100" value="${d.position}" aria-label="窗帘开合度百分比" ${disabled ? "disabled" : ""} />
+            </div>
+            <div class="preset-grid">
+              ${presets.map(p => `<button type="button" class="preset-btn" data-cov-preset="${p.v}" aria-pressed="${d.position === p.v}" ${disabled ? "disabled" : ""}>${p.label}</button>`).join("")}
+            </div>
+            <div class="cover-controls" style="margin-top:0;">
+              <button type="button" class="cover-btn" data-cover="${d.alias}" data-act="open" aria-pressed="${d.position === 100}" ${disabled ? "disabled" : ""}>打开</button>
+              <button type="button" class="cover-btn" data-cover="${d.alias}" data-act="stop" ${disabled ? "disabled" : ""}>停止</button>
+              <button type="button" class="cover-btn" data-cover="${d.alias}" data-act="close" aria-pressed="${d.position === 0}" ${disabled ? "disabled" : ""}>关闭</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function climateStageSVG() {
+      return `
+        <svg viewBox="0 0 320 116" aria-hidden="true">
+          <rect x="44" y="14" width="232" height="44" rx="10" fill="#2c2722" stroke="#534a41" stroke-width="1.2" />
+          <line x1="62" y1="24" x2="258" y2="24" stroke="#1e1a17" stroke-width="2" stroke-linecap="round" />
+          <circle id="ac-led" cx="256" cy="38" r="3" fill="#4FAEC2" />
+          <text x="64" y="40" fill="#9a8f82" font-size="9" font-family="sans-serif">CLIMATE UNIT</text>
+          <rect x="64" y="51" width="192" height="6" rx="2" fill="#171412" />
+          <rect id="ac-louver" x="66" y="52" width="188" height="4" rx="2" fill="#6b6055" />
+          <path id="ac-air-1" class="ac-airflow" d="M 106 60 C 98 78, 86 92, 74 106" stroke="#4FAEC2" stroke-width="2" />
+          <path id="ac-air-2" class="ac-airflow" d="M 160 60 C 160 78, 160 92, 160 108" stroke="#4FAEC2" stroke-width="2.4" />
+          <path id="ac-air-3" class="ac-airflow" d="M 214 60 C 222 78, 234 92, 246 106" stroke="#4FAEC2" stroke-width="2" />
+        </svg>`;
+    }
+
+    function updateClimateStage(d) {
+      const effectiveMode = d.mode === "auto"
+        ? (d.target_temp < d.current_temp ? "cool" : "heat")
+        : d.mode;
+      const colorMap = {
+        cool: "#4FAEC2",
+        heat: "#E85D2A",
+        dry: "#5FB4A9",
+        fan_only: "#B8AEA1",
+        off: "#574F46"
+      };
+      const airColor = colorMap[effectiveMode] || "#4FAEC2";
+      const blowing = d.mode !== "off";
+      const durMap = { on_low: "3.0s", auto: "1.9s", on_high: "1.0s" };
+      const swMap = { on_low: "1.6", auto: "2.2", on_high: "3.0" };
+      const louverAngle = !blowing ? "0" : (d.fan_mode === "on_high" ? "26" : d.fan_mode === "on_low" ? "12" : "18");
+
+      const led = $("#ac-led");
+      const louver = $("#ac-louver");
+      if (led) {
+        led.setAttribute("fill", airColor);
+        led.setAttribute("opacity", blowing ? "1" : "0.3");
+      }
+      if (louver) {
+        louver.setAttribute("transform", `rotate(${louverAngle} 160 54)`);
+      }
+      ["#ac-air-1", "#ac-air-2", "#ac-air-3"].forEach((sel, i) => {
+        const el = $(sel);
+        if (!el) return;
+        el.dataset.blowing = String(blowing);
+        el.setAttribute("stroke", airColor);
+        el.setAttribute("stroke-width", i === 1 ? swMap[d.fan_mode] || "2.2" : (Number(swMap[d.fan_mode] || 2.2) - 0.3).toFixed(1));
+        el.style.opacity = blowing ? "0.92" : "0";
+        el.style.setProperty("--ac-flow-dur", durMap[d.fan_mode] || "1.9s");
+      });
+
+      if ($("#ac-temp-readout")) $("#ac-temp-readout").textContent = `${d.target_temp.toFixed(1)}°`;
+      if ($("#ac-stage-cap")) {
+        $("#ac-stage-cap").textContent = blowing
+          ? `${MODE_TEXT[d.mode]} · ${FAN_TEXT[d.fan_mode]}`
+          : "已关闭 · 导风板闭合";
+      }
+      if ($("#ac-sub-status")) {
+        $("#ac-sub-status").textContent = `当前室温 ${d.current_temp.toFixed(1)}°C · ${ACTION_TEXT[d.hvac_action] || MODE_TEXT[d.mode]}`;
+      }
+
+      const activeIdx = Math.round((d.target_temp - 16) * 2);
+      document.querySelectorAll("#ac-dial-svg .dial-tick").forEach((tick, i) => {
+        tick.setAttribute("data-lit", String(d.mode !== "off" && i <= activeIdx));
+        tick.setAttribute("data-mode", d.mode);
+      });
+      document.querySelectorAll("[data-ac-mode]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.acMode === d.mode));
+      });
+      document.querySelectorAll("[data-ac-fan]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.acFan === d.fan_mode));
+      });
+      if ($("#detail-power-sw")) $("#detail-power-sw").setAttribute("aria-checked", String(d.mode !== "off"));
+      document.querySelectorAll(`.tile[data-alias="${d.alias}"]`).forEach(tile => {
+        tile.dataset.mode = d.mode;
+        tile.dataset.on = String(d.mode !== "off");
+        const pbtn = tile.querySelector(".tile-power-btn");
+        if (pbtn) { pbtn.dataset.active = String(d.mode !== "off"); pbtn.dataset.mode = d.mode; pbtn.setAttribute("aria-pressed", String(d.mode !== "off")); }
+        const st = tile.querySelector(".tile-status");
+        if (st) st.textContent = formatTileStatus(d, tile.dataset.context || "room");
+      });
+    }
+
+    function climateDetailHTML(d, disabled) {
+      const ticks = 29;
+      const activeIdx = Math.round((d.target_temp - 16) * 2);
+      const tickLines = Array.from({ length: ticks }, (_, i) => {
+        const angle = (-210 + (i / (ticks - 1)) * 240) * Math.PI / 180;
+        const r1 = 88, r2 = i % 2 === 0 ? 104 : 98;
+        const x1 = 120 + r1 * Math.cos(angle), y1 = 118 + r1 * Math.sin(angle);
+        const x2 = 120 + r2 * Math.cos(angle), y2 = 118 + r2 * Math.sin(angle);
+        const tempVal = 16 + i * 0.5;
+        return `<line class="dial-tick" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" data-lit="${d.mode !== "off" && i <= activeIdx}" data-mode="${d.mode}" data-dial-temp="${tempVal}" />`;
+      }).join("");
+
+      return `
+        <div class="detail-layout">
+          <div>
+            <div class="hw-stage hw-stage-climate">
+              ${climateStageSVG()}
+              <span class="hw-stage-caption" id="ac-stage-cap"></span>
+            </div>
+            <div class="dial-wrap">
+              <svg class="dial-svg" id="ac-dial-svg" viewBox="0 0 240 156" aria-hidden="true">${tickLines}</svg>
+              <div class="dial-center">
+                <div class="dial-stepper-row">
+                  <button type="button" class="step-circle" id="ac-minus" aria-label="降低 0.5 度" ${disabled ? "disabled" : ""}>−</button>
+                  <div class="hero-readout" id="ac-temp-readout" style="margin:0;">${d.target_temp.toFixed(1)}°</div>
+                  <button type="button" class="step-circle" id="ac-plus" aria-label="升高 0.5 度" ${disabled ? "disabled" : ""}>+</button>
+                </div>
+                <div class="sheet-sub" style="margin-top:6px;">设定范围 16.0°C – 30.0°C</div>
+              </div>
+            </div>
+            <input type="range" class="warm-range" id="ac-range" min="16" max="30" step="0.5" value="${d.target_temp}" aria-label="空调目标温度" style="margin-bottom:14px;" ${disabled ? "disabled" : ""} />
+          </div>
+          <div>
+            <div style="font-size:var(--text-xs);color:var(--color-ink-muted);margin-bottom:6px;">运行模式</div>
+            <div class="seg-row">
+              ${["off", "cool", "heat", "auto", "dry", "fan_only"].map(m => `<button type="button" class="seg-pill" data-ac-mode="${m}" aria-pressed="${d.mode === m}" ${disabled ? "disabled" : ""}>${MODE_TEXT[m]}</button>`).join("")}
+            </div>
+            <div style="font-size:var(--text-xs);color:var(--color-ink-muted);margin-bottom:6px;">风速档位</div>
+            <div class="seg-row">
+              ${["auto", "on_low", "on_high"].map(f => `<button type="button" class="seg-pill" data-ac-fan="${f}" aria-pressed="${d.fan_mode === f}" ${disabled ? "disabled" : ""}>${FAN_TEXT[f]}</button>`).join("")}
+            </div>
+            <div class="schedule-box">
+              <div class="schedule-head"><span>定时关机</span><span class="mock-tag">模拟数据 · 后端待扩</span></div>
+              <div class="seg-row" style="margin-bottom:0;">
+                ${["关闭", "1 小时后", "23:00", "01:00"].map(t => `<button type="button" class="seg-pill" data-ac-timer="${t}" aria-pressed="${state.acTimer === t}">${t}</button>`).join("")}
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function switchDetailHTML(d, disabled) {
+      return `
+        <div class="detail-layout">
+          <div class="tick-slider-box" style="text-align:center;padding:28px 16px;">
+            <div class="tile-icon" style="width:56px;height:56px;margin:0 auto 14px;border-radius:16px;${d.on ? "background:var(--color-accent-soft);color:var(--color-accent-text);" : ""}">${svgIcon("switch")}</div>
+            <div class="hero-readout" style="margin:0 0 16px;">${d.on ? "已开启" : "已关闭"}</div>
+            <button type="button" class="primary-btn" id="detail-switch-toggle" ${disabled ? "disabled" : ""}>${d.on ? "关闭开关" : "打开开关"}</button>
+          </div>
+          <div class="schedule-box">
+            <div class="schedule-head"><span>周排程</span><span class="mock-tag">模拟数据 · 后端待扩</span></div>
+            ${state.schedules.map((s, idx) => `
+              <div class="schedule-row">
+                <span>${s.day} · ${s.range}</span>
+                <button type="button" class="ui-switch" role="switch" data-sched="${idx}" aria-label="${s.day}排程开关" aria-checked="${s.on}"><span class="ui-switch-thumb"></span></button>
+              </div>`).join("")}
+          </div>
+        </div>`;
+    }
+
+    function sensorDetailHTML(d) {
+      if (d.type === "binary_sensor") {
+        return `
+          <div class="tick-slider-box" style="text-align:center;padding:32px 16px;">
+            <div class="hero-readout">${d.active ? "有人移动" : "当前无人"}</div>
+            <div class="tile-status">最后状态变化：${d.rel}</div>
+          </div>`;
+      }
+      return `
+        <div class="detail-layout">
+          <div class="tick-slider-box" style="text-align:center;padding:28px 16px;">
+            <div style="font-size:var(--text-sm);color:var(--color-ink-muted);margin-bottom:6px;">当前实时读数</div>
+            <div class="hero-readout" style="margin:0;">${d.value} ${d.unit}</div>
+          </div>
+          <div>
+            <div class="tick-slider-box" style="min-height:170px;display:flex;flex-direction:column;justify-content:center;">
+              ${state.historyFailPreview ? `
+                <div style="text-align:center;color:var(--color-ink-muted);padding:24px 0;">暂无历史数据（接口返回 502 降级状态）</div>` : `
+                <svg viewBox="0 0 360 120" style="width:100%;height:120px;" aria-label="24小时变化曲线">
+                  <polyline fill="none" stroke="var(--color-accent)" stroke-width="2.5" points="10,72 55,68 100,80 145,88 190,62 235,44 280,52 348,64" />
+                </svg>
+                <div class="tick-slider-label" style="margin:6px 0 0;"><span>24 小时前</span><span>12 小时前</span><span>现在</span></div>`}
+            </div>
+            <button type="button" class="preset-btn" style="width:100%;" id="btn-toggle-hist-fail">
+              ${state.historyFailPreview ? "恢复历史曲线预览" : "切换查看「暂无历史数据」降级态"}
+            </button>
+          </div>
+        </div>`;
+    }
+
+    function renderDeviceDetail(alias) {
+      const d = state.devices[alias];
+      const roomName = (state.rooms.find(r => r.id === d.room) || {}).name || "";
+      const isSensor = d.type === "sensor" || d.type === "binary_sensor";
+      const disabled = isDisabledAll() && !isSensor;
+      const isOn = d.type === "light" || d.type === "switch" ? Boolean(d.on) : (d.type === "climate" ? d.mode !== "off" : false);
+      const backText = state.viewport === "kiosk" ? `返回${roomName}` : "返回";
+      const subText = d.type === "climate"
+        ? `${roomName} · 当前室温 ${d.current_temp.toFixed(1)}°C`
+        : `${roomName}${d.type === "light" ? " · 拖动滑杆 200ms 节流同步" : ""}`;
+      const rightAction = (d.type === "light" || d.type === "switch" || d.type === "climate")
+        ? `<button type="button" class="ui-switch" role="switch" id="detail-power-sw" aria-label="开关${d.name}" aria-checked="${isOn}" ${disabled ? "disabled" : ""}><span class="ui-switch-thumb"></span></button>`
+        : connPillHTML();
+
+      let body = "";
+      if (d.type === "light") body = lightDetailHTML(d, disabled);
+      else if (d.type === "climate") body = climateDetailHTML(d, disabled);
+      else if (d.type === "cover") body = coverDetailHTML(d, disabled);
+      else if (d.type === "switch") body = switchDetailHTML(d, disabled);
+      else body = sensorDetailHTML(d);
+
+      return `
+        <header class="subpage-header">
+          <div class="subpage-left">
+            <button type="button" class="back-btn" id="btn-detail-back">${svgIcon("back", "ico-sm")}<span>${backText}</span></button>
+            <div>
+              <h1 class="subpage-title">${d.name}</h1>
+              <div class="subpage-sub" id="${d.type === "climate" ? "ac-sub-status" : "detail-sub"}">${subText}</div>
+            </div>
+          </div>
+          ${rightAction}
+        </header>
+        ${bannerHTML()}
+        ${body}`;
+    }
+
+    function renderEnergySheet() {
+      const months = [
+        { m: "1月", h: 52, cur: false }, { m: "2月", h: 44, cur: false },
+        { m: "3月", h: 61, cur: false }, { m: "4月", h: 86, cur: true }, { m: "5月", h: 49, cur: false }
+      ];
+      $("#energy-sheet-body").innerHTML = `
+        <div class="sheet-header">
+          <div><h1 class="sheet-title" id="energy-sheet-title">全屋能耗分析</h1><div class="sheet-sub"><span class="mock-tag">模拟数据 · 后端待扩</span></div></div>
+          <button type="button" class="sheet-close" data-close="energy-dialog" aria-label="关闭面板">${svgIcon("close")}</button>
+        </div>
+        <div class="hero-readout" style="text-align:left;margin-bottom:4px;">93.2 kWh</div>
+        <div style="font-size:var(--text-sm);color:var(--color-ink-muted);margin-bottom:16px;">较上月上升 3%</div>
+        <div class="tick-slider-box">
+          <div class="energy-bars" style="height:96px;grid-template-columns:repeat(5,1fr);margin-top:0;">
+            ${months.map(x => `
+              <div class="ebar-col">
+                <div class="ebar" style="height:${x.h}%" data-today="${x.cur}"></div>
+                <span class="ebar-lbl">${x.m}</span>
+              </div>`).join("")}
+          </div>
+        </div>
+        <div class="list-stack">
+          <div class="row-card"><span>空调 · 客厅</span><strong style="font-variant-numeric:tabular-nums;">48.6 kWh</strong></div>
+          <div class="row-card"><span>吸顶灯 · 客厅</span><strong style="font-variant-numeric:tabular-nums;">18.2 kWh</strong></div>
+          <div class="row-card"><span>厨房灯 · 厨房</span><strong style="font-variant-numeric:tabular-nums;">12.4 kWh</strong></div>
+        </div>`;
+    }
+
+    function renderSceneSheet() {
+      $("#scene-sheet-body").innerHTML = `
+        <div class="sheet-header">
+          <div><h1 class="sheet-title" id="scene-sheet-title">新建场景</h1><div class="sheet-sub"><span class="mock-tag">模拟数据 · 后端待扩</span></div></div>
+          <button type="button" class="sheet-close" data-close="scene-dialog" aria-label="关闭面板">${svgIcon("close")}</button>
+        </div>
+        <div class="tick-slider-box">
+          <div style="font-size:var(--text-sm);font-weight:600;margin-bottom:8px;">1. 选择房间</div>
+          <div class="seg-row" style="margin-bottom:12px;">
+            <span class="seg-pill" aria-pressed="true">客厅</span>
+            <span class="seg-pill">主卧</span>
+            <span class="seg-pill">+ 添加房间</span>
+          </div>
+          <div style="font-size:var(--text-sm);font-weight:600;margin-bottom:8px;">2. 设备动作预设</div>
+          <div class="seg-row" style="margin-bottom:0;">
+            <span class="seg-pill" aria-pressed="true">吸顶灯 40%</span>
+            <span class="seg-pill" aria-pressed="true">空调 23°C</span>
+            <span class="seg-pill">+ 添加设备</span>
+          </div>
+        </div>
+        <button type="button" class="primary-btn" style="width:100%;" id="btn-save-mock-scene">保存场景（M0 原型预览）</button>`;
+    }
+
+    function renderScreensaver() {
+      const saver = $("#kiosk-saver");
+      saver.hidden = !state.saverOpen;
+      saver.dataset.night = String(state.nightMode);
+      saver.dataset.paused = String(state.saverPaused);
+      $("#btn-saver-pause").textContent = state.saverPaused ? "恢复位置漂移" : "暂停位置漂移";
+      const onLights = Object.values(state.devices).filter(d => d.type === "light" && d.on).length;
+      $("#saver-active-summary").textContent = `${onLights} 盏灯亮着 · 窗帘开合度 ${state.devices["living_room.curtain"].position}%`;
+    }
+
+    function syncReviewButtons() {
+      document.querySelectorAll("[data-vp]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.vp === state.viewport)));
+      document.querySelectorAll("[data-theme-pick]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themePick === state.theme)));
+      document.querySelectorAll("[data-sim]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.sim === state.connMode)));
+      $("#chk-night").checked = state.nightMode;
+
+      const detailType = state.detailAlias && state.devices[state.detailAlias] ? state.devices[state.detailAlias].type : null;
+      const activeScreen = state.saverOpen
+        ? "saver"
+        : detailType === "light" || detailType === "climate" || detailType === "cover"
+          ? detailType
+          : state.tab === "room" ? "room" : "home";
+      document.querySelectorAll("[data-screen]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.screen === activeScreen)));
+    }
+
+    function renderAll() {
+      frameEl.dataset.viewport = state.viewport;
+      frameEl.dataset.theme = state.theme;
+      frameEl.dataset.circadian = state.nightMode ? "night" : "day";
+      frameEl.dataset.kiosk = String(state.viewport === "kiosk");
+      frameEl.dataset.subpage = String(Boolean(state.detailAlias));
+      renderNav();
+      renderMain();
+      renderScreensaver();
+      syncReviewButtons();
+    }
+
+    function closeAllDialogs() {
+      ["energy-dialog", "scene-dialog"].forEach(id => {
+        const dlg = document.getElementById(id);
+        if (dlg && dlg.open) dlg.close();
+      });
+    }
+
+    function toggleDeviceQuick(alias) {
+      const dev = state.devices[alias];
+      if (!dev) return;
+      if (dev.type === "light" || dev.type === "switch") {
+        runOptimistic(alias, (d) => { d.on = !d.on; });
+      } else if (dev.type === "climate") {
+        runOptimistic(alias, (d) => {
+          if (d.mode === "off") {
+            d.mode = d.last_mode || "cool";
+            d.hvac_action = d.mode === "cool" ? "cooling" : d.mode === "heat" ? "heating" : "idle";
+          } else {
+            d.last_mode = d.mode;
+            d.mode = "off";
+            d.hvac_action = "off";
+          }
+        });
+      } else if (dev.type === "cover") {
+        animateCoverTo(alias, dev.position === 0 ? "open" : "close");
+      }
+    }
+
+    function animateCoverTo(alias, act) {
+      runOptimistic(alias, (d) => {
+        clearInterval(coverAnimTimers[alias]);
+        if (act === "stop") { d.moving = false; return; }
+        const target = act === "open" ? 100 : 0;
+        d.moving = true;
+        coverAnimTimers[alias] = setInterval(() => {
+          if (!d.moving) { clearInterval(coverAnimTimers[alias]); return; }
+          const step = d.position < target ? 5 : -5;
+          const next = d.position + step;
+          if ((step > 0 && next >= target) || (step < 0 && next <= target)) {
+            d.position = target;
+            d.moving = false;
+            clearInterval(coverAnimTimers[alias]);
+            renderAll();
+            return;
+          }
+          d.position = next;
+          updateCoverStage(d);
+          if (state.detailAlias === alias) {
+            const rng = $("#cover-pos-range");
+            if (rng) rng.value = String(d.position);
+          }
+        }, 80);
+      });
+    }
+
+    /* 事件委托 */
+    document.addEventListener("click", (e) => {
+      const vpBtn = e.target.closest("[data-vp]");
+      if (vpBtn) {
+        state.viewport = vpBtn.dataset.vp;
+        state.saverOpen = false;
+        closeAllDialogs();
+        renderAll();
+        return;
+      }
+
+      const scrBtn = e.target.closest("[data-screen]");
+      if (scrBtn) {
+        const s = scrBtn.dataset.screen;
+        closeAllDialogs();
+        state.saverOpen = false;
+        if (s === "home") {
+          state.detailAlias = null;
+          if (state.viewport === "kiosk") state.viewport = "mobile";
+          state.tab = "home";
+          renderAll();
+        } else if (s === "room") {
+          state.detailAlias = null;
+          state.tab = "room";
+          renderAll();
+        } else if (s === "light") {
+          openDevicePage("living_room.ceiling_light");
+        } else if (s === "climate") {
+          openDevicePage("living_room.hvac");
+        } else if (s === "cover") {
+          openDevicePage("living_room.curtain");
+        } else if (s === "saver") {
+          state.detailAlias = null;
+          state.viewport = "kiosk";
+          state.saverOpen = true;
+          renderAll();
+        }
+        return;
+      }
+
+      const thBtn = e.target.closest("[data-theme-pick]");
+      if (thBtn) {
+        state.theme = thBtn.dataset.themePick;
+        renderAll();
+        return;
+      }
+
+      const simBtn = e.target.closest("[data-sim]");
+      if (simBtn) {
+        state.connMode = simBtn.dataset.sim;
+        if (state.connMode === "fail_next") showToast("请点击卡片右上角电源按钮或二级页控件观察失败回滚");
+        renderAll();
+        return;
+      }
+
+      const navBtn = e.target.closest("[data-nav]");
+      if (navBtn) {
+        state.detailAlias = null;
+        state.tab = navBtn.dataset.nav;
+        renderAll();
+        return;
+      }
+
+      const gotoRoom = e.target.closest("[data-goto-room]");
+      if (gotoRoom) {
+        state.detailAlias = null;
+        state.activeRoom = gotoRoom.dataset.gotoRoom;
+        state.tab = "room";
+        renderAll();
+        return;
+      }
+
+      const pickRoom = e.target.closest("[data-pick-room]");
+      if (pickRoom) {
+        state.activeRoom = pickRoom.dataset.pickRoom;
+        renderAll();
+        return;
+      }
+
+      if (e.target.closest("#btn-detail-back")) {
+        closeDevicePage();
+        return;
+      }
+
+      const powerBtn = e.target.closest("[data-power]");
+      if (powerBtn) {
+        toggleDeviceQuick(powerBtn.dataset.power);
+        return;
+      }
+
+      const openDevBtn = e.target.closest("[data-open-device]");
+      if (openDevBtn) {
+        openDevicePage(openDevBtn.dataset.openDevice);
+        return;
+      }
+
+      if (e.target.closest("#home-night-switch")) {
+        state.nightMode = !state.nightMode;
+        showToast(state.nightMode ? "已切换至夜间生理柔光模式" : "已退出夜间柔光模式");
+        renderAll();
+        return;
+      }
+
+      const sceneBtn = e.target.closest("[data-scene]");
+      if (sceneBtn) {
+        const id = sceneBtn.dataset.scene;
+        if (isDisabledAll()) {
+          showToast("当前未连接中枢，无法执行场景", "error");
+          return;
+        }
+        state.loadingScene = id;
+        renderAll();
+        setTimeout(() => {
+          state.loadingScene = null;
+          state.activeScene = id;
+          if (id === "movie") {
+            state.devices["living_room.ceiling_light"].on = true;
+            state.devices["living_room.ceiling_light"].brightness = 15;
+            state.devices["living_room.curtain"].position = 0;
+          } else if (id === "away") {
+            Object.values(state.devices).forEach(dev => { if (dev.type === "light" || dev.type === "switch") dev.on = false; });
+          } else if (id === "home") {
+            state.devices["living_room.ceiling_light"].on = true;
+            state.devices["living_room.ceiling_light"].brightness = 80;
+            state.devices["living_room.decor_lights"].on = true;
+            state.devices["living_room.hvac"].target_temp = 24;
+          } else if (id === "sleep") {
+            state.devices["living_room.ceiling_light"].on = false;
+            state.devices["bedroom.bed_light"].on = true;
+            state.devices["bedroom.bed_light"].brightness = 10;
+            state.devices["living_room.curtain"].position = 0;
+          }
+          const sc = state.scenes.find(x => x.id === id);
+          state.activity.unshift({ ts: "刚刚", source: `场景：${sc.name}`, desc: `执行完成`, ok: true });
+          showToast(`已执行场景「${sc.name}」`);
+          renderAll();
+        }, 300);
+        return;
+      }
+
+      const coverBtn = e.target.closest("[data-cover]");
+      if (coverBtn) {
+        animateCoverTo(coverBtn.dataset.cover, coverBtn.dataset.act);
+        return;
+      }
+
+      const fixBtn = e.target.closest("[data-fixture]");
+      if (fixBtn) {
+        state.lightFixtureOverride = fixBtn.dataset.fixture;
+        renderAll();
+        return;
+      }
+
+      const ctPreset = e.target.closest("[data-ct-preset]");
+      if (ctPreset && state.detailAlias) {
+        const k = Number(ctPreset.dataset.ctPreset);
+        runOptimistic(state.detailAlias, (d) => { d.color_temp_k = k; });
+        return;
+      }
+
+      const covPreset = e.target.closest("[data-cov-preset]");
+      if (covPreset && state.detailAlias) {
+        const p = Number(covPreset.dataset.covPreset);
+        runOptimistic(state.detailAlias, (d) => {
+          clearInterval(coverAnimTimers[d.alias]);
+          d.moving = false;
+          d.position = p;
+        });
+        return;
+      }
+
+      const closeBtn = e.target.closest("[data-close]");
+      if (closeBtn) {
+        const dlg = document.getElementById(closeBtn.dataset.close);
+        if (dlg) dlg.close();
+        syncReviewButtons();
+        return;
+      }
+
+      if ((e.target.closest("#detail-power-sw") || e.target.closest("#detail-switch-toggle")) && state.detailAlias) {
+        toggleDeviceQuick(state.detailAlias);
+        return;
+      }
+
+      const briPreset = e.target.closest("[data-bri-preset]");
+      if (briPreset && state.detailAlias) {
+        const v = Number(briPreset.dataset.briPreset);
+        runOptimistic(state.detailAlias, (d) => { d.on = true; d.brightness = v; });
+        return;
+      }
+
+      const schedBtn = e.target.closest("[data-sched]");
+      if (schedBtn) {
+        const idx = Number(schedBtn.dataset.sched);
+        state.schedules[idx].on = !state.schedules[idx].on;
+        renderAll();
+        return;
+      }
+
+      if ((e.target.closest("#ac-minus") || e.target.closest("#ac-plus")) && state.detailAlias) {
+        const delta = e.target.closest("#ac-minus") ? -0.5 : 0.5;
+        runOptimistic(state.detailAlias, (d) => {
+          d.target_temp = Math.min(30, Math.max(16, d.target_temp + delta));
+        });
+        return;
+      }
+
+      const dialTick = e.target.closest("[data-dial-temp]");
+      if (dialTick && state.detailAlias) {
+        const v = Number(dialTick.dataset.dialTemp);
+        runOptimistic(state.detailAlias, (d) => { d.target_temp = v; });
+        return;
+      }
+
+      const acModeBtn = e.target.closest("[data-ac-mode]");
+      if (acModeBtn && state.detailAlias) {
+        const m = acModeBtn.dataset.acMode;
+        runOptimistic(state.detailAlias, (d) => {
+          if (m !== "off") d.last_mode = m;
+          d.mode = m;
+          d.hvac_action = m === "cool" ? "cooling" : m === "heat" ? "heating" : m === "off" ? "off" : "idle";
+        });
+        return;
+      }
+
+      const acFanBtn = e.target.closest("[data-ac-fan]");
+      if (acFanBtn && state.detailAlias) {
+        const f = acFanBtn.dataset.acFan;
+        runOptimistic(state.detailAlias, (d) => { d.fan_mode = f; });
+        return;
+      }
+
+      const acTimerBtn = e.target.closest("[data-ac-timer]");
+      if (acTimerBtn) {
+        state.acTimer = acTimerBtn.dataset.acTimer;
+        renderAll();
+        return;
+      }
+
+      if (e.target.closest("#btn-toggle-hist-fail")) {
+        state.historyFailPreview = !state.historyFailPreview;
+        renderAll();
+        return;
+      }
+
+      if (e.target.closest("#home-energy-card") || e.target.closest("#btn-open-energy")) {
+        renderEnergySheet();
+        $("#energy-dialog").showModal();
+        return;
+      }
+
+      if (e.target.closest("#home-add-scene") || e.target.closest("#scenes-add-btn") || e.target.closest("#btn-open-scene")) {
+        renderSceneSheet();
+        $("#scene-dialog").showModal();
+        return;
+      }
+
+      if (e.target.closest("#btn-save-mock-scene")) {
+        $("#scene-dialog").close();
+        showToast("M0 原型：场景编辑将在后续接入后端后启用");
+        return;
+      }
+
+      if (e.target.closest("#btn-settings-kiosk")) {
+        state.viewport = "kiosk";
+        state.detailAlias = null;
+        renderAll();
+        return;
+      }
+
+      if (e.target.closest("#btn-enter-saver")) {
+        state.saverOpen = true;
+        renderAll();
+        return;
+      }
+
+      if (e.target.closest("#btn-saver-pause")) {
+        state.saverPaused = !state.saverPaused;
+        renderScreensaver();
+        return;
+      }
+
+      if (e.target.closest("#kiosk-saver")) {
+        state.saverOpen = false;
+        showToast("已唤醒屏幕（本次触摸未触发任何设备控制）");
+        renderAll();
+      }
+    });
+
+    document.addEventListener("input", (e) => {
+      const d = state.detailAlias ? state.devices[state.detailAlias] : null;
+      if (!d) return;
+      if (e.target.id === "light-bri-range") {
+        const v = Number(e.target.value);
+        d.on = v > 0;
+        d.brightness = v;
+        updateLightStage(d);
+      } else if (e.target.id === "light-ct-range") {
+        d.color_temp_k = Number(e.target.value);
+        updateLightStage(d);
+      } else if (e.target.id === "cover-pos-range") {
+        clearInterval(coverAnimTimers[d.alias]);
+        d.moving = false;
+        d.position = Number(e.target.value);
+        updateCoverStage(d);
+      } else if (e.target.id === "ac-range") {
+        d.target_temp = Number(e.target.value);
+        updateClimateStage(d);
+      }
+    });
+
+    $("#chk-night").addEventListener("change", (e) => {
+      state.nightMode = e.target.checked;
+      renderAll();
+    });
+
+    /* Safari <dialog closedby="any"> 外部点击关闭降级 */
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e, dlg) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      document.querySelectorAll("dialog[closedby=\"any\"]").forEach((dlg) => {
+        let downOut = false;
+        dlg.addEventListener("pointerdown", (e) => { downOut = outside(e, dlg); });
+        dlg.addEventListener("pointerup", (e) => {
+          if (downOut && outside(e, dlg)) { dlg.close(); syncReviewButtons(); }
+        });
+      });
+    }
+
+    document.querySelectorAll("dialog").forEach(d => d.addEventListener("close", syncReviewButtons));
+    renderAll();
+  </script>
+</body>
+</html>

@@ -1,0 +1,269 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent } from 'vue';
+import { createPinia, setActivePinia } from 'pinia';
+import { flushPromises, mount } from '@vue/test-utils';
+import { Slider } from '@ui-sdk/vue/slider';
+import { clearToken, setToken } from '@/api/auth';
+import type {
+  ClimateDevice,
+  CoverDevice,
+  FanDevice,
+  LightDevice,
+  SensorDevice,
+} from '@/api/types';
+import TickSlider from '@/components/controls/TickSlider.vue';
+import ClimateDetailPanel from '@/components/details/ClimateDetailPanel.vue';
+import CoverDetailPanel from '@/components/details/CoverDetailPanel.vue';
+import FanDetailPanel from '@/components/details/FanDetailPanel.vue';
+import LightDetailPanel from '@/components/details/LightDetailPanel.vue';
+import SensorDetailPanel from '@/components/details/SensorDetailPanel.vue';
+import { useDevicesStore } from '@/stores/devices';
+
+describe('Detail panels capability rendering', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  afterEach(() => {
+    useDevicesStore().reset();
+    vi.restoreAllMocks();
+  });
+
+  it('LightDetailPanel hides color temp controls when color_temp not supported', () => {
+    const dimOnlyLight: LightDevice = {
+      alias: 'l.dim',
+      name: '灯带',
+      room: 'r1',
+      type: 'light',
+      favorite: false,
+      icon: null,
+      options: { fixture: 'bedside' },
+      actions: ['turn_on', 'turn_off', 'set_brightness'],
+      available: true,
+      last_changed: null,
+      pending: false,
+      on: true,
+      brightness: 45,
+      color_temp_k: null,
+      rgb: null,
+      min_color_temp_k: null,
+      max_color_temp_k: null,
+      color_modes: ['brightness'],
+    };
+
+    const w = mount(LightDetailPanel, {
+      props: { device: dimOnlyLight, offline: false },
+    });
+    expect(w.text()).toContain('亮度调节');
+    expect(w.text()).not.toContain('色温');
+    expect(w.text()).toContain('45%');
+  });
+
+  it('CoverDetailPanel hides position slider when position is null or set_position unsupported', () => {
+    const basicCover: CoverDevice = {
+      alias: 'c.basic',
+      name: '卷帘',
+      room: 'r1',
+      type: 'cover',
+      favorite: false,
+      icon: null,
+      options: {},
+      actions: ['open', 'close', 'stop'],
+      available: true,
+      last_changed: null,
+      pending: false,
+      position: null,
+      moving: false,
+      state: 'open',
+    };
+
+    const w = mount(CoverDetailPanel, {
+      props: { device: basicCover, offline: false },
+    });
+    expect(w.text()).not.toContain('开合度调节');
+    expect(w.findAll('.cover-btn').map((b) => b.text())).toEqual(['打开', '停止', '关闭']);
+  });
+
+  it('ClimateDetailPanel uses heat_cool dual-thumb slider and custom options.temp_range', () => {
+    const hcClimate: ClimateDevice = {
+      alias: 'ac.hc',
+      name: '新风空调',
+      room: 'r1',
+      type: 'climate',
+      favorite: true,
+      icon: null,
+      options: { temp_range: [18, 28] },
+      actions: ['set_mode', 'set_target_temp_range', 'set_fan_mode'],
+      available: true,
+      last_changed: null,
+      pending: false,
+      mode: 'heat_cool',
+      current_temp: 22.5,
+      target_temp: null,
+      target_temp_low: 20,
+      target_temp_high: 24,
+      fan_mode: 'auto',
+      hvac_action: 'idle',
+      modes: ['off', 'heat_cool', 'cool'],
+      fan_modes: ['auto', 'low'],
+      min_temp: 16,
+      max_temp: 30,
+    };
+
+    const w = mount(ClimateDetailPanel, {
+      props: { device: hcClimate, offline: false },
+    });
+    expect(w.text()).toContain('20–24°');
+    expect(w.text()).toContain('舒适温度区间');
+    expect(w.findAll('[data-slot="slider-thumb"]')).toHaveLength(2);
+    expect(w.text()).toContain('冷暖');
+  });
+
+  it('FanDetailPanel only mounts controls listed in actions', () => {
+    const fan: FanDevice = {
+      alias: 'f.main',
+      name: '电扇',
+      room: 'r1',
+      type: 'fan',
+      favorite: false,
+      icon: null,
+      options: {},
+      actions: ['toggle', 'set_percentage', 'oscillate'],
+      available: true,
+      last_changed: null,
+      pending: false,
+      on: true,
+      percentage: 66,
+      percentage_step: 33,
+      preset_mode: null,
+      preset_modes: [],
+      oscillating: false,
+      direction: null,
+    };
+
+    const w = mount(FanDetailPanel, {
+      props: { device: fan, offline: false },
+    });
+    expect(w.text()).toContain('风速档位');
+    expect(w.text()).toContain('左右摇头');
+    expect(w.text()).not.toContain('送风方向');
+  });
+
+  it('SensorDetailPanel shows explicit failure UI with retry when history API fails', async () => {
+    setToken('test-token');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('502')));
+    const sensor: SensorDevice = {
+      alias: 's.temp',
+      name: '室外温度',
+      room: 'r1',
+      type: 'sensor',
+      favorite: false,
+      icon: null,
+      options: { precision: 1, history: true },
+      actions: [],
+      available: true,
+      last_changed: '2026-12-02T04:00:00Z',
+      pending: false,
+      value: 15.6,
+      unit: '°C',
+      device_class: 'temperature',
+    };
+
+    const w = mount(SensorDetailPanel, {
+      props: { device: sensor },
+    });
+    await flushPromises();
+    await vi.waitFor(
+      () => {
+        expect(w.text()).toContain('加载历史趋势失败');
+        expect(w.text()).toContain('重新加载');
+      },
+      { timeout: 2000 },
+    );
+    expect(w.text()).toContain('15.6°C');
+    clearToken();
+  });
+
+  it('SensorDetailPanel shows 暂无历史数据 when history API returns empty 200 JSON', async () => {
+    setToken('test-token');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response('[]', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    const sensor: SensorDevice = {
+      alias: 's.temp_empty',
+      name: '客厅温度',
+      room: 'r1',
+      type: 'sensor',
+      favorite: false,
+      icon: null,
+      options: { precision: 1, history: true },
+      actions: [],
+      available: true,
+      last_changed: '2026-12-02T04:00:00Z',
+      pending: false,
+      value: 22.4,
+      unit: '°C',
+      device_class: 'temperature',
+    };
+
+    const w = mount(SensorDetailPanel, {
+      props: { device: sensor },
+    });
+    await flushPromises();
+    await vi.waitFor(
+      () => {
+        expect(w.text()).toContain('暂无历史数据');
+      },
+      { timeout: 2000 },
+    );
+    expect(w.text()).toContain('22.4°C');
+    clearToken();
+  });
+
+  it('TickSlider always emits dragEnd on return-to-start pointerup, window blur, and unmount', async () => {
+    const onDragStart = vi.fn();
+    const onDragEnd = vi.fn();
+    const onSend = vi.fn();
+
+    const Host = defineComponent({
+      components: { TickSlider },
+      setup() {
+        return { onDragStart, onDragEnd, onSend };
+      },
+      template:
+        '<TickSlider :model-value="50" label="亮度" display-value="50%" :min="0" :max="100" @drag-start="onDragStart" @drag-end="onDragEnd" @send="onSend" />',
+    });
+
+    const w = mount(Host);
+    const slider = w.findComponent(Slider);
+
+    // (a) Return-to-start drag ended by pointerup without value-commit
+    slider.vm.$emit('valueChange', 70);
+    slider.vm.$emit('valueChange', 50);
+    window.dispatchEvent(new Event('pointerup'));
+    await flushPromises();
+    expect(onDragStart).toHaveBeenCalledTimes(1);
+    expect(onDragEnd).toHaveBeenCalledTimes(1);
+
+    // (b) Window blur aborts active drag cleanly without committing
+    onSend.mockClear();
+    slider.vm.$emit('valueChange', 65);
+    window.dispatchEvent(new Event('blur'));
+    await flushPromises();
+    expect(onDragStart).toHaveBeenCalledTimes(2);
+    expect(onDragEnd).toHaveBeenCalledTimes(2);
+    expect(onSend).not.toHaveBeenCalled();
+
+    // (c) Unmounting mid-drag finishes drag cleanly
+    slider.vm.$emit('valueChange', 80);
+    expect(onDragStart).toHaveBeenCalledTimes(3);
+    w.unmount();
+    expect(onDragEnd).toHaveBeenCalledTimes(3);
+  });
+});

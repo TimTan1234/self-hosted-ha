@@ -1,0 +1,176 @@
+import { mkdir } from 'node:fs/promises';
+import { test, expect, type Page } from '@playwright/test';
+
+const BACKEND_URL = 'http://127.0.0.1:8001';
+const DEV_TOKEN = 'dev-token';
+const SCREENSHOT_DIR = decodeURIComponent(new URL('../screenshots', import.meta.url).pathname);
+
+interface ApiDevice {
+  alias: string;
+  name: string;
+  room: string;
+  type: string;
+  favorite: boolean;
+}
+
+async function openThemed(
+  page: Page,
+  path: string,
+  width: number,
+  height: number,
+  theme: 'dark' | 'light',
+): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.goto(`/?token=${DEV_TOKEN}`);
+  await page.evaluate((t) => {
+    window.localStorage.setItem('ha_theme', t);
+  }, theme);
+  await page.goto(path, { waitUntil: 'networkidle' });
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+    .toBe(theme);
+  if (path.startsWith('/device/')) {
+    await expect(page.locator('.detail-titles h1')).not.toHaveText('设备不存在');
+  } else {
+    await expect(page.locator('.conn-pill:visible, .rail-status:visible').first()).toContainText(
+      '已连接',
+    );
+  }
+  await page.waitForTimeout(300);
+}
+
+test('capture responsive Dark and Light screenshots for M3', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await mkdir(SCREENSHOT_DIR, { recursive: true });
+
+  const devicesRes = await request.get(`${BACKEND_URL}/api/devices`, {
+    headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+  });
+  const devices = Object.values((await devicesRes.json()) as Record<string, ApiDevice>);
+
+  const firstLight = devices.find((d) => d.type === 'light');
+  const firstClimate = devices.find((d) => d.type === 'climate');
+  const firstCover = devices.find((d) => d.type === 'cover');
+
+  // Ensure light is visibly illuminated in detail screenshot
+  if (firstLight) {
+    await request.post(`${BACKEND_URL}/api/devices/${firstLight.alias}/actions/turn_on`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+      data: { brightness: 72, color_temp_k: 3400 },
+    });
+  }
+
+  // Home across 375px / 768px / 1280px in Dark & Light
+  await openThemed(page, '/', 375, 812, 'dark');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/home-375-dark.png` });
+
+  await openThemed(page, '/', 375, 812, 'light');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/home-375-light.png` });
+
+  await openThemed(page, '/', 768, 1024, 'dark');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/home-768-dark.png` });
+
+  await openThemed(page, '/', 768, 1024, 'light');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/home-768-light.png` });
+
+  await openThemed(page, '/', 1280, 800, 'dark');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/home-1280-dark.png` });
+
+  await openThemed(page, '/', 1280, 800, 'light');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/home-1280-light.png` });
+
+  // Secondary & view screenshots
+  await openThemed(page, '/room', 1280, 800, 'dark');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/room-1280-dark.png` });
+
+  if (firstLight) {
+    await openThemed(page, `/device/${encodeURIComponent(firstLight.alias)}`, 1280, 800, 'dark');
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-light-1280-dark.png` });
+  }
+
+  if (firstClimate) {
+    await openThemed(
+      page,
+      `/device/${encodeURIComponent(firstClimate.alias)}`,
+      1280,
+      800,
+      'dark',
+    );
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-climate-1280-dark.png` });
+  }
+
+  if (firstCover) {
+    await openThemed(page, `/device/${encodeURIComponent(firstCover.alias)}`, 375, 812, 'light');
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-cover-375-light.png` });
+  }
+
+  await openThemed(page, '/scenes', 375, 812, 'dark');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/scenes-375-dark.png` });
+
+  await openThemed(page, '/activity', 375, 812, 'dark');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/activity-375-dark.png` });
+
+  await openThemed(page, '/settings', 1280, 800, 'light');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/settings-1280-light.png` });
+
+  // v3 views & device screenshots (Dark & Light)
+  await openThemed(page, '/automations', 375, 812, 'dark');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/automations-375-dark.png` });
+
+  await openThemed(page, '/automations', 1280, 800, 'light');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/automations-1280-light.png` });
+
+  const chargerDev = devices.find((d) => d.type === 'ev_charger');
+  if (chargerDev) {
+    await openThemed(page, `/device/${encodeURIComponent(chargerDev.alias)}`, 375, 812, 'dark');
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-evcharger-375-dark.png` });
+    await openThemed(page, `/device/${encodeURIComponent(chargerDev.alias)}`, 1280, 800, 'light');
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-evcharger-1280-light.png` });
+  }
+
+  const vehicleDev = devices.find((d) => d.type === 'vehicle');
+  if (vehicleDev) {
+    await openThemed(page, `/device/${encodeURIComponent(vehicleDev.alias)}`, 375, 812, 'dark');
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-vehicle-375-dark.png` });
+    await openThemed(page, `/device/${encodeURIComponent(vehicleDev.alias)}`, 1280, 800, 'light');
+    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-vehicle-1280-light.png` });
+  }
+
+  await openThemed(page, '/settings', 375, 812, 'dark');
+  await expect(page.locator('.pairing-section')).toBeVisible();
+  await page.locator('.pairing-section').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/settings-pairing-375-dark.png` });
+
+  // Kiosk mode & screensaver screenshots (M4)
+  const kioskRoomId = firstLight?.room ?? devices[0]?.room ?? 'living_room';
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/?token=${DEV_TOKEN}&kiosk=1&room=${encodeURIComponent(kioskRoomId)}`);
+  await page.evaluate(() => {
+    window.localStorage.setItem('ha_theme', 'dark');
+  });
+  await page.goto(`/?kiosk=1&room=${encodeURIComponent(kioskRoomId)}`, { waitUntil: 'networkidle' });
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.kiosk)).toBe('true');
+  await expect(page.locator('.conn-pill').first()).toContainText('已连接');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-room-1280-dark.png` });
+
+  await page.getByRole('button', { name: '时钟屏保' }).click();
+  await expect(page.locator('.kiosk-screensaver')).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.dataset.circadian = 'day';
+    const el = document.querySelector('.kiosk-screensaver');
+    if (el) el.setAttribute('data-night', 'false');
+  });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-screensaver-1280-dark.png` });
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.circadian = 'night';
+    const el = document.querySelector('.kiosk-screensaver');
+    if (el) el.setAttribute('data-night', 'true');
+  });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-screensaver-1280-night.png` });
+});

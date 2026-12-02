@@ -1,0 +1,107 @@
+# entity_id -> business alias + room + display config.
+# Everything outside this file only knows aliases (PLAN.md 10.2).
+# The entity_ids below come from Home Assistant's `demo:` integration.
+# Generate a draft for real hardware with:  python -m app.tools.gen_devices
+
+rooms:
+  - id: living_room
+    name: 客厅
+    icon: mdi:sofa
+    order: 1
+  - id: bedroom
+    name: 主卧
+    icon: mdi:bed
+    order: 2
+  - id: kitchen
+    name: 厨房
+    icon: mdi:silverware-fork-knife
+    order: 3
+  - id: outdoor
+    name: 室外
+    icon: mdi:tree
+    order: 4
+
+devices:
+  living_room.ceiling_light:
+    entity: light.ceiling_lights
+    name: 吸顶灯
+    room: living_room
+    type: light
+    favorite: true
+  living_room.decor_lights:
+    entity: switch.decorative_lights
+    name: 装饰灯
+    room: living_room
+    type: switch
+  living_room.hvac:
+    entity: climate.hvac
+    name: 空调
+    room: living_room
+    type: climate
+    favorite: true
+    options:
+      temp_range: [16, 30]
+  living_room.ecobee:
+    entity: climate.ecobee
+    name: 温控器
+    room: living_room
+    type: climate
+  living_room.curtain:
+    entity: cover.living_room_window
+    name: 窗帘
+    room: living_room
+    type: cover
+  bedroom.bed_light:
+    entity: light.bed_light
+    name: 床头灯
+    room: bedroom
+    type: light
+    favorite: true
+  kitchen.lights:
+    entity: light.kitchen_lights
+    name: 厨房灯
+    room: kitchen
+    type: light
+  kitchen.window:
+    entity: cover.kitchen_window
+    name: 厨房窗
+    room: kitchen
+    type: cover
+  outdoor.temp:
+    entity: sensor.outside_temperature
+    name: 室外温度
+    room: outdoor
+    type: sensor
+    options:
+      precision: 1
+      history: true
+  outdoor.humidity:
+    entity: sensor.outside_humidity
+    name: 室外湿度
+    room: outdoor
+    type: sensor
+    options:
+      precision: 0
+      history: true
+  outdoor.backyard_motion:
+    entity: binary_sensor.movement_backyard
+    name: 后院移动
+    room: outdoor
+    type: binary_sensor
+
+# --- EV charger + car (Feyree charger service, see PLAN.md Phase 3.5). Disabled by default. ---
+# Needs FEYREE_URL (+ FEYREE_TOKEN) in .env; `source: feyree` devices use entity ids `ev_charger.*` / `vehicle.*`
+# (any name; the driver fills every such entity). Add a room `garage` under `rooms:` first.
+#  garage.charger:
+#    entity: ev_charger.feyree
+#    name: 充电桩
+#    room: garage
+#    type: ev_charger
+#    source: feyree
+#    favorite: true
+#  garage.car:
+#    entity: vehicle.feyree
+#    name: 车辆
+#    room: garage
+#    type: vehicle
+#    source: feyree

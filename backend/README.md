@@ -1,0 +1,371 @@
+# Backend (FastAPI)
+
+Python >= 3.12. Sits between a headless Home Assistant and the frontend: one WebSocket to HA
+(`subscribe_entities`, `call_service`), in-memory state store, device mapping from
+`config/devices.yaml`, REST + `/ws` for the frontend, SQLite activity log.
+
+## Run locally
+
+```bash
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'     # needs python3-venv + pip
+export HA_URL=http://localhost:8123 HA_TOKEN=<long-lived token> API_TOKENS=dev:dev-token
+.venv/bin/python -m uvicorn app.main:create_app --factory --port 8000
+curl localhost:8000/health
+curl -H 'Authorization: Bearer dev-token' localhost:8000/api/devices
+```
+
+The backend keeps retrying (exponential backoff 1s..60s with jitter) while HA is unreachable;
+`/health` then reports `ha_connected: false`.
+
+Docker: from the repo root `cp .env.example .env`, fill in `HA_TOKEN`, `docker compose up -d`.
+For development without hardware, `ha/configuration.yaml` enables HA's `demo:` integration and
+`config/devices.yaml` maps its entities.
+
+## Configuration
+
+Precedence: environment / `.env` > `config/settings.yaml` > defaults.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `HA_URL` | `http://localhost:8123` | HA base URL (`http(s)://` or `ws(s)://`) |
+| `HA_TOKEN` | (empty) | HA long-lived access token (never sent to the frontend) |
+| `API_TOKENS` | (empty) | frontend device tokens, `name:token,name2:token2` |
+| `AUTH_ENABLED` | `true` | `false` disables frontend auth (dev only) |
+| `CONFIG_DIR` | `<repo>/config` | folder with settings/devices/scenes yaml |
+| `DB_PATH` | `data/hub.db` | SQLite file (`:memory:` allowed) |
+| `HA_PING_INTERVAL` / `HA_PONG_TIMEOUT` | `30` / `10` | seconds |
+| `HA_CALL_TIMEOUT` | `5` | call_service timeout |
+| `HA_BACKOFF_BASE` / `HA_BACKOFF_MAX` | `1` / `60` | reconnect backoff |
+| `HA_REST_FALLBACK` | `false` | use REST for call_service while the WS is down |
+| `FEYREE_URL` | (empty) | EV charger service base URL; empty disables the Feyree driver |
+| `FEYREE_TOKEN` | (empty) | charger service token (its `API_TOKEN`); never logged |
+| `FEYREE_CALL_TIMEOUT` | `8` | REST timeout in seconds |
+| `FEYREE_BACKOFF_BASE` / `FEYREE_BACKOFF_MAX` | `1` / `60` | reconnect backoff |
+| `AUTOMATIONS_ENABLED` | `true` | run the automation engine |
+| `AUTOMATIONS_DIR` | (none) | extra folder with rule `*.py` files |
+| `AUTOMATIONS_RELOAD` | `false` | poll rule files for changes in development |
+| `AUTOMATIONS_TIMEOUT` | `30` | seconds per rule run |
+| `LOG_LEVEL`, `LOG_JSON` | `INFO`, `true` | logging |
+
+## API
+
+* `GET /health` (no auth), `GET /api/{rooms,devices,devices/{alias},devices/{alias}/history,scenes,activity,camera/{alias}}`
+* `POST /api/devices/{alias}/actions/{action}` (JSON body = params), `POST /api/scenes/{id}/run`
+* `WS /ws` (token via `Authorization: Bearer` or `?token=`): `snapshot`, `device_update`,
+  `connection`, `activity`, `action_result`; client sends `{"type":"action","request_id","alias","action","params"}`.
+
+`/health` returns HTTP 200 always (the docker healthcheck means backend liveness). Its body has
+`status` (`"ok"`, or `"degraded"` while HA is disconnected), `ha_connected` and `ha_auth_failed`
+(HA rejected the token; the backend keeps retrying at the maximum backoff).
+
+### Device types and actions
+
+Types: `switch`, `light`, `climate`, `cover`, `fan`, `sensor`, `binary_sensor`, `media_player`, `camera`, `ev_charger`, `vehicle`.
+Each device's `actions` list is computed from HA's `supported_features` / `supported_color_modes`;
+the frontend should only offer controls listed there. An action not in the list is rejected with
+`unknown_action` before HA is called. Parameters unsupported by the device (e.g. `brightness` on an
+on/off light, `percentage` on a preset-only fan) are rejected with `invalid_params`.
+
+* `light`: `turn_on` (optional `brightness`, `color_temp_k`, `rgb`), `turn_off`, `toggle`, `set_brightness`, `set_color_temp`
+* `climate`: `set_mode {mode}`, `set_target_temp {temperature}`, `set_target_temp_range {target_temp_low, target_temp_high}`, `set_fan_mode {fan_mode}`.
+  In `heat_cool` (range) mode `set_target_temp` returns 400 `invalid_params`; use the range action.
+* `cover`: `open`, `close`, `stop`, `set_position {position}`. `moving` is false when opening/closing for >60s.
+* `fan`: `turn_on` (optional `percentage`, `preset_mode`), `turn_off`, `toggle`, `set_percentage {percentage}`,
+  `set_preset_mode {preset_mode}`, `oscillate {oscillating}`, `set_direction {direction: forward|reverse}`.
+  State: `on, percentage, percentage_step, preset_mode, preset_modes[], oscillating, direction`.
+
+* `ev_charger` (`source: feyree`): state `status` (`idle|plugged_in|waiting|charging|paused|finished|stopped|fault`),
+  `power_kw, current_a, current_limit_a, session_energy_kwh, charge_duration_s, duration_limit_hours (null if unknown), schedule {active,start_at,source}, faults[]`.
+  Actions: `start`, `stop`, `set_current {current_a 1-80}`, `schedule {delay_minutes 1-1440}`, `cancel_schedule`,
+  `set_duration_limit {hours 0-24, 0 = off}`. The charger service enforces the real limits (min/max current, relay debounce).
+* `vehicle` (`source: feyree`): state `soc, range_km, target_soc, charging`. Action `set_target_soc {target_soc 50-100 or null}`
+  (null switches the charger's auto-stop off).
+
+### Drivers (`app/drivers/`)
+
+Every device in `devices.yaml` has `source: ha` (default) or `source: feyree`; `ev_charger` and `vehicle` require
+`feyree`, all other types require `ha`. `HADriver` wraps the unchanged `HAClient`. `FeyreeDriver` talks to the
+separately running charger service (`/workspace/feyree-ev-charger`, all charging rules stay there): it subscribes to
+its `/ws` (`snapshot`, `state`, `vehicle`, `log`), sends control by REST (`/api/charge/*`, `PUT /api/vehicle/target`)
+with `Authorization: Bearer FEYREE_TOKEN`, reconnects with exponential backoff and marks its devices
+`available: false` while disconnected. `DriverRouter` (`Services.client`) sends each call to the driver owning the entity.
+State store, event bus, origins (`user:`/`rule:`/`scene:`) and the activity log are shared. With `FEYREE_URL` unset the
+driver is off and `feyree` devices stay unavailable (a warning is logged). Origin for charger changes is attributed per call: only
+when exactly one call is live on the entity (in flight, or 2 s after the charger answered); snapshots, reconnects and
+overlapping calls give origin `None`. The `/ws` token travels only in the `Authorization: Bearer` header (sent when non-empty, never in the URL); the
+driver redacts it from logs. A session must deliver a snapshot within 10 s; backoff resets only after 30 s healthy.
+HA snapshots never touch `feyree` entities. `vehicle` is available whenever a reading with `soc` exists; `charging`
+is `null` when unknown.
+Run the charger with `docker compose --profile ev up -d` (internal network only; `MOCK_MODE=true` by default).
+EV example rules (start at 22:00 off-peak, peak-start notice, target SoC reached) are in
+`config/automations_examples/ev_charger.py` (not loaded by default; copy into `AUTOMATIONS_DIR`).
+
+Bus `state_changed` events (for automations) carry `origin`: `user:<name>`, `scene:<id>`,
+`rule:<name>` or `None` (physical / external). See `app/core/origins.py`.
+
+Action errors use codes: `unknown_device`/`unknown_scene` (404), `unknown_action`/`invalid_params`
+(400), `ha_unavailable` (503), `ha_error` (502), `timeout` (504), and for Feyree devices `rate_limited` (429; the charger's
+relay debounce or refresh cooldown, same code in the REST body and the WS `action_result`), `driver_unavailable` (503), `driver_error` (502; also a charger 401, message "invalid or missing API token" from the charger, or a non-JSON reply).
+
+## Writing automations
+
+HA native triggers (`on_ha_trigger`): the desired subscription stays registered across transport failures and is
+restored on reconnect; a subscribe whose answer arrives after a timeout is adopted (or unsubscribed if no longer wanted);
+event handlers that are coroutines run as tracked tasks, never in the WS reader; triggers must be JSON serializable
+(checked at registration, error goes to the rule's `last_error`) and one bad trigger cannot break the reconnect.
+A failed `unsubscribe_events` is dropped (HA forgets subscriptions when the connection closes).
+
+Rules are plain async functions in `app/automations/rules/*.py` (or any `*.py` in `AUTOMATIONS_DIR`),
+loaded at startup; decorators only register them, nothing runs at import. Rules use business
+aliases only. See `rules/rules_light.py`, `rules_climate.py`, `rules_evening.py`.
+
+```python
+from app.automations import on_ha_trigger, on_state, on_time, condition, debounce, throttle
+
+@on_state("outdoor.backyard_motion", to=True)           # trigger
+@condition(lambda ctx: ctx.sun.is_down())                # guards, any decorator order
+async def backyard_light(ctx):
+    """First docstring line is shown in the API."""
+    await ctx.devices["living_room.decor_lights"].turn_on()
+
+@on_state("outdoor.backyard_motion", to=False, for_=300)  # still inactive after 300 s
+async def backyard_light_off(ctx): ...
+
+@on_time(at="23:30", days="weekdays")                    # or cron="*/5 * * * *"
+@on_time(sun="sunset", offset_minutes=-15)               # from sun.sun next_setting/next_rising
+
+@on_ha_trigger({
+    "platform": "event",
+    "event_type": "zha_event",
+    "event_data": {"device_ieee": "...", "command": "single"},
+})
+async def button_press(ctx):
+    await ctx.devices["living_room.decor_lights"].toggle()
+```
+
+* `on_state(alias, to=None, from_=None, attr=None, for_=None, ignore_self=True, ignore_origins=())`:
+  `to`/`from_` take a value, a collection (membership) or a predicate. They compare the primary value:
+  light/switch/fan `on`, binary_sensor `active`, cover `state`, climate `mode`, sensor `value`;
+  or `state[attr]` when `attr=` is given. Only changes of that value fire. Transitions from an
+  unavailable device and the (re)connect snapshot never fire (events from a full resubscribe carry
+  `sync=True`). `attr` is a *business* state key of the device type (e.g. `target_temp` for climate,
+  not HA's `temperature`); an unknown key sets the rule's `load_error` and the rule stays inactive.
+  `for_` resumes: at startup/reconnect, if the state already satisfies a `for_` rule (plain `to=`, no
+  `from_=`), the timer continues with the remaining time from HA's `last_changed` instead of restarting
+  from zero. If the time has already elapsed at startup (or the value is unchanged across a reconnect) the
+  rule does not fire (assumed to have fired before). If the value changed to a matching one while
+  disconnected and the time has elapsed, it fires now (the rule never saw the change).
+  Pending `for_` timers are cancelled when the entity is removed or a snapshot shows the value no longer
+  matches, and at expiry the current value is re-checked (no fire while HA is disconnected; the reconnect
+  snapshot re-evaluates). `attr=` rules do not resume from `last_changed` (it only tracks the primary
+  state): a snapshot starts a fresh full `for_` hold. `run_count` counts only runs that called the rule body
+  (not skipped, rate-limit or failed-condition records).
+  A `for_` timer that expires while HA is disconnected fires once on the reconnect snapshot if the value is unchanged and still matches.
+* `on_time(at= | cron= | sun=, offset_minutes=0, days=None, jitter_minutes=0)` accepts `"weekdays"`,
+  `"weekend"`, weekday names, or 0=Mon..6=Sun for `days`. Each eligible occurrence draws an independent
+  uniform delay of 0 to `jitter_minutes` minutes, including fractional minutes. The delay starts after
+  the base schedule fires (after `offset_minutes` for sun triggers), so it can cross midnight.
+  `scheduled_jobs()` shows the base schedule. Missed occurrences and delays pending at shutdown are dropped.
+  Set `engine.random = random.Random(seed)` for reproducible delays in tests.
+* `on_ha_trigger(trigger)` sends an HA trigger dict or list verbatim to Home Assistant for evaluation.
+  Read the HA variables in `ctx.event.data` and the `trigger` variable in `ctx.event.trigger`.
+  `ctx.event.origin` is `None`. Enabled rules subscribe at startup and re-enable, and unsubscribe
+  when disabled or stopped. On reconnect the backend restores subscriptions one at a time after
+  subscribing to entity states. Each subscription can deliver events as soon as HA confirms it.
+  Events missed while disconnected are neither replayed nor synthesized. HA subscription errors
+  appear in the rule's `last_error`.
+* Guards: `@debounce(s)` (trailing, last trigger wins), `@throttle(s)` (at most one run per s),
+  `@condition(fn)` (`fn(ctx)`, sync or async). Reusable constraints (a false constraint = skipped, counted in
+  `skipped_count`): `@only_between("22:00", "06:00")` (crosses midnight; also `"sunset-30"`, `"sunrise+15"`,
+  from the time of day of `sun.sun`; false if the sun is unknown), `@only_days("mon", "tue")` /
+  `@only_days("weekdays")`, `@only_if(alias, value)` (primary value; value, collection or predicate),
+  `@only_home(alias, home=True)` (presence device: True/"home"/"on" = home; no presence device is mapped yet). `@rule(name=, description=, enabled=, timeout=)` is optional metadata.
+* `ctx`: `ctx.devices[alias]` (read view of a snapshot taken when the run starts, stable during the run;
+  call `ctx.refresh()` to re-read current states; read view: `.state`, `.on`, `.brightness`..., any state key; action helpers
+  `await dev.turn_on(**params)` for every action in its `actions`), `await ctx.act(alias, action, **params)`
+  (raises `ActionFailed`), `await ctx.scenes.run(id)`, `ctx.sun.is_down()/is_up()/next_setting`,
+  `ctx.now()` (configured timezone), `ctx.event` (state triggers: alias, old, new, origin...), `ctx.log`.
+  The same snapshot includes `ctx.devices[alias].last_origin`, which is `"user:<name>"`, `"rule:<name>"`,
+  `"scene:<id>"`, or `None` for unknown or external changes. The store records it when the entity's
+  `state_changed` event is emitted, after origin resolution. It is shared by aliases for the same
+  entity, kept in memory, and reset on backend restart.
+* `await ctx.wait_for(alias, to=..., attr=None, timeout=seconds)` returns `True` if the current live
+  value already matches or a subsequent change matches, and `False` on timeout. It uses the same
+  business keys and value, collection, or predicate matching as `on_state`. A sync snapshot can
+  satisfy the initial state check. While the wait is pending, sync events are ignored. The wait
+  counts against the rule's run timeout and is cancelled when the run is cancelled, the rule is
+  disabled or reloaded, or the engine stops. Call `ctx.refresh()` to update the device snapshot after waiting.
+* Every action runs as `source="rule:<name>"` and is logged; each run writes an `automation` activity
+  entry (rule, trigger, ok/error, duration). An exception or a timeout (`AUTOMATIONS_TIMEOUT`, default
+  30 s) only fails that run. `run_count` counts executed runs only; the one-off rate-limit notice adds to
+  `error_count` and `last_error` (kept while the limit is active) but not to `run_count`.
+
+**Development reload.** Set `AUTOMATIONS_RELOAD=true` to scan the built-in and extra rule folders
+about once a second. Adding, editing, or removing a top-level rule file updates that module's rules.
+Reload cancels affected runs, waits, timers, and scheduled jobs, and replaces their HA trigger
+subscriptions. Enable and disable overrides stay in SQLite by rule name. If an edited module
+fails to import, its previous entries stay visible with `load_error` and are inactive until the
+file is fixed. Initial import failures appear in the backend log. Tests can call
+`await engine.reload()` for one scan and get the affected module names.
+
+**Alias types.** From `backend/`, run `python -m app.tools.gen_types` to regenerate
+`app/automations/aliases.py` from `config/devices.yaml`. It emits sorted Python alias literals and
+per-type device views, and prints TypeScript alias types to stdout. Use `--ts-out PATH` to write
+the TypeScript to a file or `--devices PATH` to use a different device config. Annotate a rule's
+`ctx` with `RuleContext` from `app.automations.context` for type-aware device lookup.
+`check_rule_aliases(devices_path=..., rules=..., rules_dir=...)` in `app.tools.gen_types` reports
+unknown aliases by rule name and returns an empty dict when all are valid. It checks `on_state`,
+`only_if`, and `only_home` references. The engine also sets `load_error` and leaves affected rules
+inactive when any of these decorators reference an unknown alias.
+
+**Loop protection.** A rule that reacts to a device and also changes that device would loop:
+
+```python
+@on_state("bedroom.bed_light")          # ignore_self=True is the default
+async def mirror(ctx):
+    await ctx.devices["bedroom.bed_light"].toggle()
+```
+
+The toggle is sent as `rule:mirror`; the resulting `state_changed` carries `origin="rule:mirror"` (the
+state store holds that event until the call result maps the context) and the trigger skips it, so the
+rule runs once per external change. Chains across rules (A changes what B watches and vice versa) are
+cut with `ignore_origins={"rule:*"}` (fnmatch on the origin; `"physical"` matches changes with no known
+origin); as a last resort each rule is limited to 60 runs/min. A rule that runs a scene gets its
+changes attributed to `rule:<name>`, not `scene:<id>`.
+
+API: `GET /api/automations`, `POST /api/automations/{name}/enable|disable` (persisted in SQLite),
+`POST /api/automations/{name}/run` (manual run, ignores enabled/guards). The frontend WS also gets
+`automation` messages, discriminated by `change`: `{"type":"automation","change":"run","rule","enabled","trigger","ok","error","duration_ms","run_count","last_run"}`
+per run, and `{"type":"automation","change":"enabled","rule","enabled"}` on every enable/disable call (also when the state is unchanged).
+Disable everything with `AUTOMATIONS_ENABLED=false`. For tests, inject `clock=ManualClock(...)` into
+`AutomationEngine` and use `engine.fire_trigger(name)`, `engine.run_manual(name)`, `await engine.wait_idle()`.
+
+## Tools and tests
+
+```bash
+.venv/bin/python -m app.tools.gen_devices --include-unassigned > devices.draft.yaml   # add --include-diagnostic to keep diagnostic/config entities
+.venv/bin/python -m pytest
+```
+
+## Device pairing and revocation
+
+The backend creates the `device_tokens` table in the existing SQLite database on startup.
+Existing `API_TOKENS` and `auth.tokens` entries continue to work and now grant administrator
+access. Keep a static token for bootstrap and issue a separate device token per phone or tablet.
+After migrating the devices, remove their old static entries from settings and restart the backend.
+With no static token configured, device tokens can still be managed through the CLI.
+
+| Operation | Endpoint | Result |
+|---|---|---|
+| List | `GET /api/tokens` | Device token IDs, names, UTC creation and last-use times, and revocation status |
+| Pair | `POST /api/tokens` with `{"name":"Kitchen tablet"}` | HTTP 201 with metadata and the one-time `token` field |
+| Revoke | `DELETE /api/tokens/{id}` | HTTP 204 for an existing ID, including repeat revocations, or 404 for an unknown ID |
+
+Use a static token in the `Authorization: Bearer` header for these endpoints. Device tokens
+grant the normal REST and WebSocket access. Clients can keep using `?token=` where browser APIs
+cannot set the header. Last use records successful REST authentication and WebSocket handshakes.
+Revocation blocks the next REST request or WebSocket handshake. Existing WebSockets keep their
+session until they disconnect. The server stores only a SHA-256 digest of each issued token.
+
+An admin pairing UI can display or transfer the token once, then use the ID from the
+list for revocation. Store the issued token on the paired device and keep the admin credential
+out of the paired device's session. Use HTTPS/WSS when sending credentials, and omit query
+strings, authorization headers and response bodies from proxy logs.
+
+From `backend/` with the same database configuration as the backend, run the CLI without the
+API. Use `--db-path` before the subcommand to select a file, such as `../data/hub.db` for Compose's
+host volume.
+
+```bash
+.venv/bin/python -m app.tools.device_tokens create "Kitchen tablet"
+.venv/bin/python -m app.tools.device_tokens list
+.venv/bin/python -m app.tools.device_tokens revoke 1
+```
+
+## Tailscale Serve identity
+
+On a trusted single-user host, run the backend on loopback and disable Uvicorn's forwarded
+proxy headers so the app sees the actual connection peer. Restrict access to the Serve
+listener to the intended users in the tailnet policy. For a backend running directly on
+the host, configure:
+
+```bash
+export TAILSCALE_AUTH_ENABLED=true TAILSCALE_TRUSTED_PROXIES=127.0.0.1
+.venv/bin/python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --no-proxy-headers
+```
+
+On the same host, in a separate shell, run `tailscale serve --bg http://127.0.0.1:8000`.
+Serve strips caller-supplied identity headers and injects the authenticated login. A single
+`Tailscale-User-Login` from a configured peer grants regular REST and WebSocket access.
+If a bearer or query credential is supplied, the backend checks that credential.
+Static bearer credentials are required for token management and metrics. Keep identity
+mode disabled if untrusted local processes can reach the trusted listener.
+[Tailscale Serve documentation](https://tailscale.com/docs/features/tailscale-serve)
+
+For Compose, `BACKEND_BIND=127.0.0.1` limits the published port to the host. The trusted peer
+setting must match the address the backend actually sees, which may be the Docker bridge
+gateway. Enable identity mode only if that address can be reached through Serve and other
+trusted local clients exclusively, including within the container network.
+
+## Deployment and health
+
+Compose restarts services with `unless-stopped`. The backend's `/health` check is about
+liveness and stays HTTP 200 during HA outages. It reports the most recent HA event time,
+disconnect count and HA call counts. `GET /api/metrics` requires a static admin bearer
+and adds the HA call failure ratio (0–1) and per-rule duration count, average and maximum
+over automation records retained in SQLite. HA counters reset when the backend restarts.
+Set `LOG_JSON=false` for text application logs. Leave safety-critical actions, such as
+shutting a valve on a leak, in the device or HA so they can run during a hub outage.
+
+HA's host networking exposes TCP/8123 on the host. Allow the backend's source address
+and designated administrator addresses, then deny other sources. The sample below
+uses example IPv4 addresses. Replace them with the Compose backend source address or
+a dedicated backend subnet and the admin address. Keep loopback for HA's local check.
+Apply the rules in this order, ahead of broader permits in the host's effective INPUT
+ruleset. If you use IPv6 for administration or backend traffic, add corresponding IPv6
+permits ahead of the final deny.
+
+```bash
+sudo ufw allow in on lo to any port 8123 proto tcp
+sudo ufw allow from 172.30.42.0/28 to any port 8123 proto tcp
+sudo ufw allow from 192.0.2.10 to any port 8123 proto tcp
+sudo ufw deny in to any port 8123 proto tcp
+```
+
+To deploy the optional charger, set `FEYREE_URL=http://ev-charger:8000` and generate a
+non-empty `FEYREE_TOKEN` in `.env`, then run `docker compose --profile ev up -d`. Compose
+passes the same token to the backend as `FEYREE_TOKEN` and to the charger as `API_TOKEN`.
+The charger exits before Uvicorn starts if the token is empty. The default Compose
+services can start without a charger token.
+
+Set `BYD_ENABLED=true` in `.env` to enable vehicle telemetry. With the default
+`VEHICLE_PROVIDER=auto`, `FEYREE_MOCK_MODE=true` selects the simulated vehicle and
+`FEYREE_MOCK_MODE=false` selects BYD cloud telemetry. Set `VEHICLE_PROVIDER=mock` to
+always simulate, or `VEHICLE_PROVIDER=byd` to use BYD cloud telemetry with a simulated
+charger. For cloud telemetry, fill in `BYD_USERNAME`, `BYD_PASSWORD`, and any
+account-specific settings listed in `.env.example`.
+
+## Daily backups
+
+Run from the repository root with Python 3 and read access to both config directories
+and the databases. Defaults match the Compose volumes. For a local backend, pass the
+actual DB file, for example `--db-path backend/data/hub.db`.
+
+```bash
+python3 scripts/backup.py --output-dir /var/backups/self-hosted-ha --retention-days 14
+```
+
+Use `--ha-config-dir` for a custom host path mapped to HA's `/config`. The dated tarball
+contains `config/`, `ha-config/` and `data/hub.db`. The script uses SQLite's online
+backup API for the hub and for HA's default SQLite recorder file when present. HA
+configuration files are copied as they are read. The archive is private to its owner
+and can contain secrets from HA configuration. A successful run removes this script's
+older archives based on age in days.
+
+Example crontab entry for 03:15 in the cron daemon's time zone. Use a user with access to HA
+config and write permission on the backup directory.
+
+```cron
+15 3 * * * /usr/bin/python3 /srv/self-hosted-ha/scripts/backup.py --output-dir /var/backups/self-hosted-ha --retention-days 14
+```
