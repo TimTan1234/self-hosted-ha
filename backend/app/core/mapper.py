@@ -34,7 +34,7 @@ class RoomConfig(BaseModel):
 
 class DeviceConfig(BaseModel):
     entity: str
-    name: str
+    name: str | None = None
     room: str | None = None
     type: str
     favorite: bool = False
@@ -73,6 +73,7 @@ class DeviceMapper:
     def __init__(self, rooms: list[RoomConfig] | None = None, devices: dict[str, DeviceConfig] | None = None):
         self._rooms = list(rooms or [])
         self._devices = dict(devices or {})
+        self._name_overrides: dict[str, str] = {}  # user renames (persisted by the db layer)
         room_ids = {r.id for r in self._rooms}
         if len(room_ids) != len(self._rooms):
             raise ConfigError("duplicate room ids in devices.yaml")
@@ -141,15 +142,38 @@ class DeviceMapper:
             {"id": r.id, "name": r.name, "icon": r.icon, "order": n + 1} for n, (_, r) in enumerate(indexed)
         ]
 
+    def set_name_overrides(self, overrides: dict[str, str]) -> None:
+        self._name_overrides = {a: n for a, n in overrides.items() if a in self._devices}
+
+    def set_name_override(self, alias: str, name: str | None) -> None:
+        if name is None:
+            self._name_overrides.pop(alias, None)
+        else:
+            self._name_overrides[alias] = name
+
+    def default_name(self, alias: str, raw: "EntityState | None") -> str:
+        """devices.yaml name > HA friendly_name (not for feyree) > alias."""
+        cfg = self._devices[alias]
+        if cfg.name and cfg.name.strip():
+            return cfg.name.strip()
+        if cfg.source == "ha" and raw is not None:
+            friendly = raw.attributes.get("friendly_name")
+            if isinstance(friendly, str) and friendly.strip():
+                return friendly.strip()
+        return alias
+
     # ---- state mapping -----------------------------------------------------------
     def device_state(self, alias: str, raw: "EntityState | None") -> dict[str, Any]:
         """Full business model for one device (meta + capability state)."""
         cfg = self._devices[alias]
         cap = get_capability(cfg.type)
         icon = raw.attributes.get("icon") if raw is not None else None
+        default_name = self.default_name(alias, raw)
         return {
             "alias": alias,
-            "name": cfg.name,
+            "name": self._name_overrides.get(alias, default_name),
+            "default_name": default_name,
+            "name_overridden": alias in self._name_overrides,
             "room": cfg.room,
             "type": cfg.type,
             "favorite": cfg.favorite,

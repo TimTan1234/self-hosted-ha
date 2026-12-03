@@ -121,6 +121,19 @@ class StateStore:
     def device_states(self) -> dict[str, dict[str, Any]]:
         return dict(self._devices)
 
+    def refresh_alias(self, alias: str) -> dict[str, Any]:
+        """Rebuild one device from raw state (after a rename) and publish ``device_update``."""
+        entity_id = self.mapper.get(alias).entity  # type: ignore[union-attr]
+        raw = self._states.get(entity_id)
+        state = self.mapper.device_state(alias, raw)
+        if state != self._devices.get(alias):
+            self._devices[alias] = state
+            ctx_id = raw.context_id if raw is not None else None
+            self.bus.publish(
+                "device_update", {"alias": alias, "state": state, "entity_id": entity_id, "context_id": ctx_id}
+            )
+        return state
+
     # ---- connection flag ----------------------------------------------------------
     def set_connected(self, connected: bool) -> None:
         if connected == self.ha_connected:

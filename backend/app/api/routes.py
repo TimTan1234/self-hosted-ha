@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from app.api.auth import Principal, issue_device_token, require_admin, require_auth
 from app.core.actions import ActionResult
+from app.core.db import log_activity_bounded
 from app.core.ha_client import HAError
 from app.services import Services
 
@@ -103,6 +104,37 @@ async def get_device(alias: str, request: Request) -> dict[str, Any]:
     state = svc(request).store.device_state(alias)
     if state is None:
         raise HTTPException(404, f"unknown device '{alias}'")
+    return state
+
+
+class RenameBody(BaseModel):
+    name: str | None
+
+
+@router.put("/devices/{alias}/name")
+async def rename_device(
+    alias: str, body: RenameBody, request: Request, principal: Principal = Depends(require_auth)
+) -> dict[str, Any]:
+    s = svc(request)
+    if s.mapper.get(alias) is None:
+        raise HTTPException(404, f"unknown device '{alias}'")
+    name = body.name.strip() if body.name is not None else None
+    if name is not None and not 1 <= len(name) <= 64:
+        raise HTTPException(422, "name must be 1-64 characters")
+    await s.db.set_device_name(alias, name)
+    s.mapper.set_name_override(alias, name)
+    state = s.store.refresh_alias(alias)
+    item = await log_activity_bounded(
+        s.db,
+        kind="rename",
+        source=f"user:{principal.name}",
+        alias=alias,
+        action="rename",
+        params={"name": name},
+        message=f"renamed to '{state['name']}'" if name else f"name reset to '{state['name']}'",
+    )
+    if item is not None:
+        s.bus.publish("activity", {"item": item})
     return state
 
 

@@ -486,3 +486,10 @@ export interface VehicleDevice extends DeviceBase {
 - [ ] 自动化页：启用/禁用即时生效并在另一个浏览器同步（WS `automation` 消息）；立即运行有确认；`load_error` 显示
 - [ ] 配对：生成的令牌只显示一次；扫码后新设备可用；吊销后该设备下一次请求被拒绝；非管理员看不到入口
 - [ ] 新增组件的深浅色截图和 Vitest 测试；Playwright 冒烟加一条“启用/禁用自动化”
+
+### 13.6 设备改名（2026-12-03 新增）
+- 设备名默认就是 HA 里的名字（`friendly_name`，原样显示，不翻译）。用户可以在设备详情页改名。
+- 设备对象新增字段：`default_name: string`（不含用户改名时的名字）、`name_overridden: boolean`。`name` 仍是显示用的名字。
+- 接口：`PUT /api/devices/{alias}/name`，请求体 `{"name": "新名字"}`（去掉首尾空格后 1–64 字符），或 `{"name": null}` 恢复默认。任何已登录用户都可以改。返回完整设备对象；其他客户端通过 WS `device_update` 同步。错误：404 设备不存在，400/422 名字无效。
+- UI：设备详情页标题旁的“编辑”按钮，用对话框或行内输入；保存前校验长度；`name_overridden` 为 true 时显示“恢复默认（<default_name>）”。列表卡片不需要改名入口。
+- 验收：改名后另一个浏览器 1 秒内同步；恢复默认后显示 HA 名字；超长或空白名字被拒绝并提示。

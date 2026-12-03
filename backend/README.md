@@ -52,12 +52,22 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 
 * `GET /health` (no auth), `GET /api/{rooms,devices,devices/{alias},devices/{alias}/history,scenes,activity,camera/{alias}}`
 * `POST /api/devices/{alias}/actions/{action}` (JSON body = params), `POST /api/scenes/{id}/run`
+* `PUT /api/devices/{alias}/name` (any authenticated user): body `{"name": "<1-64 chars after strip>"}` sets a
+  user name, `{"name": null}` resets it. 404 unknown alias, 422 invalid name. Returns the full device state,
+  broadcasts `device_update` and writes a `rename` activity entry. Overrides live in SQLite table `device_names`.
 * `WS /ws` (token via `Authorization: Bearer` or `?token=`): `snapshot`, `device_update`,
   `connection`, `activity`, `action_result`; client sends `{"type":"action","request_id","alias","action","params"}`.
 
 `/health` returns HTTP 200 always (the docker healthcheck means backend liveness). Its body has
 `status` (`"ok"`, or `"degraded"` while HA is disconnected), `ha_connected` and `ha_auth_failed`
 (HA rejected the token; the backend keeps retrying at the maximum backoff).
+
+### Device names
+
+`name` in `devices.yaml` is optional. Displayed `name` resolves in order: user override (UI rename) >
+`devices.yaml` `name` > HA `friendly_name` (stripped; `source: feyree` devices skip it) > alias. Device state
+also has `default_name` (without the override) and `name_overridden` (bool, for a "reset" button).
+HA `friendly_name` changes show up live via `device_update`.
 
 ### Device types and actions
 

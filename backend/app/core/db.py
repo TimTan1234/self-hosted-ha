@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS device_tokens (
     last_used_at TEXT,
     revoked INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS device_names (
+    alias TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    updated_at TEXT
+);
 """
 
 KEEP_ROWS = 20000
@@ -194,6 +199,21 @@ class Database:
             " ON CONFLICT(name) DO UPDATE SET enabled = excluded.enabled",
             (name, 1 if enabled else 0),
         )
+        await self._c().commit()
+
+    async def load_device_names(self) -> dict[str, str]:
+        async with self._c().execute("SELECT alias, name FROM device_names") as cur:
+            return {r["alias"]: r["name"] for r in await cur.fetchall()}
+
+    async def set_device_name(self, alias: str, name: str | None) -> None:
+        if name is None:
+            await self._c().execute("DELETE FROM device_names WHERE alias = ?", (alias,))
+        else:
+            await self._c().execute(
+                "INSERT INTO device_names (alias, name, updated_at) VALUES (?, ?, ?)"
+                " ON CONFLICT(alias) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
+                (alias, name, datetime.now(timezone.utc).isoformat()),
+            )
         await self._c().commit()
 
     async def recent_activity(self, limit: int = 50) -> list[dict[str, Any]]:

@@ -127,6 +127,9 @@ def create_app(
     async def lifespan(app: FastAPI):
         s = services
         await s.db.connect()
+        s.mapper.set_name_overrides(await s.db.load_device_names())
+        for alias in s.mapper.aliases:
+            s.store.refresh_alias(alias)
         s.hub.attach()
         if s.automations is not None:
             await s.automations.start()
