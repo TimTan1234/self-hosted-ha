@@ -1,21 +1,39 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { SwitchDevice } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
-import MockScheduleCard from '@/components/controls/MockScheduleCard.vue';
+import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
+import AirPurifierStage from '@/components/stages/AirPurifierStage.vue';
 import { useDevicesStore } from '@/stores/devices';
-import { resolveDeviceIcon } from '@/utils/deviceMeta';
+import { isAirPurifierDevice, resolveDeviceIcon } from '@/utils/deviceMeta';
 
-defineProps<{
+const props = defineProps<{
   device: SwitchDevice;
   offline: boolean;
 }>();
 
 const devicesStore = useDevicesStore();
+const isPurifier = computed(() => isAirPurifierDevice(props.device));
 </script>
 
 <template>
   <div class="detail-layout">
-    <div class="switch-stage" :data-on="device.on || undefined">
+    <div v-if="isPurifier" class="detail-visual-col">
+      <AirPurifierStage :on="device.on" :offline="offline" />
+      <p class="hero-readout">
+        {{ offline ? '设备离线' : device.on ? '净化中' : '已关闭' }}
+      </p>
+      <button
+        type="button"
+        class="primary-toggle purifier-toggle"
+        :disabled="offline"
+        @click="devicesStore.toggleDevicePower(device.alias)"
+      >
+        {{ device.on ? '关闭净化器' : '开启净化器' }}
+      </button>
+    </div>
+
+    <div v-else class="switch-stage" :data-on="device.on || undefined">
       <span class="stage-icon" :data-on="device.on || undefined">
         <MdiIcon :path="resolveDeviceIcon(device)" :size="32" />
       </span>
@@ -30,7 +48,7 @@ const devicesStore = useDevicesStore();
       </button>
     </div>
 
-    <MockScheduleCard />
+    <WeeklyScheduleCard :device-alias="device.alias" />
   </div>
 </template>
 
@@ -46,6 +64,16 @@ const devicesStore = useDevicesStore();
     grid-template-columns: 1fr 1fr;
     align-items: start;
   }
+}
+
+.detail-visual-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.purifier-toggle {
+  align-self: center;
 }
 
 .switch-stage {

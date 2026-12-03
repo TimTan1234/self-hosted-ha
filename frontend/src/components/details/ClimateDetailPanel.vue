@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import type { ClimateDevice } from '@/api/types';
 import TickSlider from '@/components/controls/TickSlider.vue';
+import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import ClimateStage from '@/components/stages/ClimateStage.vue';
 import { useDevicesStore } from '@/stores/devices';
 import {
@@ -18,8 +19,6 @@ const props = defineProps<{
 }>();
 
 const devicesStore = useDevicesStore();
-const mockTimer = ref('关闭');
-const timerOptions = ['关闭', '1 小时后', '23:00', '01:00'];
 
 const bounds = computed(() => resolveTempRange(props.device));
 const minTemp = computed(() => bounds.value[0]);
@@ -261,25 +260,7 @@ const subStatus = computed(() => {
         </div>
       </section>
 
-      <section class="group-box">
-        <header class="mock-head">
-          <h2 class="sub-heading" style="margin: 0">定时关机</h2>
-          <span class="mock-tag">模拟数据 · 后端待扩</span>
-        </header>
-        <div class="seg-row" style="margin-bottom: 0">
-          <button
-            v-for="opt in timerOptions"
-            :key="opt"
-            type="button"
-            class="seg-pill"
-            :data-neutral-selected="opt === '关闭' ? 'true' : undefined"
-            :aria-pressed="mockTimer === opt"
-            @click="mockTimer = opt"
-          >
-            {{ opt }}
-          </button>
-        </div>
-      </section>
+      <WeeklyScheduleCard :device-alias="device.alias" />
     </div>
   </div>
 </template>
@@ -402,21 +383,6 @@ const subStatus = computed(() => {
   margin-bottom: 10px;
 }
 
-.mock-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.mock-tag {
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  border: 1px dashed var(--color-border-control);
-  color: var(--color-ink-subtle);
-  font-size: 11px;
-}
-
 .seg-row {
   display: flex;
   flex-wrap: wrap;
@@ -438,12 +404,6 @@ const subStatus = computed(() => {
   color: var(--color-accent-ink);
   border-color: var(--climate-accent, var(--color-accent));
   font-weight: 600;
-}
-
-.seg-pill[data-neutral-selected='true'][aria-pressed='true'] {
-  background: var(--color-surface-active);
-  color: var(--color-ink);
-  border-color: var(--color-border-control);
 }
 
 .seg-pill:disabled {

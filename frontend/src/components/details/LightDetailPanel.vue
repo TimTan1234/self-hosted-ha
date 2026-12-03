@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { LightDevice } from '@/api/types';
-import MockScheduleCard from '@/components/controls/MockScheduleCard.vue';
 import TickSlider from '@/components/controls/TickSlider.vue';
+import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import LightStage from '@/components/stages/LightStage.vue';
 import { useDevicesStore } from '@/stores/devices';
+import { useUiStore } from '@/stores/ui';
 import { resolveColorTempRange } from '@/utils/deviceMeta';
+import { resolveLightFixture } from '@/utils/lightFixture';
 
 const props = defineProps<{
   device: LightDevice;
@@ -13,10 +15,10 @@ const props = defineProps<{
 }>();
 
 const devicesStore = useDevicesStore();
+const ui = useUiStore();
 
-const fixture = computed<'ceiling' | 'bedside'>(() =>
-  props.device.options?.fixture === 'bedside' ? 'bedside' : 'ceiling',
-);
+const fixtureOverride = computed(() => ui.getLightFixtureOverride(props.device.alias));
+const fixture = computed(() => resolveLightFixture(props.device, fixtureOverride.value));
 
 const canBrightness = computed(() => props.device.actions.includes('set_brightness'));
 const canColorTemp = computed(
@@ -104,6 +106,10 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
         :color-temp-k="device.color_temp_k"
         :rgb="device.rgb"
         :fixture="fixture"
+        selectable
+        :overridden="fixtureOverride !== null"
+        @select-fixture="ui.setLightFixtureOverride(device.alias, $event)"
+        @reset-fixture="ui.setLightFixtureOverride(device.alias, null)"
       />
       <p class="hero-readout tabular-nums">
         {{ device.on ? `${device.brightness ?? 100}%` : '已关闭' }}
@@ -150,7 +156,7 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
         v-if="canColorTemp"
         :model-value="activeCt"
         label="色温"
-        :display-value="`${activeCt} K`"
+        :display-value="`${activeCt}K`"
         :min="ctRange[0]"
         :max="ctRange[1]"
         :step="100"
@@ -206,7 +212,7 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
         </div>
       </section>
 
-      <MockScheduleCard />
+      <WeeklyScheduleCard :device-alias="device.alias" />
     </div>
   </div>
 </template>

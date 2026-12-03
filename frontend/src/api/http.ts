@@ -13,18 +13,57 @@ import type {
   Room,
   Scene,
   SceneRunResponse,
+  SceneUpsertPayload,
+  ScheduleRunResponse,
+  ScheduleUpsertPayload,
+  WeeklySchedule,
 } from './types';
 
 export class ApiHttpError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly detail?: unknown;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, detail?: unknown) {
     super(message);
     this.name = 'ApiHttpError';
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
+}
+
+function extractErrorMessage(parsed: unknown): { message?: string; detail?: unknown } {
+  if (!parsed || typeof parsed !== 'object') {
+    return { message: typeof parsed === 'string' && parsed ? parsed : undefined, detail: parsed };
+  }
+  const obj = parsed as { detail?: unknown; message?: unknown };
+  const rawDetail = 'detail' in obj ? obj.detail : obj;
+
+  if (typeof rawDetail === 'string' && rawDetail) {
+    return { message: rawDetail, detail: rawDetail };
+  }
+  if (Array.isArray(rawDetail)) {
+    const joined = rawDetail
+      .map((item) =>
+        item && typeof item === 'object' && typeof (item as { msg?: unknown }).msg === 'string'
+          ? (item as { msg: string }).msg
+          : '',
+      )
+      .filter(Boolean)
+      .join('；');
+    return { message: joined || undefined, detail: rawDetail };
+  }
+  if (rawDetail && typeof rawDetail === 'object') {
+    const msg = (rawDetail as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg) {
+      return { message: msg, detail: rawDetail };
+    }
+  }
+  if (typeof obj.message === 'string' && obj.message) {
+    return { message: obj.message, detail: rawDetail };
+  }
+  return { detail: rawDetail };
 }
 
 export interface ApiFetchOptions {
@@ -95,14 +134,12 @@ export async function apiFetch<T>(
 
   const allowed = options.allowErrorStatuses?.includes(response.status) ?? false;
   if (!response.ok && !allowed) {
-    const detail =
-      typeof parsed === 'object' && parsed !== null
-        ? ((parsed as { detail?: string; message?: string }).detail ??
-          (parsed as { message?: string }).message)
-        : undefined;
+    const extracted = extractErrorMessage(parsed);
     throw new ApiHttpError(
       response.status,
-      detail || `请求失败 (${response.status})`,
+      extracted.message || `请求失败 (${response.status})`,
+      undefined,
+      extracted.detail,
     );
   }
 
@@ -132,6 +169,13 @@ export function getDevice(alias: string): Promise<Device> {
   return apiFetch<Device>(`/api/devices/${encodeURIComponent(alias)}`);
 }
 
+export function renameDevice(alias: string, name: string | null): Promise<Device> {
+  return apiFetch<Device>(`/api/devices/${encodeURIComponent(alias)}/name`, {
+    method: 'PUT',
+    body: { name },
+  });
+}
+
 export function runDeviceAction(
   alias: string,
   action: string,
@@ -157,6 +201,33 @@ export function getScenes(): Promise<Scene[]> {
   return apiFetch<Scene[]>('/api/scenes');
 }
 
+export function createScene(body: SceneUpsertPayload): Promise<Scene> {
+  return apiFetch<Scene>('/api/scenes', {
+    method: 'POST',
+    body,
+  });
+}
+
+export function updateScene(sceneId: string, body: SceneUpsertPayload): Promise<Scene> {
+  return apiFetch<Scene>(`/api/scenes/${encodeURIComponent(sceneId)}`, {
+    method: 'PUT',
+    body,
+  });
+}
+
+export function deleteScene(sceneId: string): Promise<void> {
+  return apiFetch<void>(`/api/scenes/${encodeURIComponent(sceneId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function reorderScenes(ids: string[]): Promise<Scene[]> {
+  return apiFetch<Scene[]>('/api/scenes/reorder', {
+    method: 'POST',
+    body: { ids },
+  });
+}
+
 export function runScene(sceneId: string): Promise<SceneRunResponse> {
   return apiFetch<SceneRunResponse>(
     `/api/scenes/${encodeURIComponent(sceneId)}/run`,
@@ -165,6 +236,40 @@ export function runScene(sceneId: string): Promise<SceneRunResponse> {
       allowErrorStatuses: [502],
     },
   );
+}
+
+export function getSchedules(): Promise<WeeklySchedule[]> {
+  return apiFetch<WeeklySchedule[]>('/api/schedules');
+}
+
+export function createSchedule(body: ScheduleUpsertPayload): Promise<WeeklySchedule> {
+  return apiFetch<WeeklySchedule>('/api/schedules', {
+    method: 'POST',
+    body,
+  });
+}
+
+export function updateSchedule(
+  id: string,
+  body: ScheduleUpsertPayload,
+): Promise<WeeklySchedule> {
+  return apiFetch<WeeklySchedule>(`/api/schedules/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body,
+  });
+}
+
+export function deleteSchedule(id: string): Promise<void> {
+  return apiFetch<void>(`/api/schedules/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function runSchedule(id: string): Promise<ScheduleRunResponse> {
+  return apiFetch<ScheduleRunResponse>(`/api/schedules/${encodeURIComponent(id)}/run`, {
+    method: 'POST',
+    allowErrorStatuses: [502],
+  });
 }
 
 export function getActivity(limit = 50): Promise<ActivityItem[]> {

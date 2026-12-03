@@ -193,7 +193,6 @@ onMounted(() => {
         <span class="night-copy">
           <span class="night-heading">
             <span>夜间生理柔光时段</span>
-            <span class="mock-tag">本地预览 · 后端待扩</span>
           </span>
           <span class="hint">
             22:00 – 07:00 压低屏幕峰值对比与蓝光，深色与浅色主题均生效
@@ -422,16 +421,6 @@ onMounted(() => {
   gap: 6px;
   font-size: var(--text-base);
   font-weight: 600;
-}
-
-.mock-tag {
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  border: 1px dashed var(--color-border-control);
-  color: var(--color-ink-subtle);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
 }
 
 .night-toggle-row :deep([data-slot='switch']) {

@@ -5,8 +5,10 @@ import type { LightDevice } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
+import { useUiStore } from '@/stores/ui';
 import { kelvinToRgb } from '@/utils/colorTemp';
-import { resolveDeviceIcon } from '@/utils/deviceMeta';
+import { resolveDeviceIcon, resolveLightFixtureIcon } from '@/utils/deviceMeta';
+import { resolveLightFixture } from '@/utils/lightFixture';
 import DeviceTileShell from './DeviceTileShell.vue';
 
 const props = withDefaults(
@@ -28,6 +30,16 @@ const props = withDefaults(
 const emit = defineEmits<{ open: [alias: string] }>();
 const devicesStore = useDevicesStore();
 const roomsStore = useRoomsStore();
+const ui = useUiStore();
+
+const iconPath = computed(() => {
+  if (props.device.icon) return resolveDeviceIcon(props.device);
+  const fixture = resolveLightFixture(
+    props.device,
+    ui.getLightFixtureOverride(props.device.alias),
+  );
+  return resolveLightFixtureIcon(fixture, props.device.on);
+});
 
 const pending = computed(() => props.forcePending ?? devicesStore.isDevicePending(props.device.alias));
 const offline = computed(() => props.forceOffline ?? devicesStore.isDeviceOffline(props.device.alias));
@@ -64,7 +76,7 @@ const statusText = computed(() => {
   <DeviceTileShell
     :name="device.name"
     :status-text="statusText"
-    :icon-path="resolveDeviceIcon(device)"
+    :icon-path="iconPath"
     device-type="light"
     :active="device.on"
     :pending="pending"

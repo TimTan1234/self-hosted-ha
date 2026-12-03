@@ -240,6 +240,21 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
       initialChecked ?? 'true',
     );
 
+    // Two-browser WS sync on /automations
+    const secondPage = await page.context().newPage();
+    try {
+      await secondPage.goto('/automations');
+      const swA = page.locator('.rule-card').first().locator('[role="switch"]');
+      const swB = secondPage.locator('.rule-card').first().locator('[role="switch"]');
+      await expect(swB).toHaveAttribute('aria-checked', initialChecked ?? 'true');
+      await swA.click();
+      await expect(swB).toHaveAttribute('aria-checked', toggledChecked);
+      await swA.click();
+      await expect(swB).toHaveAttribute('aria-checked', initialChecked ?? 'true');
+    } finally {
+      await secondPage.close();
+    }
+
     // Manual run requires confirmation dialog
     await page.locator('.rule-card').first().getByRole('button', { name: /立即运行/ }).click();
     await expect(page.getByRole('dialog')).toContainText('确认立即运行该自动化');
@@ -248,6 +263,182 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
 
     await page.goto('/activity');
     await expect(page.locator('.entry-list')).toContainText('自动化');
+  });
+
+  test('Device rename syncs across browsers and restores default HA name', async ({
+    browser,
+    request,
+  }) => {
+    const devRes = await request.get(`${BACKEND_URL}/api/devices`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+    });
+    const devs = Object.values((await devRes.json()) as Record<string, { alias: string; name: string; type: string }>);
+    const target = devs.find((d) => d.type === 'light');
+    expect(target).toBeTruthy();
+
+    const ctxA = await browser.newContext();
+    const ctxB = await browser.newContext();
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+
+    try {
+      await pageA.goto(`/?token=${DEV_TOKEN}`);
+      await pageB.goto(`/?token=${DEV_TOKEN}`);
+      await pageA.goto(`/device/${encodeURIComponent(target!.alias)}`);
+      await pageB.goto(`/device/${encodeURIComponent(target!.alias)}`);
+
+      await expect(pageA.locator('.detail-titles h1')).toHaveText(target!.name);
+      await expect(pageB.locator('.detail-titles h1')).toHaveText(target!.name);
+
+      await pageA.getByRole('button', { name: '编辑设备名称' }).click();
+      const input = pageA.locator('#device-rename-input');
+
+      // Blank rejected
+      await input.fill('   ');
+      await pageA.getByRole('button', { name: '保存名称' }).click();
+      await expect(pageA.locator('#device-rename-error')).toContainText('不能为空');
+
+      // Overlong (65 chars) rejected
+      await input.fill('名'.repeat(65));
+      await pageA.getByRole('button', { name: '保存名称' }).click();
+      await expect(pageA.locator('#device-rename-error')).toContainText('64');
+
+      // Valid rename -> syncs to Browser B within 1s
+      await input.fill('测试新主灯');
+      await pageA.getByRole('button', { name: '保存名称' }).click();
+      await expect(pageA.locator('.detail-titles h1')).toHaveText('测试新主灯');
+      await expect(pageB.locator('.detail-titles h1')).toHaveText('测试新主灯', { timeout: 2000 });
+
+      // Restore default -> syncs back
+      await pageA.getByRole('button', { name: '编辑设备名称' }).click();
+      await pageA.getByRole('button', { name: /恢复默认/ }).click();
+      await expect(pageA.locator('.detail-titles h1')).toHaveText(target!.name);
+      await expect(pageB.locator('.detail-titles h1')).toHaveText(target!.name, { timeout: 2000 });
+    } finally {
+      await request.put(`${BACKEND_URL}/api/devices/${encodeURIComponent(target!.alias)}/name`, {
+        headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        data: { name: null },
+      });
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
+  test('Scenes CRUD/reorder, 409 conflict notice & Weekly Schedule run/sync across browsers', async ({
+    browser,
+    request,
+  }) => {
+    const ctxA = await browser.newContext();
+    const ctxB = await browser.newContext();
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+
+    let createdSceneId: string | null = null;
+    let createdScheduleId: string | null = null;
+
+    try {
+      await pageA.goto(`/?token=${DEV_TOKEN}`);
+      await pageB.goto(`/?token=${DEV_TOKEN}`);
+      await pageA.goto('/scenes');
+      await pageB.goto('/scenes');
+
+      // Create new scene in Browser A
+      await pageA.getByRole('button', { name: '新建场景' }).click();
+      await pageA.locator('#scene-name-input').fill('E2E联动场景');
+      await pageA.getByRole('button', { name: '创建场景' }).click();
+      await expect(pageA.locator('.scene-list')).toContainText('E2E联动场景');
+      await expect(pageB.locator('.scene-list')).toContainText('E2E联动场景', { timeout: 2000 });
+
+      // Capture created scene ID for reliable cleanup
+      const scenesResp = await (
+        await request.get(`${BACKEND_URL}/api/scenes`, {
+          headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        })
+      ).json() as Array<{ id: string; name: string }>;
+      createdSceneId = scenesResp.find((s) => s.name === 'E2E联动场景')?.id ?? null;
+      expect(createdSceneId).toBeTruthy();
+
+      // Run new scene
+      await pageA.getByRole('button', { name: '执行场景 E2E联动场景', exact: true }).click();
+      await expect(pageA.locator('.toast-card').first()).toContainText('已执行');
+
+      // Keyboard reorder new scene one step up
+      const handle = pageA.getByRole('button', { name: '调整场景 E2E联动场景 顺序' });
+      await handle.focus();
+      await handle.press('Space');
+      await handle.press('ArrowUp');
+      await handle.press('Space');
+      await expect
+        .poll(async () => {
+          const list = (await (
+            await request.get(`${BACKEND_URL}/api/scenes`, {
+              headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+            })
+          ).json()) as Array<{ id: string }>;
+          return list.findIndex((s) => s.id === createdSceneId);
+        })
+        .toBeLessThan(scenesResp.length - 1);
+
+      // Create weekly schedule referencing E2E联动场景
+      await pageA.goto('/automations');
+      await pageA.getByRole('button', { name: '新建定时' }).click();
+      await pageA.locator('#schedule-name-input').fill('E2E夜间定时');
+      await pageA.getByRole('button', { name: '执行场景' }).click();
+      await pageA.locator('#sched-then-scene').selectOption(createdSceneId!);
+      await pageA.getByRole('button', { name: '创建定时' }).click();
+      await expect(pageA.locator('.schedule-list')).toContainText('E2E夜间定时');
+
+      const schedsResp = (await (
+        await request.get(`${BACKEND_URL}/api/schedules`, {
+          headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        })
+      ).json()) as Array<{ id: string; name: string }>;
+      createdScheduleId = schedsResp.find((s) => s.name === 'E2E夜间定时')?.id ?? null;
+      expect(createdScheduleId).toBeTruthy();
+
+      // Attempting to delete referenced scene shows 409 conflict notice listing E2E夜间定时
+      await pageA.goto('/scenes');
+      await pageA.getByRole('button', { name: '删除场景 E2E联动场景' }).click();
+      await pageA.getByRole('button', { name: '确认删除' }).click();
+      await expect(pageA.locator('.conflict-box')).toContainText('E2E夜间定时');
+      await pageA.getByRole('button', { name: '取消' }).click();
+
+      // Manual run of schedule requires confirmation and updates 上次执行
+      await pageA.goto('/automations');
+      await pageA.getByRole('button', { name: '立即执行定时 E2E夜间定时' }).click();
+      await expect(pageA.getByRole('dialog')).toContainText('确认立即执行定时');
+      await pageA.getByRole('button', { name: '确认执行' }).click();
+
+      const schedItem = pageA.locator('.schedule-item', { hasText: 'E2E夜间定时' });
+      await expect(schedItem).toContainText('成功', { timeout: 5000 });
+      await expect(schedItem).not.toContainText('尚未执行');
+
+      // Delete schedule then delete scene cleanly
+      await pageA.getByRole('button', { name: '删除定时 E2E夜间定时' }).click();
+      await pageA.getByRole('button', { name: '确认删除' }).click();
+      await expect(pageA.locator('.schedule-box')).not.toContainText('E2E夜间定时');
+      createdScheduleId = null;
+
+      await pageA.goto('/scenes');
+      await pageA.getByRole('button', { name: '删除场景 E2E联动场景' }).click();
+      await pageA.getByRole('button', { name: '确认删除' }).click();
+      await expect(pageA.locator('.scenes-page')).not.toContainText('E2E联动场景');
+      await expect(pageB.locator('.scenes-page')).not.toContainText('E2E联动场景', { timeout: 2000 });
+      createdSceneId = null;
+    } finally {
+      if (createdScheduleId) {
+        await request.delete(`${BACKEND_URL}/api/schedules/${encodeURIComponent(createdScheduleId)}`, {
+          headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        });
+      }
+      if (createdSceneId) {
+        await request.delete(`${BACKEND_URL}/api/scenes/${encodeURIComponent(createdSceneId)}`, {
+          headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        });
+      }
+      await ctxA.close();
+      await ctxB.close();
+    }
   });
 
   test('Admin issues one-time device token + QR, second non-admin hides pairing on 403, revoke ends access', async ({

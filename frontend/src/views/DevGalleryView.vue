@@ -15,6 +15,7 @@ import ClimateStage from '@/components/stages/ClimateStage.vue';
 import CoverStage from '@/components/stages/CoverStage.vue';
 import FanStage from '@/components/stages/FanStage.vue';
 import LightStage from '@/components/stages/LightStage.vue';
+import AirPurifierStage from '@/components/stages/AirPurifierStage.vue';
 import DeviceTile from '@/components/tiles/DeviceTile.vue';
 import SceneChip from '@/components/tiles/SceneChip.vue';
 import { useConnectionStore } from '@/stores/connection';
@@ -249,14 +250,45 @@ const themeLabel = computed(() => (ui.theme === 'light' ? '浅色主题' : '深�
         />
         <LightStage
           :on="true"
+          :brightness="78"
+          :color-temp-k="4000"
+          fixture="monitor_bar"
+          allow-preview-toggle
+        />
+        <LightStage
+          :on="true"
+          :brightness="65"
+          :color-temp-k="3200"
+          :rgb="[232, 93, 42]"
+          fixture="strip"
+          allow-preview-toggle
+        />
+        <LightStage
+          :on="true"
           :brightness="45"
           :color-temp-k="2400"
           fixture="bedside"
           allow-preview-toggle
         />
+        <LightStage
+          :on="true"
+          :brightness="68"
+          :color-temp-k="3000"
+          fixture="pendant"
+          allow-preview-toggle
+        />
+        <LightStage
+          :on="true"
+          :brightness="60"
+          :color-temp-k="2900"
+          fixture="floor"
+          allow-preview-toggle
+        />
         <CoverStage :position="65" :moving="false" />
         <ClimateStage mode="cool" fan-mode="on_high" :current-temp="24" :target-temp="21" hvac-action="cooling" />
         <FanStage :on="true" :percentage="66" :oscillating="true" direction="forward" :preset-mode="null" />
+        <AirPurifierStage id="gallery-purifier-on" :on="true" :percentage="65" />
+        <AirPurifierStage id="gallery-purifier-off" :on="false" />
       </div>
     </section>
   </div>

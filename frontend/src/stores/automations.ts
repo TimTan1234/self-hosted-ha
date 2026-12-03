@@ -115,6 +115,13 @@ export const useAutomationsStore = defineStore('automations', () => {
       }
       return;
     }
+    if (msg.change === 'enabled') {
+      upsertRule({
+        ...existing,
+        enabled: typeof msg.enabled === 'boolean' ? msg.enabled : existing.enabled,
+      });
+      return;
+    }
     const updated: AutomationRule = {
       ...existing,
       last_run:

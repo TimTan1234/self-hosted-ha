@@ -106,13 +106,10 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
     await page.getByRole('button', { name: '阅读 60%' }).click();
     await expect(page.locator('.hero-readout')).toContainText('60%');
 
-    // Return home via back button and verify Energy mock dialog opens & closes
+    // Return home via back button
     await page.getByRole('button', { name: '返回' }).click();
     await page.waitForURL('/');
-    await page.locator('.energy-card').click();
-    await expect(page.getByRole('dialog')).toContainText('本周能耗明细');
-    await page.getByRole('button', { name: '关闭窗口' }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.room-grid')).toBeVisible();
 
     // Verify cover without set_position omits position slider (capability gating)
     const noPosCover = devices.find(

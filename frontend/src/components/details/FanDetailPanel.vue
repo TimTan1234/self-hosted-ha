@@ -3,8 +3,11 @@ import { computed } from 'vue';
 import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
 import type { FanDevice } from '@/api/types';
 import TickSlider from '@/components/controls/TickSlider.vue';
+import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
+import AirPurifierStage from '@/components/stages/AirPurifierStage.vue';
 import FanStage from '@/components/stages/FanStage.vue';
 import { useDevicesStore } from '@/stores/devices';
+import { isAirPurifierDevice } from '@/utils/deviceMeta';
 
 const props = defineProps<{
   device: FanDevice;
@@ -12,6 +15,7 @@ const props = defineProps<{
 }>();
 
 const devicesStore = useDevicesStore();
+const isPurifier = computed(() => isAirPurifierDevice(props.device));
 
 const canSpeed = computed(() => props.device.actions.includes('set_percentage'));
 const canPresets = computed(
@@ -50,7 +54,15 @@ function handleOscillateChange(checked: boolean): void {
 <template>
   <div class="detail-layout">
     <div class="detail-visual-col">
+      <AirPurifierStage
+        v-if="isPurifier"
+        :on="device.on"
+        :offline="offline"
+        :percentage="device.percentage"
+        :preset-mode="device.preset_mode"
+      />
       <FanStage
+        v-else
         :on="device.on"
         :percentage="device.percentage"
         :oscillating="device.oscillating"
@@ -138,6 +150,8 @@ function handleOscillateChange(checked: boolean): void {
           </button>
         </div>
       </section>
+
+      <WeeklyScheduleCard :device-alias="device.alias" />
     </div>
   </div>
 </template>

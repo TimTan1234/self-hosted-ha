@@ -107,6 +107,7 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     // WS event updates run_count & error state
     store.applyWsEvent({
       type: 'automation',
+      change: 'run',
       rule: 'ev_start_offpeak',
       ok: true,
       error: null,
@@ -116,6 +117,31 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     });
     expect(store.ruleByName('ev_start_offpeak')?.run_count).toBe(4);
     expect(store.ruleByName('ev_start_offpeak')?.last_error).toBeNull();
+
+    // WS change:"enabled" only flips enabled without clobbering last_run/run_count
+    store.applyWsEvent({
+      type: 'automation',
+      change: 'enabled',
+      rule: 'ev_start_offpeak',
+      enabled: false,
+      last_run: '1999-01-01T00:00:00Z',
+      run_count: 99,
+    });
+    expect(store.ruleByName('ev_start_offpeak')?.enabled).toBe(false);
+    expect(store.ruleByName('ev_start_offpeak')?.run_count).toBe(4);
+    expect(store.ruleByName('ev_start_offpeak')?.last_run).toBe('2026-12-02T02:00:00Z');
+
+    // Legacy WS event without change still applies run stats
+    store.applyWsEvent({
+      type: 'automation',
+      rule: 'ev_start_offpeak',
+      ok: false,
+      error: 'retry needed',
+      run_count: 5,
+    });
+    expect(store.ruleByName('ev_start_offpeak')?.run_count).toBe(5);
+    expect(store.ruleByName('ev_start_offpeak')?.last_result).toBe('error');
+    expect(store.ruleByName('ev_start_offpeak')?.last_error).toBe('retry needed');
     wrapper.unmount();
   });
 
@@ -198,6 +224,9 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain('系统设置');
+    expect(wrapper.text()).toContain('夜间生理柔光时段');
+    expect(wrapper.text()).not.toContain('后端待扩');
+    expect(wrapper.text()).not.toContain('本地预览');
     expect(wrapper.text()).not.toContain('设备配对与令牌管理');
     expect(router.currentRoute.value.path).toBe('/settings');
   });

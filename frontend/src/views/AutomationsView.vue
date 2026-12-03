@@ -12,23 +12,34 @@ import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
 import type { AutomationRule } from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
+import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useAutomationsStore } from '@/stores/automations';
+import { useSchedulesStore } from '@/stores/schedules';
 
 const automationsStore = useAutomationsStore();
+const schedulesStore = useSchedulesStore();
 const pendingRunRule = ref<AutomationRule | null>(null);
 
 async function refresh(): Promise<void> {
   try {
-    await automationsStore.fetchAutomations();
+    await Promise.all([
+      automationsStore.fetchAutomations(),
+      schedulesStore.fetchSchedules(),
+    ]);
   } catch {
     // Error message stored in store
   }
 }
 
 function handleVisibilityChange(): void {
-  if (document.visibilityState === 'visible' && !automationsStore.loading) {
-    void automationsStore.fetchAutomations().catch(() => {});
+  if (document.visibilityState === 'visible') {
+    if (!automationsStore.loading) {
+      void automationsStore.fetchAutomations().catch(() => {});
+    }
+    if (!schedulesStore.loading) {
+      void schedulesStore.fetchSchedules().catch(() => {});
+    }
   }
 }
 
@@ -108,96 +119,102 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <div
-      v-if="automationsStore.error && !automationsStore.rules.length"
-      class="state-box state-error"
-      role="alert"
-    >
-      <span>{{ automationsStore.error }}</span>
-      <button type="button" class="retry-btn" @click="refresh">重试</button>
-    </div>
+    <WeeklyScheduleCard />
 
-    <div
-      v-else-if="automationsStore.loading && !automationsStore.rules.length"
-      class="state-box"
-    >
-      正在加载自动化规则…
-    </div>
+    <section class="rules-section" aria-labelledby="automation-rules-heading">
+      <h2 id="automation-rules-heading" class="rules-heading">自动规则</h2>
 
-    <p v-else-if="!automationsStore.rules.length" class="empty-note">暂无可用自动化规则</p>
-
-    <div v-else class="rule-list">
-      <div v-if="automationsStore.error" class="state-box state-error" role="alert">
+      <div
+        v-if="automationsStore.error && !automationsStore.rules.length"
+        class="state-box state-error"
+        role="alert"
+      >
         <span>{{ automationsStore.error }}</span>
         <button type="button" class="retry-btn" @click="refresh">重试</button>
       </div>
 
-      <article
-        v-for="rule in automationsStore.rules"
-        :key="rule.name"
-        class="rule-card"
-        :data-unavailable="Boolean(rule.load_error) || undefined"
+      <div
+        v-else-if="automationsStore.loading && !automationsStore.rules.length"
+        class="state-box"
       >
-        <div class="rule-top-row">
-          <div class="rule-info">
-            <div class="rule-title-line">
-              <h2>{{ rule.description || rule.name }}</h2>
-              <span class="rule-code-name">{{ rule.name }}</span>
+        正在加载自动化规则…
+      </div>
+
+      <p v-else-if="!automationsStore.rules.length" class="empty-note">暂无可用自动化规则</p>
+
+      <div v-else class="rule-list">
+        <div v-if="automationsStore.error" class="state-box state-error" role="alert">
+          <span>{{ automationsStore.error }}</span>
+          <button type="button" class="retry-btn" @click="refresh">重试</button>
+        </div>
+
+        <article
+          v-for="rule in automationsStore.rules"
+          :key="rule.name"
+          class="rule-card"
+          :data-unavailable="Boolean(rule.load_error) || undefined"
+        >
+          <div class="rule-top-row">
+            <div class="rule-info">
+              <div class="rule-title-line">
+                <h3>{{ rule.description || rule.name }}</h3>
+                <span class="rule-code-name">{{ rule.name }}</span>
+              </div>
+              <div v-if="rule.triggers.length" class="trigger-row">
+                <span v-for="(trig, idx) in rule.triggers" :key="`${rule.name}-t-${idx}`" class="trigger-pill">
+                  {{ trig }}
+                </span>
+              </div>
             </div>
-            <div v-if="rule.triggers.length" class="trigger-row">
-              <span v-for="(trig, idx) in rule.triggers" :key="`${rule.name}-t-${idx}`" class="trigger-pill">
-                {{ trig }}
+
+            <div class="rule-actions">
+              <Switch
+                :checked="rule.enabled"
+                :disabled="Boolean(rule.load_error || automationsStore.toggling[rule.name])"
+                :aria-label="`${rule.enabled ? '禁用' : '启用'}自动化 ${rule.description || rule.name}`"
+                class="sdk-switch"
+                @checked-change="toggleEnabled(rule, $event)"
+              >
+                <SwitchThumb class="sdk-switch-thumb" />
+              </Switch>
+            </div>
+          </div>
+
+          <div v-if="rule.load_error" class="load-error-box" role="alert">
+            <MdiIcon :path="mdiAlertOutline" :size="18" />
+            <span>规则加载失败（不可用）：{{ rule.load_error }}</span>
+          </div>
+
+          <div class="rule-meta-row tabular-nums">
+            <div class="rule-meta-stats">
+              <span>最近运行：{{ formatClock(rule.last_run) }}</span>
+              <span class="result-badge" :data-tone="formatLastResult(rule).tone">
+                {{ formatLastResult(rule).text }}
+              </span>
+              <span>累计 {{ rule.run_count }} 次</span>
+              <span v-if="typeof rule.last_duration_ms === 'number'">
+                耗时 {{ Math.round(rule.last_duration_ms) }} ms
               </span>
             </div>
-          </div>
 
-          <div class="rule-actions">
-            <Switch
-              :checked="rule.enabled"
-              :disabled="Boolean(rule.load_error || automationsStore.toggling[rule.name])"
-              :aria-label="`${rule.enabled ? '禁用' : '启用'}自动化 ${rule.description || rule.name}`"
-              class="sdk-switch"
-              @checked-change="toggleEnabled(rule, $event)"
+            <button
+              type="button"
+              class="run-now-btn"
+              :disabled="Boolean(rule.load_error || automationsStore.running[rule.name])"
+              :aria-label="`立即运行 ${rule.description || rule.name}`"
+              @click="openRunConfirm(rule)"
             >
-              <SwitchThumb class="sdk-switch-thumb" />
-            </Switch>
-          </div>
-        </div>
-
-        <div v-if="rule.load_error" class="load-error-box" role="alert">
-          <MdiIcon :path="mdiAlertOutline" :size="18" />
-          <span>规则加载失败（不可用）：{{ rule.load_error }}</span>
-        </div>
-
-        <div class="rule-meta-row tabular-nums">
-          <div class="rule-meta-stats">
-            <span>最近运行：{{ formatClock(rule.last_run) }}</span>
-            <span class="result-badge" :data-tone="formatLastResult(rule).tone">
-              {{ formatLastResult(rule).text }}
-            </span>
-            <span>累计 {{ rule.run_count }} 次</span>
-            <span v-if="typeof rule.last_duration_ms === 'number'">
-              耗时 {{ Math.round(rule.last_duration_ms) }} ms
-            </span>
+              <MdiIcon :path="mdiPlayOutline" :size="17" />
+              <span>{{ automationsStore.running[rule.name] ? '运行中…' : '立即运行' }}</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            class="run-now-btn"
-            :disabled="Boolean(rule.load_error || automationsStore.running[rule.name])"
-            :aria-label="`立即运行 ${rule.description || rule.name}`"
-            @click="openRunConfirm(rule)"
-          >
-            <MdiIcon :path="mdiPlayOutline" :size="17" />
-            <span>{{ automationsStore.running[rule.name] ? '运行中…' : '立即运行' }}</span>
-          </button>
-        </div>
-
-        <p v-if="rule.last_error" class="last-error-note">
-          上次失败原因：{{ rule.last_error }}
-        </p>
-      </article>
-    </div>
+          <p v-if="rule.last_error" class="last-error-note">
+            上次失败原因：{{ rule.last_error }}
+          </p>
+        </article>
+      </div>
+    </section>
 
     <Dialog
       v-if="pendingRunRule"
@@ -281,6 +298,17 @@ onUnmounted(() => {
   cursor: not-allowed;
 }
 
+.rules-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.rules-heading {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
 .rule-list {
   display: flex;
   flex-direction: column;
@@ -321,7 +349,8 @@ onUnmounted(() => {
   gap: var(--space-2);
 }
 
-.rule-title-line h2 {
+.rule-title-line h2,
+.rule-title-line h3 {
   font-size: var(--text-base);
   font-weight: 600;
   overflow-wrap: anywhere;

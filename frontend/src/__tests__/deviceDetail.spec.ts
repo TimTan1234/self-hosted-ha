@@ -4,12 +4,14 @@ import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
 import { Slider } from '@ui-sdk/vue/slider';
 import { clearToken, setToken } from '@/api/auth';
+import { mdiAirPurifier, mdiAirPurifierOff } from '@mdi/js';
 import type {
   ClimateDevice,
   CoverDevice,
   FanDevice,
   LightDevice,
   SensorDevice,
+  SwitchDevice,
 } from '@/api/types';
 import TickSlider from '@/components/controls/TickSlider.vue';
 import ClimateDetailPanel from '@/components/details/ClimateDetailPanel.vue';
@@ -17,7 +19,9 @@ import CoverDetailPanel from '@/components/details/CoverDetailPanel.vue';
 import FanDetailPanel from '@/components/details/FanDetailPanel.vue';
 import LightDetailPanel from '@/components/details/LightDetailPanel.vue';
 import SensorDetailPanel from '@/components/details/SensorDetailPanel.vue';
+import SwitchDetailPanel from '@/components/details/SwitchDetailPanel.vue';
 import { useDevicesStore } from '@/stores/devices';
+import { isAirPurifierDevice, resolveDeviceIcon } from '@/utils/deviceMeta';
 
 describe('Detail panels capability rendering', () => {
   beforeEach(() => {
@@ -265,5 +269,80 @@ describe('Detail panels capability rendering', () => {
     expect(onDragStart).toHaveBeenCalledTimes(3);
     w.unmount();
     expect(onDragEnd).toHaveBeenCalledTimes(3);
+  });
+
+  it('detects air purifier switches & fans, resolves icons, and mounts AirPurifierStage', () => {
+    const purifierSwitch: SwitchDevice = {
+      alias: 'living_room.purifier_sw',
+      name: 'Xiaomi Smart Air Purifier 4 Compact Air Purifier Switch Status',
+      room: 'living_room',
+      type: 'switch',
+      favorite: false,
+      icon: null,
+      options: {},
+      actions: ['toggle'],
+      available: true,
+      last_changed: null,
+      pending: false,
+      on: false,
+    };
+
+    const normalSwitch: SwitchDevice = {
+      ...purifierSwitch,
+      alias: 'living_room.plug',
+      name: '客厅插座',
+    };
+
+    const purifierFan: FanDevice = {
+      alias: 'bedroom.purifier_fan',
+      name: '空气净化器',
+      room: 'bedroom',
+      type: 'fan',
+      favorite: false,
+      icon: null,
+      options: {},
+      actions: ['toggle', 'set_percentage', 'set_preset_mode'],
+      available: true,
+      last_changed: null,
+      pending: false,
+      on: true,
+      percentage: 60,
+      percentage_step: 10,
+      preset_mode: 'Auto',
+      preset_modes: ['Auto', 'Silent'],
+      oscillating: null,
+      direction: null,
+    };
+
+    expect(isAirPurifierDevice(purifierSwitch)).toBe(true);
+    expect(isAirPurifierDevice(purifierFan)).toBe(true);
+    expect(isAirPurifierDevice(normalSwitch)).toBe(false);
+    expect(isAirPurifierDevice({ ...normalSwitch, options: { fixture: 'air_purifier' } })).toBe(
+      true,
+    );
+
+    expect(resolveDeviceIcon(purifierSwitch)).toBe(mdiAirPurifierOff);
+    expect(resolveDeviceIcon({ ...purifierSwitch, on: true })).toBe(mdiAirPurifier);
+    expect(resolveDeviceIcon(purifierFan)).toBe(mdiAirPurifier);
+
+    const swPurifierPanel = mount(SwitchDetailPanel, {
+      props: { device: purifierSwitch, offline: true },
+    });
+    expect(swPurifierPanel.find('.hw-stage-purifier').exists()).toBe(true);
+    expect(swPurifierPanel.text()).toContain('空气净化器 · 离线');
+    expect(swPurifierPanel.text()).toContain('开启净化器');
+
+    const swNormalPanel = mount(SwitchDetailPanel, {
+      props: { device: normalSwitch, offline: false },
+    });
+    expect(swNormalPanel.find('.hw-stage-purifier').exists()).toBe(false);
+    expect(swNormalPanel.find('.switch-stage').exists()).toBe(true);
+
+    const fanPurifierPanel = mount(FanDetailPanel, {
+      props: { device: purifierFan, offline: false },
+    });
+    expect(fanPurifierPanel.find('.hw-stage-purifier').exists()).toBe(true);
+    expect(fanPurifierPanel.find('.hw-stage-fan').exists()).toBe(false);
+    expect(fanPurifierPanel.text()).toContain('空气净化器 · 净化中 · 60%');
   });
 });

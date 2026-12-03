@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted } from 'vue';
+import { computed, defineAsyncComponent, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { mdiArrowLeft, mdiPower } from '@mdi/js';
+import { mdiArrowLeft, mdiPencilOutline, mdiPower } from '@mdi/js';
 import type {
   BinarySensorDevice,
   ClimateDevice,
@@ -28,11 +28,16 @@ import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
 import { isControllableActive } from '@/utils/deviceMeta';
 
+const DeviceRenameDialog = defineAsyncComponent(
+  () => import('@/components/controls/DeviceRenameDialog.vue'),
+);
+
 const route = useRoute();
 const router = useRouter();
 const devicesStore = useDevicesStore();
 const roomsStore = useRoomsStore();
 const ui = useUiStore();
+const renameOpen = ref(false);
 
 const alias = computed(() => (typeof route.params.alias === 'string' ? route.params.alias : ''));
 const device = computed(() => devicesStore.byAlias[alias.value]);
@@ -80,7 +85,19 @@ function goBack(): void {
       </button>
 
       <div class="detail-titles">
-        <h1>{{ device?.name ?? '设备不存在' }}</h1>
+        <div class="title-line">
+          <h1>{{ device?.name ?? '设备不存在' }}</h1>
+          <button
+            v-if="device"
+            type="button"
+            class="edit-name-btn"
+            aria-label="编辑设备名称"
+            title="编辑"
+            @click="renameOpen = true"
+          >
+            <MdiIcon :path="mdiPencilOutline" :size="18" />
+          </button>
+        </div>
         <p v-if="device" class="detail-sub">
           <span>{{ roomName }}</span>
           <span v-if="isPending" class="status-pill" data-kind="pending">同步中</span>
@@ -151,6 +168,12 @@ function goBack(): void {
       />
       <GenericDetailPanel v-else :device="device" />
     </template>
+
+    <DeviceRenameDialog
+      v-if="device && renameOpen"
+      v-model:open="renameOpen"
+      :device="device"
+    />
   </section>
 </template>
 
@@ -192,10 +215,35 @@ function goBack(): void {
   min-width: 0;
 }
 
+.title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .detail-titles h1 {
   font-size: var(--text-lg);
   font-weight: 600;
   overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.edit-name-btn {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink-muted);
+}
+
+.edit-name-btn:hover {
+  background: var(--color-surface);
+  color: var(--color-ink);
 }
 
 .detail-sub {

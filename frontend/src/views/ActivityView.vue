@@ -9,12 +9,14 @@ import { useActivityStore } from '@/stores/activity';
 import { useAutomationsStore } from '@/stores/automations';
 import { useDevicesStore } from '@/stores/devices';
 import { useScenesStore } from '@/stores/scenes';
+import { useSchedulesStore } from '@/stores/schedules';
 import { formatActionChinese } from '@/utils/deviceMeta';
 
 const activityStore = useActivityStore();
 const automationsStore = useAutomationsStore();
 const devicesStore = useDevicesStore();
 const scenesStore = useScenesStore();
+const schedulesStore = useSchedulesStore();
 
 function formatSource(source: string): string {
   if (source.startsWith('user:')) return '你';
@@ -27,9 +29,20 @@ function formatSource(source: string): string {
     const ruleName = source.slice(5);
     return `自动化：${automationsStore.displayName(ruleName)}`;
   }
+  if (source.startsWith('schedule:')) {
+    const schedId = source.slice(9);
+    return `定时：${schedulesStore.displayName(schedId)}`;
+  }
   if (source.startsWith('ha:') || source === 'state_changed') return '设备实体变化';
   return source;
 }
+
+const SCENE_EDIT_LABELS: Record<string, string> = {
+  create: '新建场景',
+  update: '编辑场景',
+  delete: '删除场景',
+  reorder: '调整场景顺序',
+};
 
 function targetTitle(item: ActivityItem): string {
   if (item.kind === 'scene') {
@@ -40,8 +53,23 @@ function targetTitle(item: ActivityItem): string {
     const ruleName = item.source.startsWith('rule:') ? item.source.slice(5) : item.action;
     return `自动化 · ${automationsStore.displayName(ruleName)}`;
   }
+  if (item.kind === 'scene_edit') {
+    const label = SCENE_EDIT_LABELS[item.action] ?? item.action;
+    const scId = typeof item.params?.scene === 'string' ? item.params.scene : '';
+    const scName = scId ? (scenesStore.scenes.find((s) => s.id === scId)?.name ?? scId) : '';
+    return scName ? `${label} · ${scName}` : label;
+  }
   const dev = item.alias ? devicesStore.byAlias[item.alias] : undefined;
   const devName = dev?.name ?? item.alias ?? '设备';
+  if (item.kind === 'rename') {
+    const newName = typeof item.params?.name === 'string' ? item.params.name : '';
+    return `${devName} · ${newName ? `重命名为「${newName}」` : '恢复默认名称'}`;
+  }
+  if (item.kind === 'schedule' && item.action.startsWith('scene:')) {
+    const scId = item.action.slice(6);
+    const scName = scenesStore.scenes.find((s) => s.id === scId)?.name ?? scId;
+    return `定时执行场景 · ${scName}`;
+  }
   return `${devName} · ${formatActionChinese(item.action, item.params, dev?.type)}`;
 }
 
@@ -71,6 +99,9 @@ onMounted(() => {
   }
   if (!automationsStore.loaded && !automationsStore.loading) {
     void automationsStore.fetchAutomations().catch(() => {});
+  }
+  if (!schedulesStore.loaded && !schedulesStore.loading) {
+    void schedulesStore.fetchSchedules().catch(() => {});
   }
 });
 </script>

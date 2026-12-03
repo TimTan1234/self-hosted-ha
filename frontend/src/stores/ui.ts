@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import type { ActionResult } from '@/api/types';
+import { type LightFixture, normalizeLightFixture } from '@/utils/lightFixture';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error';
@@ -15,6 +16,36 @@ export interface ToastItem {
 
 export const THEME_STORAGE_KEY = 'ha_theme';
 export const CHARGER_CONSOLE_URL_KEY = 'ha_charger_console_url';
+export const LIGHT_FIXTURES_STORAGE_KEY = 'ha_light_fixtures';
+
+function readStoredLightFixtures(): Record<string, LightFixture> {
+  try {
+    const raw = window.localStorage.getItem(LIGHT_FIXTURES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, LightFixture> = {};
+    for (const [alias, val] of Object.entries(parsed)) {
+      const normalized = normalizeLightFixture(val);
+      if (alias && normalized) out[alias] = normalized;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredLightFixtures(map: Record<string, LightFixture>): void {
+  try {
+    if (Object.keys(map).length === 0) {
+      window.localStorage.removeItem(LIGHT_FIXTURES_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(LIGHT_FIXTURES_STORAGE_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // Ignore storage access failure
+  }
+}
 
 export function sanitizeHttpUrl(raw: string): string | null {
   const trimmed = raw.trim();
@@ -141,6 +172,7 @@ export const useUiStore = defineStore('ui', () => {
   const toasts = ref<ToastItem[]>([]);
   const tokenName = ref<string | null>(null);
   const chargerConsoleUrl = ref<string>(readStoredChargerConsoleUrl());
+  const lightFixtures = ref<Record<string, LightFixture>>(readStoredLightFixtures());
   const pwaNeedRefresh = ref(false);
   const pwaUpdateHandler = ref<(() => Promise<void> | void) | null>(null);
 
@@ -193,6 +225,22 @@ export const useUiStore = defineStore('ui', () => {
     chargerConsoleUrl.value = safe;
     saveStoredChargerConsoleUrl(safe);
     return true;
+  }
+
+  function getLightFixtureOverride(alias: string): LightFixture | null {
+    return lightFixtures.value[alias] ?? null;
+  }
+
+  function setLightFixtureOverride(alias: string, fixture: LightFixture | null): void {
+    if (!alias) return;
+    const next = { ...lightFixtures.value };
+    if (fixture === null) {
+      delete next[alias];
+    } else {
+      next[alias] = fixture;
+    }
+    lightFixtures.value = next;
+    saveStoredLightFixtures(next);
   }
 
   function extractTokenNameFromSource(source: string): void {
@@ -301,6 +349,7 @@ export const useUiStore = defineStore('ui', () => {
     toasts,
     tokenName,
     chargerConsoleUrl,
+    lightFixtures,
     pwaNeedRefresh,
     setTheme,
     refreshCircadian,
@@ -308,6 +357,8 @@ export const useUiStore = defineStore('ui', () => {
     setKiosk,
     setTokenName,
     setChargerConsoleUrl,
+    getLightFixtureOverride,
+    setLightFixtureOverride,
     extractTokenNameFromSource,
     pushToast,
     dismissToast,

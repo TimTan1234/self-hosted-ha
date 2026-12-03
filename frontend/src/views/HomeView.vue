@@ -3,7 +3,6 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue
 import { useRouter } from 'vue-router';
 import {
   mdiFloorPlan,
-  mdiLightningBoltOutline,
   mdiPlus,
   mdiThermometer,
   mdiWaterPercent,
@@ -20,9 +19,6 @@ import MdiIcon from '@/components/MdiIcon.vue';
 import DeviceTile from '@/components/tiles/DeviceTile.vue';
 import SceneChip from '@/components/tiles/SceneChip.vue';
 
-const EnergyDetailSheet = defineAsyncComponent(
-  () => import('@/components/controls/EnergyDetailSheet.vue'),
-);
 const SceneEditorSheet = defineAsyncComponent(
   () => import('@/components/controls/SceneEditorSheet.vue'),
 );
@@ -43,7 +39,6 @@ const roomsStore = useRoomsStore();
 const devicesStore = useDevicesStore();
 const scenesStore = useScenesStore();
 
-const energyOpen = ref(false);
 const sceneEditorOpen = ref(false);
 
 const now = ref(new Date());
@@ -100,8 +95,6 @@ const outdoorSensors = computed(() => {
 
 const favoriteDevices = computed(() => allDevices.value.filter((d) => d.favorite));
 
-const weekBars = [62, 74, 58, 86, 68, 79, 92];
-const weekLabels = ['一', '二', '三', '四', '五', '六', '今'];
 const roomTones = ['warm', 'earth', 'moss', 'cool'] as const;
 
 function openDevice(alias: string): void {
@@ -202,7 +195,6 @@ const roomSummaries = computed<Record<string, string>>(() => {
         <button type="button" class="scene-add-chip" @click="sceneEditorOpen = true">
           <MdiIcon :path="mdiPlus" :size="16" />
           <span>新建场景</span>
-          <span class="mock-tag">模拟</span>
         </button>
       </div>
     </section>
@@ -234,7 +226,6 @@ const roomSummaries = computed<Record<string, string>>(() => {
       <section aria-labelledby="home-rooms-title">
         <div class="section-head">
           <h2 id="home-rooms-title" class="section-title">房间概览</h2>
-          <span class="mock-tag">氛围底图 · 后端待扩</span>
         </div>
         <div v-if="isInitialLoading" class="room-grid" aria-hidden="true">
           <div v-for="n in 4" :key="n" class="skeleton-room" />
@@ -255,37 +246,9 @@ const roomSummaries = computed<Record<string, string>>(() => {
             <p class="room-summary">{{ roomSummaries[room.id] }}</p>
           </RouterLink>
         </div>
-
-        <button type="button" class="energy-card" @click="energyOpen = true">
-          <div class="energy-head">
-            <div>
-              <div class="energy-title-row">
-                <span>本周全屋能耗</span>
-                <span class="mock-tag">模拟数据 · 后端待扩</span>
-              </div>
-              <p class="energy-metric tabular-nums">18.7 kWh</p>
-            </div>
-            <span class="energy-icon">
-              <MdiIcon :path="mdiLightningBoltOutline" :size="20" />
-            </span>
-          </div>
-          <div class="energy-bars" aria-hidden="true">
-            <div v-for="(height, idx) in weekBars" :key="idx" class="ebar-col">
-              <div class="ebar-track">
-                <div
-                  class="ebar"
-                  :style="{ height: `${height}%` }"
-                  :data-today="idx === 6 || undefined"
-                />
-              </div>
-              <span class="ebar-lbl">{{ weekLabels[idx] }}</span>
-            </div>
-          </div>
-        </button>
       </section>
     </div>
 
-    <EnergyDetailSheet v-if="energyOpen" v-model:open="energyOpen" />
     <SceneEditorSheet v-if="sceneEditorOpen" v-model:open="sceneEditorOpen" />
   </div>
 </template>
@@ -352,16 +315,6 @@ const roomSummaries = computed<Record<string, string>>(() => {
 .section-hint {
   font-size: var(--text-xs);
   color: var(--color-ink-subtle);
-}
-
-.mock-tag {
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  border: 1px dashed var(--color-border-control);
-  color: var(--color-ink-subtle);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
 }
 
 .scene-row {
@@ -508,87 +461,5 @@ const roomSummaries = computed<Record<string, string>>(() => {
 .room-summary {
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
-}
-
-.energy-card {
-  width: 100%;
-  text-align: left;
-  padding: 16px;
-  margin-top: 14px;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-}
-
-.energy-card:hover {
-  border-color: var(--color-border-control);
-}
-
-.energy-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.energy-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-sm);
-  color: var(--color-ink-muted);
-}
-
-.energy-metric {
-  margin-top: 4px;
-  font-size: 1.65rem;
-  font-weight: 600;
-}
-
-.energy-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: var(--color-bg-subtle);
-  color: var(--color-accent-text);
-}
-
-.energy-bars {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
-  align-items: end;
-  margin-top: 12px;
-}
-
-.ebar-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.ebar-track {
-  width: 100%;
-  height: 36px;
-  display: flex;
-  align-items: flex-end;
-}
-
-.ebar {
-  width: 100%;
-  border-radius: 4px;
-  background: var(--color-border-control);
-}
-
-.ebar[data-today] {
-  background: var(--color-accent);
-}
-
-.ebar-lbl {
-  font-size: 10px;
-  color: var(--color-ink-subtle);
 }
 </style>

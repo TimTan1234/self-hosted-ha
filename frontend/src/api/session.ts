@@ -7,6 +7,7 @@ import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
+import { useSchedulesStore } from '@/stores/schedules';
 import { useUiStore } from '@/stores/ui';
 
 let wsClient: HomeWsClient | null = null;
@@ -54,6 +55,7 @@ function handleWsMessage(message: WsServerMessage): void {
   const rooms = useRoomsStore();
   const devices = useDevicesStore();
   const scenes = useScenesStore();
+  const schedules = useSchedulesStore();
   const activity = useActivityStore();
   const automations = useAutomationsStore();
 
@@ -65,8 +67,13 @@ function handleWsMessage(message: WsServerMessage): void {
       rooms.setRooms(message.rooms);
       devices.applySnapshot(message.devices);
       scheduleSnapshotCacheSave();
-      if (!scenes.loading && scenes.scenes.length === 0) {
+      if (Array.isArray(message.scenes)) {
+        scenes.applyScenes(message.scenes);
+      } else if (!scenes.loading && scenes.scenes.length === 0) {
         void scenes.fetchScenes().catch(() => {});
+      }
+      if (Array.isArray(message.schedules)) {
+        schedules.applySchedules(message.schedules);
       }
       if (automations.loaded && !automations.loading) {
         void automations.fetchAutomations().catch(() => {});
@@ -85,6 +92,14 @@ function handleWsMessage(message: WsServerMessage): void {
     }
     case 'activity': {
       activity.prependItem(message.item);
+      break;
+    }
+    case 'scenes': {
+      scenes.applyScenes(message.scenes);
+      break;
+    }
+    case 'schedules': {
+      schedules.applySchedules(message.schedules);
       break;
     }
     case 'automation': {
@@ -153,7 +168,7 @@ export function startSession(token: string): void {
   deferredFetchTimer = setTimeout(() => {
     deferredFetchTimer = null;
     if (!sessionStartedToken) return;
-    if (!scenes.loading && scenes.scenes.length === 0) {
+    if (!scenes.loaded && !scenes.loading && scenes.scenes.length === 0) {
       void scenes.fetchScenes().catch(() => {});
     }
   }, 50);
@@ -180,6 +195,7 @@ export function stopSession(options: { keepSnapshotCache?: boolean } = {}): void
   const rooms = useRoomsStore();
   const devices = useDevicesStore();
   const scenes = useScenesStore();
+  const schedules = useSchedulesStore();
   const activity = useActivityStore();
   const automations = useAutomationsStore();
 
@@ -187,6 +203,7 @@ export function stopSession(options: { keepSnapshotCache?: boolean } = {}): void
   devices.reset();
   rooms.clear();
   scenes.reset();
+  schedules.reset();
   activity.reset();
   automations.reset();
   connection.reset();

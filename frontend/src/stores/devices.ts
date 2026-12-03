@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import { runDeviceAction } from '@/api/http';
+import { renameDevice as apiRenameDevice, runDeviceAction } from '@/api/http';
 import {
   formatErrorMessage,
   type ActionResult,
@@ -590,6 +590,12 @@ export const useDevicesStore = defineStore('devices', () => {
     return Promise.resolve({ accepted: false, requestId: null });
   }
 
+  async function renameDevice(alias: string, name: string | null): Promise<Device> {
+    const updated = await apiRenameDevice(alias, name);
+    byAlias.value[alias] = cloneDevice(updated);
+    return updated;
+  }
+
   function reset(): void {
     clearAllTimers();
     requestIndex.clear();
@@ -618,6 +624,7 @@ export const useDevicesStore = defineStore('devices', () => {
     dispatchAction,
     handleActionResult,
     toggleDevicePower,
+    renameDevice,
     reset,
   };
 });

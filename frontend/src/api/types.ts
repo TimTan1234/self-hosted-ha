@@ -19,6 +19,8 @@ export interface Room {
 export interface DeviceBase {
   alias: string;
   name: string;
+  default_name?: string;
+  name_overridden?: boolean;
   room: string;
   type: DeviceType;
   favorite: boolean;
@@ -136,6 +138,7 @@ export type ErrorCode =
   | 'unknown_scene'
   | 'unknown_action'
   | 'invalid_params'
+  | 'forbidden'
   | 'ha_unavailable'
   | 'ha_error'
   | 'driver_unavailable'
@@ -173,6 +176,63 @@ export interface Scene {
   name: string;
   icon: string | null;
   actions: SceneAction[];
+  order?: number;
+}
+
+export interface SceneUpsertPayload {
+  id?: string | null;
+  name: string;
+  icon: string | null;
+  actions: SceneAction[];
+  order?: number | null;
+}
+
+export interface ScheduleSceneTarget {
+  scene: string;
+}
+
+export interface ScheduleDeviceTarget {
+  device: string;
+  action: string;
+  params: Record<string, unknown>;
+}
+
+export type ScheduleTarget = ScheduleSceneTarget | ScheduleDeviceTarget;
+
+export interface ScheduleUntil {
+  at: string;
+  then: ScheduleTarget;
+}
+
+export interface WeeklySchedule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  days: number[];
+  at: string;
+  then: ScheduleTarget;
+  until: ScheduleUntil | null;
+  next_run: string | null;
+  last_run: string | null;
+  last_result: 'ok' | 'error' | null;
+  last_error: string | null;
+}
+
+export interface ScheduleUpsertPayload {
+  id?: string | null;
+  name: string;
+  enabled: boolean;
+  days: number[];
+  at: string;
+  then: ScheduleTarget;
+  until: ScheduleUntil | null;
+}
+
+export interface ScheduleRunResponse {
+  ok: boolean;
+  schedule: string;
+  phase: string;
+  error: string | null;
 }
 
 export interface SceneRunResponse {
@@ -216,6 +276,8 @@ export interface WsSnapshotMessage {
   devices: Record<string, Device>;
   rooms: Room[];
   ha_connected: boolean;
+  scenes?: Scene[];
+  schedules?: WeeklySchedule[];
 }
 
 export interface WsDeviceUpdateMessage {
@@ -255,6 +317,7 @@ export interface WsErrorMessage {
 
 export interface WsAutomationMessage {
   type: 'automation';
+  change?: 'run' | 'enabled' | string;
   rule: string;
   trigger?: string;
   ok?: boolean;
@@ -264,6 +327,16 @@ export interface WsAutomationMessage {
   last_run?: string | null;
   enabled?: boolean;
   [key: string]: unknown;
+}
+
+export interface WsScenesMessage {
+  type: 'scenes';
+  scenes: Scene[];
+}
+
+export interface WsSchedulesMessage {
+  type: 'schedules';
+  schedules: WeeklySchedule[];
 }
 
 export interface AutomationRule {
@@ -325,7 +398,9 @@ export type WsServerMessage =
   | WsActionResultMessage
   | WsPongMessage
   | WsErrorMessage
-  | WsAutomationMessage;
+  | WsAutomationMessage
+  | WsScenesMessage
+  | WsSchedulesMessage;
 
 export interface WsActionRequest {
   type: 'action';
@@ -346,6 +421,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   unknown_scene: '设备不存在，请刷新',
   unknown_action: '操作无效',
   invalid_params: '操作无效',
+  forbidden: '该操作不允许在场景或定时中执行',
   ha_unavailable: '智能家居中枢未连接',
   ha_error: '设备执行失败',
   driver_unavailable: '充电桩服务未连接',

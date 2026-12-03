@@ -1,18 +1,28 @@
 import {
+  mdiAirPurifier,
+  mdiAirPurifierOff,
   mdiBattery,
   mdiCarElectricOutline,
+  mdiCeilingLight,
+  mdiCeilingLightOutline,
   mdiCurtains,
   mdiCurtainsClosed,
+  mdiDeskLamp,
   mdiDevices,
   mdiDoorClosed,
   mdiDoorOpen,
   mdiEvStation,
   mdiExitRun,
   mdiFan,
+  mdiFloorLamp,
+  mdiFloorLampOutline,
   mdiGarage,
   mdiGauge,
   mdiHomeExportOutline,
   mdiHomeOutline,
+  mdiLamp,
+  mdiLampOutline,
+  mdiLedStripVariant,
   mdiLightbulbOnOutline,
   mdiLightbulbOutline,
   mdiLightningBoltOutline,
@@ -41,6 +51,7 @@ import type {
   SwitchDevice,
   VehicleDevice,
 } from '@/api/types';
+import { inferLightFixture, type LightFixture } from './lightFixture';
 
 export const HVAC_MODE_LABELS: Record<string, string> = {
   off: '关',
@@ -78,8 +89,12 @@ export const FAN_MODE_LABELS: Record<string, string> = {
 const MDI_NAME_MAP: Record<string, string> = {
   'mdi:lightbulb': mdiLightbulbOutline,
   'mdi:lightbulb-on': mdiLightbulbOnOutline,
-  'mdi:ceiling-light': mdiLightbulbOutline,
-  'mdi:lamp': mdiLightbulbOutline,
+  'mdi:ceiling-light': mdiCeilingLightOutline,
+  'mdi:lamp': mdiLampOutline,
+  'mdi:desk-lamp': mdiDeskLamp,
+  'mdi:led-strip': mdiLedStripVariant,
+  'mdi:led-strip-variant': mdiLedStripVariant,
+  'mdi:floor-lamp': mdiFloorLampOutline,
   'mdi:toggle-switch': mdiToggleSwitch,
   'mdi:toggle-switch-off': mdiToggleSwitchOffOutline,
   'mdi:thermostat': mdiThermostat,
@@ -88,6 +103,8 @@ const MDI_NAME_MAP: Record<string, string> = {
   'mdi:curtains-closed': mdiCurtainsClosed,
   'mdi:blinds': mdiCurtains,
   'mdi:fan': mdiFan,
+  'mdi:air-purifier': mdiAirPurifier,
+  'mdi:air-purifier-off': mdiAirPurifierOff,
   'mdi:thermometer': mdiThermometer,
   'mdi:water-percent': mdiWaterPercent,
   'mdi:battery': mdiBattery,
@@ -116,23 +133,67 @@ export function resolveMdiName(icon: string | null | undefined): string | null {
   return MDI_NAME_MAP[key] ?? null;
 }
 
+export function resolveLightFixtureIcon(fixture: LightFixture, on: boolean): string {
+  switch (fixture) {
+    case 'monitor_bar':
+      return mdiDeskLamp;
+    case 'strip':
+      return mdiLedStripVariant;
+    case 'bedside':
+      return on ? mdiLamp : mdiLampOutline;
+    case 'floor':
+      return on ? mdiFloorLamp : mdiFloorLampOutline;
+    case 'pendant':
+    case 'ceiling':
+    default:
+      return on ? mdiCeilingLight : mdiCeilingLightOutline;
+  }
+}
+
+const AIR_PURIFIER_RE = /净化器|空净|air.?purifier|purifier|zhimi\.airp/i;
+
+export function isAirPurifierDevice(
+  device: Pick<Device, 'alias' | 'name' | 'icon' | 'options'>,
+): boolean {
+  const fixture = typeof device.options?.fixture === 'string'
+    ? device.options.fixture.trim().toLowerCase()
+    : '';
+  const model = typeof device.options?.model === 'string'
+    ? device.options.model.trim().toLowerCase()
+    : '';
+  if (fixture === 'air_purifier' || model === 'air_purifier') return true;
+
+  const icon = device.icon?.trim().toLowerCase() ?? '';
+  if (icon.startsWith('mdi:air-purifier') || icon.startsWith('mdi:air-filter')) return true;
+
+  return AIR_PURIFIER_RE.test(`${device.name ?? ''} ${device.alias ?? ''}`);
+}
+
 export function resolveDeviceIcon(device: Device): string {
   const custom = resolveMdiName(device.icon);
   if (custom) return custom;
 
   switch (device.type) {
-    case 'light':
-      return (device as LightDevice).on ? mdiLightbulbOnOutline : mdiLightbulbOutline;
-    case 'switch':
-      return (device as SwitchDevice).on ? mdiToggleSwitch : mdiToggleSwitchOffOutline;
+    case 'light': {
+      const light = device as LightDevice;
+      return resolveLightFixtureIcon(inferLightFixture(light), light.on);
+    }
+    case 'switch': {
+      const sw = device as SwitchDevice;
+      if (isAirPurifierDevice(sw)) return sw.on ? mdiAirPurifier : mdiAirPurifierOff;
+      return sw.on ? mdiToggleSwitch : mdiToggleSwitchOffOutline;
+    }
     case 'climate':
       return mdiThermostat;
     case 'cover': {
       const cov = device as CoverDevice;
       return cov.position === 0 || cov.state === 'closed' ? mdiCurtainsClosed : mdiCurtains;
     }
-    case 'fan':
+    case 'fan': {
+      const fan = device as FanDevice;
+      if (isAirPurifierDevice(fan)) return fan.on ? mdiAirPurifier : mdiAirPurifierOff;
       return mdiFan;
+    }
     case 'ev_charger':
       return mdiEvStation;
     case 'vehicle':

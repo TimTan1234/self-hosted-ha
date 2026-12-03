@@ -245,4 +245,48 @@ describe('DeviceTile family', () => {
     const errorW = mount(DeviceTile, { props: { device: light, forceError: true } });
     expect(errorW.text()).toContain('失败');
   });
+
+  it('FanTile lets user directly adjust fan speed via inline slider without opening detail page', async () => {
+    const devices = useDevicesStore();
+    const fixtures = setupFixtures();
+    const baseFan = fixtures[4] as FanDevice;
+    const speedFan: FanDevice = {
+      ...baseFan,
+      actions: ['toggle', 'set_percentage'],
+    };
+    devices.applySnapshot({ [speedFan.alias]: speedFan });
+
+    const sender = vi.fn(() => 'req-fan-speed');
+    devices.setActionSender(sender);
+
+    const fanWrapper = mount(DeviceTile, {
+      props: { device: speedFan },
+    });
+    const range = fanWrapper.find<HTMLInputElement>('input[type="range"].fan-speed-input');
+    expect(range.exists()).toBe(true);
+    expect(range.attributes('step')).toBe('25');
+
+    await range.trigger('pointerdown');
+    range.element.value = '75';
+    await range.trigger('input');
+    await range.trigger('change');
+
+    expect(sender).toHaveBeenCalledWith(speedFan.alias, 'set_percentage', { percentage: 75 });
+    expect(fanWrapper.emitted('open')).toBeUndefined();
+
+    // Offline disables inline slider
+    const offlineFan = mount(DeviceTile, {
+      props: { device: speedFan, forceOffline: true },
+    });
+    expect(
+      (offlineFan.find('input[type="range"].fan-speed-input').element as HTMLInputElement).disabled,
+    ).toBe(true);
+
+    // Fan without set_percentage falls back to read-only meter
+    const readOnlyFanWrapper = mount(DeviceTile, {
+      props: { device: baseFan },
+    });
+    expect(readOnlyFanWrapper.find('input[type="range"]').exists()).toBe(false);
+    expect(readOnlyFanWrapper.find('.fan-meter').exists()).toBe(true);
+  });
 });

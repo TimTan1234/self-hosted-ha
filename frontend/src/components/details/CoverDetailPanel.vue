@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { CoverDevice } from '@/api/types';
 import TickSlider from '@/components/controls/TickSlider.vue';
+import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import CoverStage from '@/components/stages/CoverStage.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useUiStore } from '@/stores/ui';
@@ -124,6 +125,8 @@ function handlePosSend(val: number | [number, number]): void {
           关闭
         </button>
       </div>
+
+      <WeeklyScheduleCard :device-alias="device.alias" />
     </div>
   </div>
 </template>
