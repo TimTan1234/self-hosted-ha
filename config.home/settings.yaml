@@ -1,0 +1,29 @@
+# System settings. Secrets (HA token, device tokens) do NOT belong here: use .env.
+# Environment variables (HA_URL, HA_TOKEN, API_TOKENS, ...) override these values.
+
+ha:
+  url: http://localhost:8123      # overridden by HA_URL (docker-compose sets it)
+  ping_interval: 30               # seconds between application-level pings
+  pong_timeout: 10                # no pong within this -> connection considered dead
+  call_timeout: 5                 # call_service timeout
+  connect_timeout: 10
+  backoff_base: 1                 # reconnect backoff 1s, 2s, 4s ... (with jitter)
+  backoff_max: 60
+  rest_fallback: false            # use REST for call_service while the WS is down
+
+timezone: Asia/Kuala_Lumpur
+
+auth:
+  enabled: true
+  # Tokens are normally supplied through API_TOKENS in .env.
+  # tokens:
+  #   - {name: phone, token: "..."}
+
+log:
+  level: INFO
+  json: true
+
+automations:
+  enabled: true
+  timeout: 30          # seconds per rule run
+  # dir: /config/automations   # optional extra rule files (or env AUTOMATIONS_DIR)

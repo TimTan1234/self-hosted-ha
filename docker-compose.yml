@@ -60,7 +60,7 @@ services:
     ports:
       - "${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-8007}:8000"
     volumes:
-      - ./config:/config:ro
+      - ${CONFIG_PATH:-./config}:/config:ro
       - ./data:/data
     healthcheck:
       # Only reports backend liveness; HA being down must not mark the backend unhealthy.

@@ -1,0 +1,51 @@
+# Real home scenes. Only use aliases from devices.yaml.
+scenes:
+  - id: all_off
+    name: 全部关闭
+    icon: mdi:power
+    actions:
+      - {device: gaming_room.light_strip, action: turn_off}
+      - {device: gaming_room.bulb_1, action: turn_off}
+      - {device: gaming_room.bulb_2, action: turn_off}
+      - {device: gaming_room.bulb_3, action: turn_off}
+      - {device: gaming_room.desk_lamp, action: turn_off}
+      - {device: gaming_room.monitor_light, action: turn_off}
+      - {device: bedroom_yinuo.light, action: turn_off}
+      - {device: bedroom_pooyee.light, action: turn_off}
+      - {device: other.yeelight_colore, action: turn_off}
+      - {device: living_room.fan, action: turn_off}
+      - {device: gaming_room.fan, action: turn_off}
+  - id: gaming
+    name: 游戏模式
+    icon: mdi:controller
+    actions:
+      - {device: gaming_room.light_strip, action: turn_on}
+      - {device: gaming_room.monitor_light, action: turn_on}
+      - {device: gaming_room.bulb_1, action: turn_off}
+      - {device: gaming_room.bulb_2, action: turn_off}
+      - {device: gaming_room.bulb_3, action: turn_off}
+      - {device: gaming_room.fan, action: turn_on}
+  - id: gaming_room_off
+    name: 离开游戏室
+    icon: mdi:exit-run
+    actions:
+      - {device: gaming_room.light_strip, action: turn_off}
+      - {device: gaming_room.bulb_1, action: turn_off}
+      - {device: gaming_room.bulb_2, action: turn_off}
+      - {device: gaming_room.bulb_3, action: turn_off}
+      - {device: gaming_room.desk_lamp, action: turn_off}
+      - {device: gaming_room.monitor_light, action: turn_off}
+      - {device: gaming_room.fan, action: turn_off}
+  - id: sleep
+    name: 睡觉
+    icon: mdi:weather-night
+    actions:
+      - {device: gaming_room.light_strip, action: turn_off}
+      - {device: gaming_room.bulb_1, action: turn_off}
+      - {device: gaming_room.bulb_2, action: turn_off}
+      - {device: gaming_room.bulb_3, action: turn_off}
+      - {device: gaming_room.desk_lamp, action: turn_off}
+      - {device: gaming_room.monitor_light, action: turn_off}
+      - {device: bedroom_yinuo.light, action: turn_off}
+      - {device: bedroom_pooyee.light, action: turn_off}
+      - {device: other.yeelight_colore, action: turn_off}

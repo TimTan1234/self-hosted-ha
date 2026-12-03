@@ -27,7 +27,10 @@ python3 -c "import secrets;print(secrets.token_urlsafe(32))"   # 生成管理员
 - `FEYREE_TOKEN` 留空（该服务无令牌）。
 - 注意：`FEYREE_TOKEN` 非空只对自带的 `ev` profile 是必须的；自带充电桩不要与现有服务同时连接同一设备。
 
-## 4. 设备配置 `config/devices.yaml`
+## 4. 设备配置
+真实家庭的设备与场景在 `config.home/`（`.env` 设 `CONFIG_PATH=./config.home`）。仓库里的 `config/` 是 demo，测试会用到，不要改。下面的生成工具用于以后重新生成草稿。
+
+### 重新生成草稿
 仓库自带的是 demo 实体，需要换成真实家庭的。先完成第 3 步的 `.env`，然后直接用后端镜像从真实 HA 生成草稿（不需要在 NAS 上装 Python 环境）：
 ```bash
 docker compose build backend

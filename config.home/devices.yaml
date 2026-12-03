@@ -1,0 +1,226 @@
+# Real home device list (generated from the real HA on 2026-12-03, curated).
+# Used when .env sets CONFIG_PATH=./config.home. Aliases are <room>.<name>; the frontend and rules only use aliases.
+# Deliberately NOT included: switch.feyree_4_3_switch (EV charger relay via Tuya cloud - control it only
+# through the Feyree charger service), child locks / alarm sounds / indicator switches, diagnostic sensors.
+rooms:
+  - {id: living_room, name: 客厅, icon: mdi:sofa, order: 1}
+  - {id: gaming_room, name: 游戏室, icon: mdi:controller, order: 2}
+  - {id: bedroom_yinuo, name: 一诺卧室, icon: mdi:bed, order: 3}
+  - {id: bedroom_pooyee, name: Poo Yee 卧室, icon: mdi:bed-outline, order: 4}
+  - {id: other, name: 其他, icon: mdi:home-outline, order: 5}
+
+devices:
+  # ---------------------------------------------------------------- 客厅
+  living_room.fan:
+    entity: fan.dmaker_sg_510684053_1c_s_2_fan
+    name: 客厅风扇
+    room: living_room
+    type: fan
+    favorite: true
+  living_room.purifier:
+    entity: switch.xiaomi_sg_975630667_cpa4_on_p_2_1
+    name: 空气净化器
+    room: living_room
+    type: switch
+    favorite: true
+  living_room.pm25:
+    entity: sensor.xiaomi_sg_975630667_cpa4_pm2_5_density_p_3_4
+    name: PM2.5
+    room: living_room
+    type: sensor
+  living_room.purifier_filter:
+    entity: sensor.xiaomi_sg_975630667_cpa4_filter_life_level_p_4_1
+    name: 净化器滤芯
+    room: living_room
+    type: sensor
+
+  # ---------------------------------------------------------------- 游戏室
+  gaming_room.light_strip:
+    entity: light.smart_light_strip
+    name: 灯带
+    room: gaming_room
+    type: light
+    favorite: true
+  gaming_room.bulb_1:
+    entity: light.smart_bulb_1
+    name: 灯泡 1
+    room: gaming_room
+    type: light
+  gaming_room.bulb_2:
+    entity: light.smart_bulb_2
+    name: 灯泡 2
+    room: gaming_room
+    type: light
+  gaming_room.bulb_3:
+    entity: light.smart_bulb_3
+    name: 灯泡 3
+    room: gaming_room
+    type: light
+  gaming_room.desk_lamp:
+    entity: light.yeelink_cn_874727667_lamp22_s_2
+    name: 台灯
+    room: gaming_room
+    type: light
+  gaming_room.monitor_light:
+    entity: switch.smart_plug
+    name: 显示屏挂灯
+    room: gaming_room
+    type: switch
+    favorite: true
+  gaming_room.pc_socket:
+    entity: switch.dian_nao_socket_1
+    name: 电脑插座
+    room: gaming_room
+    type: switch
+  gaming_room.fan:
+    entity: fan.dmaker_sg_468426778_1c_s_2_fan
+    name: 游戏室风扇
+    room: gaming_room
+    type: fan
+    favorite: true
+  gaming_room.purifier:
+    entity: fan.zhimi_sg_314256324_mb3_s_2_air_purifier
+    name: 空气净化器
+    room: gaming_room
+    type: fan
+  gaming_room.tv:
+    entity: media_player.gaming_room_tv
+    name: 电视
+    room: gaming_room
+    type: media_player
+  gaming_room.speaker:
+    entity: media_player.xiaomi_cn_327519148_lx05
+    name: 小爱音箱
+    room: gaming_room
+    type: media_player
+  gaming_room.camera:
+    entity: camera.gaming_room
+    name: 摄像头
+    room: gaming_room
+    type: camera
+  gaming_room.presence:
+    entity: binary_sensor.linp_cn_1206871620_hb01_occupancy_status_p_2_1
+    name: 有人
+    room: gaming_room
+    type: binary_sensor
+  gaming_room.motion:
+    entity: binary_sensor.motion_sensor_motion
+    name: 移动
+    room: gaming_room
+    type: binary_sensor
+  gaming_room.temperature:
+    entity: sensor.zhimi_sg_314256324_mb3_temperature_p_3_8
+    name: 温度
+    room: gaming_room
+    type: sensor
+    options: {precision: 1}
+  gaming_room.humidity:
+    entity: sensor.zhimi_sg_314256324_mb3_relative_humidity_p_3_7
+    name: 湿度
+    room: gaming_room
+    type: sensor
+    options: {precision: 0}
+  gaming_room.pm25:
+    entity: sensor.zhimi_sg_314256324_mb3_pm2_5_density_p_3_6
+    name: PM2.5
+    room: gaming_room
+    type: sensor
+  gaming_room.illuminance:
+    entity: sensor.linp_cn_1206871620_hb01_illumination_p_2_5
+    name: 光照
+    room: gaming_room
+    type: sensor
+  gaming_room.pc_energy:
+    entity: sensor.dian_nao_total_energy
+    name: 电脑用电量
+    room: gaming_room
+    type: sensor
+    options: {precision: 2}
+
+  # ---------------------------------------------------------------- 一诺卧室
+  bedroom_yinuo.light:
+    entity: light.yeelink_sg_622207521_colore_s_2_light
+    name: 卧室灯
+    room: bedroom_yinuo
+    type: light
+    favorite: true
+  bedroom_yinuo.fan:
+    entity: fan.dmaker_cn_732701871_p45_s_2_fan
+    name: 风扇
+    room: bedroom_yinuo
+    type: fan
+
+  # ---------------------------------------------------------------- Poo Yee 卧室
+  bedroom_pooyee.light:
+    entity: light.smart_bulb_2_2
+    name: 卧室灯
+    room: bedroom_pooyee
+    type: light
+  bedroom_pooyee.fan:
+    entity: fan.xiaomi_cn_740364524_p51_s_2_fan
+    name: 风扇
+    room: bedroom_pooyee
+    type: fan
+
+  # ---------------------------------------------------------------- 其他（HA 中未分配区域，确认后可改 room）
+  other.yeelight_colore:
+    entity: light.yeelight_colore_0x25162221
+    name: Yeelight 彩光灯
+    room: other
+    type: light
+  other.moes_light_1:
+    entity: light.moes_matter_switch_light_1
+    name: MOES 开关 1
+    room: other
+    type: light
+  other.moes_light_2:
+    entity: light.moes_matter_switch_light_2
+    name: MOES 开关 2
+    room: other
+    type: light
+  other.moes_light_3:
+    entity: light.moes_matter_switch_light_3
+    name: MOES 开关 3
+    room: other
+    type: light
+  other.moes_power:
+    entity: sensor.moes_matter_switch_power
+    name: MOES 功率
+    room: other
+    type: sensor
+  other.charger_status:
+    entity: sensor.feyree_4_3_status
+    name: 充电桩状态（HA）
+    room: other
+    type: sensor
+  other.charger_session_energy:
+    entity: sensor.feyree_4_3_session_energy
+    name: 本次充电电量（HA）
+    room: other
+    type: sensor
+  other.nas_temperature:
+    entity: sensor.nas_temperature
+    name: NAS 温度
+    room: other
+    type: sensor
+  other.nas_cpu:
+    entity: sensor.nas_cpu
+    name: NAS CPU
+    room: other
+    type: sensor
+
+  # ---------------------------------------------------------------- 充电桩（Feyree 服务，需要 .env 里的 FEYREE_URL）
+  # 先在 rooms 加 {id: garage, name: 车库, icon: mdi:garage, order: 6}，再取消下面的注释。
+  # garage.charger:
+  #   entity: ev_charger.feyree
+  #   name: 充电桩
+  #   room: garage
+  #   type: ev_charger
+  #   source: feyree
+  #   favorite: true
+  # garage.car:
+  #   entity: vehicle.feyree
+  #   name: 汽车
+  #   room: garage
+  #   type: vehicle
+  #   source: feyree
