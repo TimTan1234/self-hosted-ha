@@ -163,30 +163,30 @@ devices:
     type: fan
 
   # ---------------------------------------------------------------- 其他（HA 中未分配区域，确认后可改 room）
-  other.yeelight_colore:
+  bedroom_yinuo.colour_light:
     entity: light.yeelight_colore_0x25162221
-    name: Yeelight 彩光灯
-    room: other
+    name: 彩光灯
+    room: bedroom_yinuo
     type: light
-  other.moes_light_1:
+  gaming_room.moes_light_1:
     entity: light.moes_matter_switch_light_1
     name: MOES 开关 1
-    room: other
+    room: gaming_room
     type: light
-  other.moes_light_2:
+  gaming_room.moes_light_2:
     entity: light.moes_matter_switch_light_2
     name: MOES 开关 2
-    room: other
+    room: gaming_room
     type: light
-  other.moes_light_3:
+  gaming_room.moes_light_3:
     entity: light.moes_matter_switch_light_3
     name: MOES 开关 3
-    room: other
+    room: gaming_room
     type: light
-  other.moes_power:
+  gaming_room.moes_power:
     entity: sensor.moes_matter_switch_power
     name: MOES 功率
-    room: other
+    room: gaming_room
     type: sensor
   other.charger_status:
     entity: sensor.feyree_4_3_status
