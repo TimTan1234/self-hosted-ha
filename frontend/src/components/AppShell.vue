@@ -26,6 +26,7 @@ const hideTabbar = computed(
   () => Boolean(route.meta.hideChrome || route.meta.hideTabbar || ui.kioskMode),
 );
 const showRail = computed(() => !hideChrome.value && !ui.kioskMode);
+const isKioskRoomView = computed(() => ui.kioskMode && route.name === 'room');
 
 const navItems = [
   { key: 'home', label: '首页', to: '/', icon: mdiHomeOutline },
@@ -90,6 +91,7 @@ watch(
     :class="{
       'has-rail': showRail,
       'has-tabbar': !hideTabbar,
+      'is-kiosk-room': isKioskRoomView,
     }"
   >
     <a class="skip-link" href="#main-content">跳到主内容</a>
@@ -139,7 +141,7 @@ watch(
       </div>
 
       <div
-        v-if="!hideChrome && connectionMeta.banner"
+        v-if="!hideChrome && !isKioskRoomView && connectionMeta.banner"
         class="system-banner"
         :data-tone="connectionMeta.tone"
         role="status"
@@ -219,6 +221,12 @@ watch(
 
 .app-shell:not(.has-tabbar) .main-content {
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+}
+
+.app-shell.is-kiosk-room .main-content {
+  max-width: none;
+  padding: 0;
+  margin: 0;
 }
 
 .app-shell.has-tabbar .main-content {

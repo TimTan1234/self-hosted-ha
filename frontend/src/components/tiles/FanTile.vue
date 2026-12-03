@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { mdiPower } from '@mdi/js';
 import type { FanDevice } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useThrottle } from '@/composables/useThrottle';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
-import { resolveDeviceIcon } from '@/utils/deviceMeta';
+import { useUiStore } from '@/stores/ui';
+import {
+  effectiveDisplayType,
+  fanPctToStepIndex,
+  fanStepIndexToPct,
+  resolveDeviceIcon,
+  resolveFanSpeedCount,
+} from '@/utils/deviceMeta';
 import DeviceTileShell from './DeviceTileShell.vue';
 
 const props = withDefaults(
@@ -28,20 +35,23 @@ const props = withDefaults(
 const emit = defineEmits<{ open: [alias: string] }>();
 const devicesStore = useDevicesStore();
 const roomsStore = useRoomsStore();
+const ui = useUiStore();
+
+const visualType = computed(() => effectiveDisplayType(props.device));
+const iconPath = computed(() =>
+  resolveDeviceIcon(props.device, ui.getLightFixtureOverride(props.device.alias)),
+);
 
 const pending = computed(() => props.forcePending ?? devicesStore.isDevicePending(props.device.alias));
 const offline = computed(() => props.forceOffline ?? devicesStore.isDeviceOffline(props.device.alias));
 const errorFlash = computed(() => props.forceError ?? devicesStore.hasDeviceErrorFlash(props.device.alias));
 
 const canSetSpeed = computed(() => props.device.actions.includes('set_percentage'));
-const speedStep = computed(() =>
-  typeof props.device.percentage_step === 'number' && props.device.percentage_step > 0
-    ? props.device.percentage_step
-    : 1,
-);
+const speedCount = computed(() => resolveFanSpeedCount(props.device.percentage_step));
 
 const dragging = ref(false);
 const draftPct = ref(0);
+const rangeInputRef = ref<HTMLInputElement | null>(null);
 let endListenersAttached = false;
 
 const displayPct = computed(() => {
@@ -49,18 +59,27 @@ const displayPct = computed(() => {
   return props.device.on ? (props.device.percentage ?? 0) : 0;
 });
 
+const displayIndex = computed(() => fanPctToStepIndex(displayPct.value, speedCount.value));
+
+function syncRangeInput(): void {
+  const el = rangeInputRef.value;
+  if (!el) return;
+  const nextVal = String(displayIndex.value);
+  if (el.value !== nextVal) {
+    el.value = nextVal;
+  }
+}
+
+onMounted(syncRangeInput);
+watch([displayIndex, speedCount], syncRangeInput, { flush: 'post' });
+
 const meterScale = computed(() =>
-  Number((Math.max(0, Math.min(100, displayPct.value)) / 100).toFixed(3)),
+  Number((displayIndex.value / speedCount.value).toFixed(3)),
 );
 
 const throttledSend = useThrottle((pct: number) => {
   void devicesStore.dispatchAction(props.device.alias, 'set_percentage', { percentage: pct });
 }, 200);
-
-function clampSpeed(raw: number): number {
-  const num = Number.isFinite(raw) ? Math.round(raw) : 0;
-  return Math.max(0, Math.min(100, num));
-}
 
 function handleWindowPointerRelease(): void {
   queueMicrotask(() => {
@@ -110,11 +129,13 @@ function finishInlineDrag(flushVal?: number | false): void {
   if (!dragging.value) return;
   dragging.value = false;
   devicesStore.endDrag(props.device.alias);
+  void nextTick(syncRangeInput);
 }
 
 function onSpeedInput(event: Event): void {
   if (offline.value) return;
-  const pct = clampSpeed(Number((event.target as HTMLInputElement).value));
+  const idx = Number((event.target as HTMLInputElement).value);
+  const pct = fanStepIndexToPct(idx, speedCount.value);
   if (!dragging.value) {
     beginInlineDrag();
   }
@@ -128,7 +149,8 @@ function onSpeedInput(event: Event): void {
 
 function onSpeedChange(event: Event): void {
   if (offline.value) return;
-  const pct = clampSpeed(Number((event.target as HTMLInputElement).value));
+  const idx = Number((event.target as HTMLInputElement).value);
+  const pct = fanStepIndexToPct(idx, speedCount.value);
   draftPct.value = pct;
   finishInlineDrag(pct);
 }
@@ -155,8 +177,8 @@ const statusText = computed(() => {
   <DeviceTileShell
     :name="device.name"
     :status-text="statusText"
-    :icon-path="resolveDeviceIcon(device)"
-    device-type="fan"
+    :icon-path="iconPath"
+    :device-type="visualType"
     :active="device.on || (dragging && draftPct > 0)"
     :pending="pending"
     :offline="offline"
@@ -165,7 +187,7 @@ const statusText = computed(() => {
   >
     <template #icon>
       <MdiIcon
-        :path="resolveDeviceIcon(device)"
+        :path="iconPath"
         :size="20"
         class="fan-glyph"
       />
@@ -210,12 +232,13 @@ const statusText = computed(() => {
           />
         </div>
         <input
+          ref="rangeInputRef"
           type="range"
           class="fan-speed-input"
-          :value="displayPct"
           :min="0"
-          :max="100"
-          :step="speedStep"
+          :max="speedCount"
+          :step="1"
+          :value="displayIndex"
           :disabled="offline"
           :aria-label="`${device.name}风速调节`"
           :aria-valuetext="displayPct > 0 ? `风速 ${displayPct}%` : '已关闭'"
@@ -318,6 +341,16 @@ const statusText = computed(() => {
 
 .fan-speed-control:has(.fan-speed-input:focus-visible) .fan-speed-track {
   box-shadow: var(--ring-focus);
+}
+
+.fan-speed-input:focus,
+.fan-speed-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.fan-speed-input::-moz-focus-outer {
+  border: 0;
 }
 
 .fan-speed-control[data-disabled] {

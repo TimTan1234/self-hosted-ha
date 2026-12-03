@@ -496,4 +496,215 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
       await guestCtx.close();
     }
   });
+
+  test('Device room move syncs across browsers and restores default room', async ({
+    browser,
+    request,
+  }) => {
+    const [roomsRes, devRes] = await Promise.all([
+      request.get(`${BACKEND_URL}/api/rooms`, {
+        headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+      }),
+      request.get(`${BACKEND_URL}/api/devices`, {
+        headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+      }),
+    ]);
+    const rooms = (await roomsRes.json()) as Array<{ id: string; name: string }>;
+    const devs = Object.values(
+      (await devRes.json()) as Record<string, { alias: string; name: string; room: string; type: string }>,
+    );
+    const target = devs.find((d) => d.type === 'light') ?? devs[0];
+    expect(target).toBeTruthy();
+    const destRoom = rooms.find((r) => r.id !== target!.room);
+    const originRoom = rooms.find((r) => r.id === target!.room);
+    expect(destRoom).toBeTruthy();
+    expect(originRoom).toBeTruthy();
+
+    const ctxA = await browser.newContext();
+    const ctxB = await browser.newContext();
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+
+    try {
+      await pageA.goto(`/?token=${DEV_TOKEN}`);
+      await pageB.goto(`/?token=${DEV_TOKEN}`);
+      await pageA.goto(`/device/${encodeURIComponent(target!.alias)}`);
+      await pageB.goto(`/room/${encodeURIComponent(destRoom!.id)}`);
+
+      await expect(pageB.locator('.room-page')).not.toContainText(target!.name);
+
+      // Browser A moves device to destRoom -> Browser B sees it in destRoom within 2s
+      await pageA.locator('#device-room-select').selectOption(destRoom!.id);
+      const resetRoomBtn = pageA.locator('.meta-control[data-meta="room"] button.meta-reset-btn');
+      await expect(resetRoomBtn).toHaveText(`恢复默认（${originRoom!.name}）`);
+      await expect(pageB.locator('.room-page')).toContainText(target!.name, { timeout: 2000 });
+
+      // Old room no longer lists the moved device
+      await pageB.goto(`/room/${encodeURIComponent(originRoom!.id)}`);
+      await expect(pageB.locator('.room-page')).not.toContainText(target!.name);
+
+      // Click 恢复默认（<origin>） -> Browser B moves back within 2s
+      await pageB.goto(`/room/${encodeURIComponent(destRoom!.id)}`);
+      await expect(pageB.locator('.room-page')).toContainText(target!.name);
+      await resetRoomBtn.click();
+      await expect(resetRoomBtn).toHaveCount(0);
+      await expect(pageB.locator('.room-page')).not.toContainText(target!.name, { timeout: 2000 });
+    } finally {
+      await request.put(`${BACKEND_URL}/api/devices/${encodeURIComponent(target!.alias)}/room`, {
+        headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        data: { room: null },
+      });
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
+  test('Device display_as renders fan stage with light controls and syncs across browsers', async ({
+    browser,
+    request,
+  }) => {
+    const devRes = await request.get(`${BACKEND_URL}/api/devices`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+    });
+    const devs = Object.values(
+      (await devRes.json()) as Record<string, { alias: string; name: string; type: string; on?: boolean }>,
+    );
+    const target = devs.find((d) => d.type === 'light');
+    expect(target).toBeTruthy();
+
+    const ctxA = await browser.newContext();
+    const ctxB = await browser.newContext();
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+
+    try {
+      await pageA.goto(`/?token=${DEV_TOKEN}`);
+      await pageB.goto(`/?token=${DEV_TOKEN}`);
+      await pageA.goto(`/device/${encodeURIComponent(target!.alias)}`);
+      await pageB.goto(`/device/${encodeURIComponent(target!.alias)}`);
+
+      await expect(pageA.locator('.hw-stage-light')).toBeVisible();
+      await expect(pageB.locator('.hw-stage-light')).toBeVisible();
+
+      // Switch display_as to fan -> both browsers show fan stage, hide light model selector & fake fan speed controls
+      await pageA.locator('#device-display-select').selectOption('fan');
+      await expect(pageA.locator('.hw-stage-fan')).toBeVisible();
+      await expect(pageB.locator('.hw-stage-fan')).toBeVisible({ timeout: 2000 });
+      await expect(pageA.locator('.hw-stage-light')).toHaveCount(0);
+      await expect(pageB.locator('.hw-stage-light')).toHaveCount(0);
+      await expect(pageA.getByRole('button', { name: '更换灯具模型' })).toHaveCount(0);
+      await expect(pageA.locator('.detail-controls-col')).not.toContainText('风速档位');
+
+      // Power toggle continues to work while displayed as fan and syncs across browsers
+      const powerBtnA = pageA.locator('.header-power-btn');
+      const powerBtnB = pageB.locator('.header-power-btn');
+      const wasPressed = (await powerBtnA.getAttribute('aria-pressed')) === 'true';
+      await powerBtnA.click();
+      await expect(powerBtnA).toHaveAttribute('aria-pressed', wasPressed ? 'false' : 'true');
+      await expect(powerBtnB).toHaveAttribute('aria-pressed', wasPressed ? 'false' : 'true', {
+        timeout: 2000,
+      });
+
+      // Restore original power state
+      await powerBtnA.click();
+      await expect(powerBtnA).toHaveAttribute('aria-pressed', wasPressed ? 'true' : 'false');
+
+      // Restore default display -> returns to LightStage on both browsers
+      const resetDisplayBtn = pageA.locator('.meta-control[data-meta="display"] button.meta-reset-btn');
+      await expect(resetDisplayBtn).toHaveText('恢复默认');
+      await resetDisplayBtn.click();
+      await expect(pageA.locator('.hw-stage-light')).toBeVisible();
+      await expect(pageB.locator('.hw-stage-light')).toBeVisible({ timeout: 2000 });
+      await expect(resetDisplayBtn).toHaveCount(0);
+    } finally {
+      await request.put(`${BACKEND_URL}/api/devices/${encodeURIComponent(target!.alias)}/display`, {
+        headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        data: { display_as: null },
+      });
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
+  test('Scene auto-trigger syncs 自动 badge across browsers and preserves auto on rename-only save', async ({
+    browser,
+    request,
+  }) => {
+    const ctxA = await browser.newContext();
+    const ctxB = await browser.newContext();
+    const pageA = await ctxA.newPage();
+    const pageB = await ctxB.newPage();
+
+    let createdSceneId: string | null = null;
+
+    try {
+      await pageA.goto(`/?token=${DEV_TOKEN}`);
+      await pageB.goto(`/?token=${DEV_TOKEN}`);
+      await pageA.goto('/scenes');
+      await pageB.goto('/scenes');
+
+      // Browser A creates a scene with auto trigger: outdoor.backyard_motion = false (无人) for 10 minutes
+      await pageA.getByRole('button', { name: '新建场景' }).click();
+      await pageA.locator('#scene-name-input').fill('离开房间自动关灯');
+
+      await pageA.getByRole('switch', { name: '启用自动触发' }).click();
+      await pageA.locator('#scene-auto-trig-0-device').selectOption('outdoor.backyard_motion');
+      await pageA.locator('#scene-auto-trig-0-to').selectOption('__bool_false__');
+      await pageA.locator('#scene-auto-trig-0-for').fill('10');
+      await pageA.getByRole('button', { name: '创建场景' }).click();
+
+      // Browser A and Browser B both display the scene with 自动 badge & summary within 1-2s
+      const cardA = pageA.locator('.scene-card', { hasText: '离开房间自动关灯' });
+      const cardB = pageB.locator('.scene-card', { hasText: '离开房间自动关灯' });
+      await expect(cardA).toBeVisible();
+      await expect(cardB).toBeVisible({ timeout: 2000 });
+      await expect(cardB.locator('.scene-auto-badge')).toHaveText('自动');
+      await expect(cardB.locator('.scene-auto-summary')).toContainText('10 分钟');
+
+      // Verify auto rules NEVER appear on /automations
+      await pageB.goto('/automations');
+      await expect(pageB.locator('h1')).toHaveText('自动化规则');
+      await expect(pageB.locator('.automations-page')).not.toContainText('离开房间自动关灯');
+      await pageB.goto('/scenes');
+
+      const scenesResp = (await (
+        await request.get(`${BACKEND_URL}/api/scenes`, {
+          headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        })
+      ).json()) as Array<{
+        id: string;
+        name: string;
+        auto?: { enabled: boolean; triggers: Array<{ for_minutes?: number }> } | null;
+      }>;
+      const created = scenesResp.find((s) => s.name === '离开房间自动关灯');
+      expect(created?.auto?.enabled).toBe(true);
+      expect(created?.auto?.triggers[0]?.for_minutes).toBe(10);
+      createdSceneId = created?.id ?? null;
+
+      // Browser A edits ONLY the scene name -> auto config must stay intact
+      await pageA.getByRole('button', { name: '编辑场景 离开房间自动关灯' }).click();
+      await pageA.locator('#scene-name-input').fill('离开房间自动关灯2');
+      await pageA.getByRole('button', { name: '保存场景' }).click();
+
+      const renamedCardB = pageB.locator('.scene-card', { hasText: '离开房间自动关灯2' });
+      await expect(renamedCardB).toBeVisible({ timeout: 2000 });
+      await expect(renamedCardB.locator('.scene-auto-badge')).toHaveText('自动');
+
+      const afterRenameResp = (await (
+        await request.get(`${BACKEND_URL}/api/scenes`, {
+          headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        })
+      ).json()) as Array<{ id: string; auto?: { enabled: boolean } | null }>;
+      const updated = afterRenameResp.find((s) => s.id === createdSceneId);
+      expect(updated?.auto?.enabled).toBe(true);
+    } finally {
+      if (createdSceneId) {
+        await request.delete(`${BACKEND_URL}/api/scenes/${encodeURIComponent(createdSceneId)}`, {
+          headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+        });
+      }
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
 });

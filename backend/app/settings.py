@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     automations_reload: bool = False
     automations_timeout: float = 30.0
 
+    # --- wallpapers (kiosk screensaver) ---
+    wallpaper_max_bytes: int = 10 * 1024 * 1024  # env WALLPAPER_MAX_BYTES
+
     # --- misc ---
     timezone: str = "Asia/Kuala_Lumpur"
     log_level: str = "INFO"
@@ -71,6 +74,11 @@ class Settings(BaseSettings):
     @property
     def devices_path(self) -> Path:
         return self.devices_file or self.config_dir / "devices.yaml"
+
+    @property
+    def wallpaper_dir(self) -> Path | None:
+        """``<folder of DB_PATH>/wallpapers`` (None for an in-memory DB: the service then uses a temp folder)."""
+        return None if self.db_path == ":memory:" else Path(self.db_path).parent / "wallpapers"
 
     @property
     def scenes_path(self) -> Path:

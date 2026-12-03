@@ -11,6 +11,7 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.core.capabilities import CAPABILITIES, build_state, get_capability
+from app.core.scene_auto import AutoConfig, AutoStatus
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.core.state_store import EntityState
@@ -79,6 +80,8 @@ class SceneConfig(BaseModel):
     icon: str | None = None
     actions: list[SceneActionConfig] = Field(default_factory=list)
     order: int = 0
+    auto: AutoConfig | None = None  # run the scene on device conditions (core/scene_auto.py)
+    auto_status: AutoStatus | None = None  # runtime only
 
 
 class DeviceMapper:

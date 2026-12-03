@@ -14,6 +14,7 @@ import type {
   VehicleDevice,
 } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
+import DeviceMetaBar from '@/components/controls/DeviceMetaBar.vue';
 import ClimateDetailPanel from '@/components/details/ClimateDetailPanel.vue';
 import CoverDetailPanel from '@/components/details/CoverDetailPanel.vue';
 import EVChargerDetailPanel from '@/components/details/EVChargerDetailPanel.vue';
@@ -55,7 +56,13 @@ const supportsHeaderPower = computed(() => {
   return t === 'light' || t === 'switch' || t === 'climate' || t === 'fan';
 });
 
-const backLabel = computed(() => (ui.kioskMode && roomName.value ? `返回${roomName.value}` : '返回'));
+const backLabel = computed(() => {
+  if (ui.kioskMode && ui.kioskRoom) {
+    const rName = roomsStore.roomById(ui.kioskRoom)?.name ?? roomName.value;
+    return rName ? `返回${rName}` : '返回';
+  }
+  return ui.kioskMode && roomName.value ? `返回${roomName.value}` : '返回';
+});
 
 const headerMode = computed(() =>
   device.value?.type === 'climate' ? (device.value as ClimateDevice).mode : null,
@@ -70,6 +77,8 @@ onUnmounted(() => {
 function goBack(): void {
   if (window.history.length > 1) {
     router.back();
+  } else if (ui.kioskMode && ui.kioskRoom) {
+    void router.push({ name: 'room', params: { id: ui.kioskRoom }, query: route.query });
   } else {
     void router.push({ path: '/', query: route.query });
   }
@@ -167,6 +176,8 @@ function goBack(): void {
         :device="device as SensorDevice | BinarySensorDevice"
       />
       <GenericDetailPanel v-else :device="device" />
+
+      <DeviceMetaBar :device="device" />
     </template>
 
     <DeviceRenameDialog
@@ -179,9 +190,12 @@ function goBack(): void {
 
 <style scoped>
 .detail-page {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
 }
 
 .detail-bar {

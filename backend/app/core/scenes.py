@@ -17,11 +17,13 @@ from app.core.capabilities import ACCEPTED_PARAMS, FORBIDDEN_SCENE_ACTIONS, Acti
 from app.core.db import Database, log_activity_bounded
 from app.core.event_bus import EventBus
 from app.core.mapper import DeviceMapper, SceneConfig
+from app.core.scene_auto import AutoConfig, AutoStatus, build_rule, validate_auto
 
 log = logging.getLogger(__name__)
 
 SEEDED_KEY = "scenes_seeded"
 ID_RE = re.compile(r"[a-z0-9_]{1,40}", re.ASCII)  # use fullmatch
+TIME_RE = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)  # use fullmatch
 
 
 class InvalidInput(ValueError):
@@ -52,6 +54,7 @@ class SceneBody(BaseModel):
     icon: str | None = None
     actions: list[ActionBody]
     order: int | None = None
+    auto: AutoConfig | None = None
 
 
 def slugify(text: str, taken: set[str], fallback: str) -> str:
@@ -94,6 +97,10 @@ def validate_scene(mapper: DeviceMapper, store: Any, scene: SceneConfig) -> str 
         err = validate_action(mapper, store, a.device, a.action, a.params, f"actions[{i}]")
         if err:
             return err
+    if scene.auto is not None:
+        errs = validate_auto(mapper, store, scene.auto, TIME_RE)
+        if errs:
+            return "; ".join(errs)
     return None
 
 
@@ -143,7 +150,7 @@ async def import_scenes(
             raise Conflict(f"scenes used by schedules would be removed: {', '.join(used)}")
     base = 0 if replace else len(existing)
     rows = [
-        {**sc.model_dump(exclude={"order"}), "order": base + i}
+        {**sc.model_dump(exclude={"order", "auto_status"}), "order": base + i}
         for i, sc in enumerate(sc for sc in valid if replace or sc.id not in have)
     ]
     await db.save_scenes(rows, replace=replace)
@@ -157,6 +164,8 @@ class SceneService:
         self.db, self.mapper, self.store, self.bus = db, mapper, store, bus
         self.scenes = scenes  # the live list shared with Services / the automation engine: mutated in place
         self.schedules = schedules  # ScheduleService (for the delete guard), set after construction
+        self._auto_rev: dict[str, int] = {}  # bumped (together with the live-list swap) whenever a scene's auto rule changes
+        self.engine: Any = None  # AutomationEngine | None: runs the scenes' ``auto`` blocks as hidden rules
         self.seed = seed  # callable returning the scenes.yaml scenes; only called while the DB is unseeded
         self._lock = lock or asyncio.Lock()  # shared with ScheduleService: scene/schedule reference checks + writes
 
@@ -165,6 +174,68 @@ class SceneService:
         if await self.db.get_meta(SEEDED_KEY) is None:
             await import_scenes(self.db, self.seed() if self.seed else [], replace=True)
         self._set([SceneConfig.model_validate(r) for r in await self.db.load_scenes()])
+        for sc in self.scenes:  # registered before the engine starts; its start() resumes for_ holds
+            await self._sync_auto(sc.id)
+
+    def _bump(self, scene_id: str) -> int:
+        self._auto_rev[scene_id] = self._auto_rev.get(scene_id, 0) + 1
+        return self._auto_rev[scene_id]
+
+    async def _sync_auto(self, scene_id: str) -> None:
+        """(Re)register or remove the engine rule of one scene, leaving every other rule alone."""
+        if self.engine is None:
+            return
+        scene = next((s for s in self.scenes if s.id == scene_id), None)
+        rule = None
+        if scene is not None and scene.auto is not None and scene.auto.enabled:
+            rev = self._auto_rev.get(scene_id, 0)
+            rule = build_rule(scene_id, scene.auto, lambda trigger: self._run_auto(scene_id, rev, trigger))
+        try:
+            await self.engine.replace_rule(f"auto:{scene_id}", rule)
+        except Exception:  # noqa: BLE001
+            log.exception("could not register auto-run of scene %s", scene_id)
+
+    async def _run_auto(self, scene_id: str, rev: int, trigger: str) -> None:
+        """Rule body: run the scene as origin ``auto:<id>``. Never raises. A fire of a replaced rule is dropped."""
+        scene = next((s for s in self.scenes if s.id == scene_id), None)
+        if scene is None or self._auto_rev.get(scene_id, 0) != rev or scene.auto is None or not scene.auto.enabled:
+            return
+        origin = f"auto:{scene_id}"
+        error: str | None = None
+        results: list[Any] = []
+        try:
+            actions = self.engine.actions
+            results = await asyncio.gather(
+                *(actions.execute_guarded(a.device, a.action, a.params, source=origin) for a in scene.actions)
+            )
+            bad = [r for r in results if not r.ok]
+            if bad:
+                error = f"{len(bad)}/{len(results)} actions failed: {bad[0].message or bad[0].error}"
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.exception("auto-run of scene %s failed", scene_id)
+            error = str(exc) or exc.__class__.__name__
+        scene.auto_status = AutoStatus(
+            last_fired=self.engine.clock.now().isoformat(), last_result="error" if error else "ok", last_error=error
+        )
+        try:
+            item = await log_activity_bounded(
+                self.db,
+                kind="scene_auto",
+                source=origin,
+                action=scene_id,
+                params={"trigger": trigger},
+                ok=error is None,
+                error=error,
+                message=f"scene '{scene.name}' auto-run ({trigger}): "
+                + (error or f"{sum(r.ok for r in results)}/{len(results)} ok"),
+            )
+            if item is not None:
+                self.bus.publish("activity", {"item": item})
+        except Exception:  # noqa: BLE001
+            log.exception("could not write activity log")
+        self.bus.publish("scenes", {"scenes": self.list()})
 
     def _set(self, scenes: list[SceneConfig]) -> None:
         self.scenes[:] = sorted(scenes, key=lambda s: s.order)  # stable: ties keep insertion order
@@ -183,6 +254,8 @@ class SceneService:
             err = validate_action(self.mapper, self.store, a.device, a.action, a.params, f"actions[{i}]")
             if err:
                 errors.append(err)
+        if body.auto is not None:
+            errors += validate_auto(self.mapper, self.store, body.auto, TIME_RE)
         if errors:
             raise InvalidInput("; ".join(errors))
         return name, [a.model_dump() for a in body.actions]
@@ -200,9 +273,11 @@ class SceneService:
             else:
                 sid = slugify(name, ids, "scene")
             order = body.order if body.order is not None else max((s.order for s in self.scenes), default=-1) + 1
-            scene = SceneConfig(id=sid, name=name, icon=body.icon, actions=actions, order=order)
-            await self.db.save_scene(scene.model_dump())
+            scene = SceneConfig(id=sid, name=name, icon=body.icon, actions=actions, order=order, auto=body.auto)
+            await self.db.save_scene(scene.model_dump(exclude={"auto_status"}))
             self._set([*self.scenes, scene])
+            self._bump(sid)
+            await self._sync_auto(sid)
         await self._changed(user, "create", scene)
         return scene.model_dump()
 
@@ -213,9 +288,18 @@ class SceneService:
             if old is None:
                 raise NotFound(scene_id)
             order = body.order if body.order is not None else old.order
-            scene = SceneConfig(id=scene_id, name=name, icon=body.icon, actions=actions, order=order)
-            await self.db.save_scene(scene.model_dump())
+            keep = "auto" not in body.model_fields_set  # PUT without an auto key keeps it; "auto": null clears it
+            auto = old.auto if keep else body.auto
+            scene = SceneConfig(
+                id=scene_id, name=name, icon=body.icon, actions=actions, order=order, auto=auto,
+                auto_status=old.auto_status if auto is not None else None,
+            )
+            await self.db.save_scene(scene.model_dump(exclude={"auto_status"}))
+            changed = (auto.model_dump() if auto else None) != (old.auto.model_dump() if old.auto else None)
             self._set([scene if s.id == scene_id else s for s in self.scenes])
+            if changed:  # unchanged auto keeps the running rule (pending hold, cooldown)
+                self._bump(scene_id)
+                await self._sync_auto(scene_id)
         await self._changed(user, "update", scene)
         return scene.model_dump()
 
@@ -229,6 +313,8 @@ class SceneService:
                 raise Conflict({"message": f"scene '{scene_id}' is used by schedules", "schedules": used})
             await self.db.delete_scene(scene_id)
             self._set([s for s in self.scenes if s.id != scene_id])
+            self._bump(scene_id)
+            await self._sync_auto(scene_id)
         await self._changed(user, "delete", old)
 
     async def reorder(self, ids: list[str], user: str) -> list[dict[str, Any]]:

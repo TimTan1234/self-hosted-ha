@@ -107,6 +107,8 @@ class ActionService:
             while lane.queued is not None:
                 q_action, q_params, q_source, q_fut = lane.queued
                 lane.queued = None
+                if q_fut.done():  # its caller was cancelled while waiting: never send a stale command
+                    continue
                 try:
                     res = await self._do(alias, q_action, q_params, q_source)
                 except BaseException as exc:  # includes cancellation of the lane owner

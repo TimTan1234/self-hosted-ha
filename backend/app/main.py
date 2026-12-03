@@ -17,7 +17,8 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from app.api import routes, ws
+from app.api import kiosk_routes, routes, ws
+from app.api.limits import BodyLimitMiddleware
 from app.api.auth import Authenticator, WebSocketAuthMiddleware, metrics_router, protect_credential_logs
 from app.automations.engine import AutomationEngine, discover_rules, required_entities
 from app.core.actions import ActionService
@@ -25,6 +26,7 @@ from app.core.db import Database
 from app.core.event_bus import EventBus
 from app.core.ha_client import HAClient
 from app.core.mapper import DeviceMapper, load_scenes
+from app.core.kiosk import KioskService
 from app.core.scenes import SceneService, db_is_seeded
 from app.core.schedules import ScheduleService
 from app.core.state_store import StateStore
@@ -107,6 +109,10 @@ def build_services(settings: Settings, ha_client_factory: HAClientFactory | None
         db, mapper, store, services.actions, bus, scenes, timezone=settings.timezone, lock=edit_lock
     )
     services.scene_service.schedules = services.schedules
+    services.kiosk = KioskService(
+        db, mapper, store, bus, scenes,
+        wallpaper_dir=settings.wallpaper_dir, max_bytes=settings.wallpaper_max_bytes,
+    )
     services.hub = ws.WSHub(services)
     if settings.automations_enabled:
         services.automations = AutomationEngine(
@@ -122,6 +128,7 @@ def build_services(settings: Settings, ha_client_factory: HAClientFactory | None
             rules_dir=settings.automations_dir,
             reload_enabled=reload_enabled,
         )
+    services.scene_service.engine = services.automations  # None when automations are disabled
     return services
 
 
@@ -149,6 +156,7 @@ def create_app(
             for alias in s.mapper.aliases:
                 s.store.refresh_alias(alias)
             await s.scene_service.load()  # seeds from scenes.yaml once; DB is the source afterwards
+            await s.kiosk.start()
             s.hub.attach()
             hub_attached = True
             if s.automations is not None:
@@ -161,6 +169,7 @@ def create_app(
             log.info("backend started: %d devices, HA at %s", len(s.mapper.aliases), settings.ha_url)
             yield
         finally:
+            await s.kiosk.stop()
             await s.schedules.stop()  # before the drivers close; waits (bounded) for running schedules
             if ha_started:
                 await s.client.stop()
@@ -174,8 +183,11 @@ def create_app(
     app = FastAPI(title="Smart Home Hub", version="0.1.0", lifespan=lifespan)
     app.state.services = services
     app.add_middleware(WebSocketAuthMiddleware, auth=services.auth)
+    app.add_middleware(BodyLimitMiddleware)
     app.include_router(routes.public_router)
     app.include_router(routes.router)
+    app.include_router(kiosk_routes.router)
+    app.include_router(kiosk_routes.public_router)
     app.include_router(routes.token_router)
     app.include_router(metrics_router)
     app.include_router(ws.router)

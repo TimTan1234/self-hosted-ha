@@ -1,12 +1,18 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import { renameDevice as apiRenameDevice, runDeviceAction } from '@/api/http';
+import {
+  moveDeviceRoom as apiMoveDeviceRoom,
+  renameDevice as apiRenameDevice,
+  runDeviceAction,
+  setDeviceDisplay as apiSetDeviceDisplay,
+} from '@/api/http';
 import {
   formatErrorMessage,
   type ActionResult,
   type ClimateDevice,
   type CoverDevice,
   type Device,
+  type DisplayAs,
   type EVChargerDevice,
   type FanDevice,
   type LightDevice,
@@ -596,6 +602,18 @@ export const useDevicesStore = defineStore('devices', () => {
     return updated;
   }
 
+  async function moveDeviceRoom(alias: string, room: string | null): Promise<Device> {
+    const updated = await apiMoveDeviceRoom(alias, room);
+    byAlias.value[alias] = cloneDevice(updated);
+    return updated;
+  }
+
+  async function setDeviceDisplay(alias: string, displayAs: DisplayAs | null): Promise<Device> {
+    const updated = await apiSetDeviceDisplay(alias, displayAs);
+    byAlias.value[alias] = cloneDevice(updated);
+    return updated;
+  }
+
   function reset(): void {
     clearAllTimers();
     requestIndex.clear();
@@ -625,6 +643,8 @@ export const useDevicesStore = defineStore('devices', () => {
     handleActionResult,
     toggleDevicePower,
     renameDevice,
+    moveDeviceRoom,
+    setDeviceDisplay,
     reset,
   };
 });

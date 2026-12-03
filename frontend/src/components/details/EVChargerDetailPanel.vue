@@ -114,7 +114,7 @@ function isDurationSelected(hours: number): boolean {
 
 <template>
   <div class="detail-layout">
-    <div class="detail-visual-col">
+    <section class="hero-card" aria-label="充电桩状态">
       <EVChargerStage
         :status="device.status"
         :power-kw="device.power_kw"
@@ -122,42 +122,44 @@ function isDurationSelected(hours: number): boolean {
         :faults="device.faults"
         :offline="offline"
       />
-      <p class="hero-readout tabular-nums">{{ heroReadout }}</p>
-      <p class="hero-sub">{{ formatChargerStatus(device.status) }}</p>
+      <div class="hero-info">
+        <p class="hero-readout tabular-nums">{{ heroReadout }}</p>
+        <p class="hero-sub">{{ formatChargerStatus(device.status) }}</p>
+      </div>
+    </section>
 
-      <dl class="metric-grid tabular-nums">
-        <div class="metric-card">
-          <dt>实测电流</dt>
-          <dd>{{ typeof device.current_a === 'number' ? `${device.current_a} A` : '—' }}</dd>
-        </div>
-        <div class="metric-card">
-          <dt>电流上限</dt>
-          <dd>
-            {{ typeof device.current_limit_a === 'number' ? `${device.current_limit_a} A` : '—' }}
-          </dd>
-        </div>
-        <div class="metric-card">
-          <dt>本次充电量</dt>
-          <dd>
-            {{
-              typeof device.session_energy_kwh === 'number'
-                ? `${device.session_energy_kwh.toFixed(1)} kWh`
-                : '—'
-            }}
-          </dd>
-        </div>
-        <div class="metric-card">
-          <dt>本次时长</dt>
-          <dd>{{ formatChargeDuration(device.charge_duration_s) }}</dd>
-        </div>
-      </dl>
+    <dl class="metric-grid tabular-nums">
+      <div class="metric-card">
+        <dt>实测电流</dt>
+        <dd>{{ typeof device.current_a === 'number' ? `${device.current_a} A` : '—' }}</dd>
+      </div>
+      <div class="metric-card">
+        <dt>电流上限</dt>
+        <dd>
+          {{ typeof device.current_limit_a === 'number' ? `${device.current_limit_a} A` : '—' }}
+        </dd>
+      </div>
+      <div class="metric-card">
+        <dt>本次充电量</dt>
+        <dd>
+          {{
+            typeof device.session_energy_kwh === 'number'
+              ? `${device.session_energy_kwh.toFixed(1)} kWh`
+              : '—'
+          }}
+        </dd>
+      </div>
+      <div class="metric-card">
+        <dt>本次时长</dt>
+        <dd>{{ formatChargeDuration(device.charge_duration_s) }}</dd>
+      </div>
+    </dl>
 
-      <div v-if="device.faults.length" class="fault-banner" role="alert">
-        <MdiIcon :path="mdiAlertOutline" :size="20" />
-        <div>
-          <p class="fault-title">设备故障告警</p>
-          <p class="fault-items">{{ device.faults.join(' · ') }}</p>
-        </div>
+    <div v-if="device.faults.length" class="fault-banner" role="alert">
+      <MdiIcon :path="mdiAlertOutline" :size="20" />
+      <div>
+        <p class="fault-title">设备故障告警</p>
+        <p class="fault-items">{{ device.faults.join(' · ') }}</p>
       </div>
     </div>
 
@@ -276,24 +278,36 @@ function isDurationSelected(hours: number): boolean {
 </template>
 
 <style scoped>
-.detail-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-5);
-}
-
-@media (min-width: 900px) {
-  .detail-layout {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-}
-
-.detail-visual-col,
+.detail-layout,
 .detail-controls-col {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.hero-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-tile-active);
+}
+
+@media (min-width: 640px) {
+  .hero-card {
+    grid-template-columns: 272px minmax(0, 1fr);
+    align-items: center;
+  }
+}
+
+.hero-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
 }
 
 .hero-readout {
@@ -304,10 +318,16 @@ function isDurationSelected(hours: number): boolean {
 }
 
 .hero-sub {
-  margin-top: calc(-1 * var(--space-2));
   text-align: center;
   font-size: var(--text-sm);
   color: var(--color-ink-muted);
+}
+
+@media (min-width: 640px) {
+  .hero-readout,
+  .hero-sub {
+    text-align: left;
+  }
 }
 
 .metric-grid {
@@ -315,6 +335,12 @@ function isDurationSelected(hours: number): boolean {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
   margin: 0;
+}
+
+@media (min-width: 640px) {
+  .metric-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .metric-card {

@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS scenes (
     name TEXT NOT NULL,
     icon TEXT,
     actions TEXT NOT NULL,
-    position INTEGER NOT NULL DEFAULT 0
+    position INTEGER NOT NULL DEFAULT 0,
+    auto TEXT
 );
 CREATE TABLE IF NOT EXISTS schedules (
     id TEXT PRIMARY KEY,
@@ -74,6 +75,20 @@ CREATE TABLE IF NOT EXISTS device_display (
     alias TEXT PRIMARY KEY,
     display_as TEXT NOT NULL,
     updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS kiosk_layouts (
+    room TEXT PRIMARY KEY,
+    layout TEXT NOT NULL,
+    updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS wallpapers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    width INTEGER,
+    height INTEGER,
+    created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS device_rooms (
     alias TEXT PRIMARY KEY,
@@ -115,6 +130,9 @@ class Database:
         if self.path != ":memory:":
             await conn.execute("PRAGMA journal_mode=WAL")
         await conn.executescript(SCHEMA)
+        cols = {row[1] for row in await conn.execute_fetchall("PRAGMA table_info(scenes)")}
+        if "auto" not in cols:  # DB created before scene auto-run
+            await conn.execute("ALTER TABLE scenes ADD COLUMN auto TEXT")
         if prune_activity:
             await conn.execute(
                 "DELETE FROM activity WHERE id <= (SELECT COALESCE(MAX(id), 0) FROM activity) - ?", (KEEP_ROWS,)
@@ -265,7 +283,8 @@ class Database:
     async def load_scenes(self) -> list[dict[str, Any]]:
         async with self._c().execute("SELECT * FROM scenes ORDER BY position, rowid") as cur:
             return [
-                {"id": r["id"], "name": r["name"], "icon": r["icon"], "actions": json.loads(r["actions"]), "order": r["position"]}
+                {"id": r["id"], "name": r["name"], "icon": r["icon"], "actions": json.loads(r["actions"]), "order": r["position"],
+                 "auto": json.loads(r["auto"]) if r["auto"] else None}
                 for r in await cur.fetchall()
             ]
 
@@ -275,10 +294,13 @@ class Database:
 
     async def _upsert_scene(self, scene: dict[str, Any]) -> None:
         await self._c().execute(
-            "INSERT INTO scenes (id, name, icon, actions, position) VALUES (?,?,?,?,?)"
+            "INSERT INTO scenes (id, name, icon, actions, position, auto) VALUES (?,?,?,?,?,?)"
             " ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon,"
-            " actions = excluded.actions, position = excluded.position",
-            (scene["id"], scene["name"], scene["icon"], json.dumps(scene["actions"], ensure_ascii=False), scene["order"]),
+            " actions = excluded.actions, position = excluded.position, auto = excluded.auto",
+            (
+                scene["id"], scene["name"], scene["icon"], json.dumps(scene["actions"], ensure_ascii=False),
+                scene["order"], json.dumps(scene["auto"], ensure_ascii=False) if scene.get("auto") else None,
+            ),
         )
 
     async def save_scenes(self, scenes: list[dict[str, Any]], *, replace: bool = False) -> None:
@@ -365,6 +387,56 @@ class Database:
                 (alias, display_as, datetime.now(timezone.utc).isoformat()),
             )
         await self._c().commit()
+
+    async def load_kiosk_layouts(self) -> dict[str, dict[str, Any]]:
+        async with self._c().execute("SELECT room, layout FROM kiosk_layouts") as cur:
+            return {r["room"]: json.loads(r["layout"]) for r in await cur.fetchall()}
+
+    async def save_kiosk_layout(self, room: str, layout: dict[str, Any]) -> None:
+        await self._c().execute(
+            "INSERT INTO kiosk_layouts (room, layout, updated_at) VALUES (?,?,?)"
+            " ON CONFLICT(room) DO UPDATE SET layout = excluded.layout, updated_at = excluded.updated_at",
+            (room, json.dumps(layout, ensure_ascii=False), datetime.now(timezone.utc).isoformat()),
+        )
+        await self._c().commit()
+
+    async def delete_kiosk_layout(self, room: str) -> None:
+        await self._c().execute("DELETE FROM kiosk_layouts WHERE room = ?", (room,))
+        await self._c().commit()
+
+    async def list_wallpapers(self) -> list[dict[str, Any]]:
+        async with self._c().execute("SELECT * FROM wallpapers ORDER BY created_at, rowid") as cur:
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def get_wallpaper(self, wid: str) -> dict[str, Any] | None:
+        async with self._c().execute("SELECT * FROM wallpapers WHERE id = ?", (wid,)) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row else None
+
+    async def add_wallpaper(self, row: dict[str, Any]) -> None:
+        await self._c().execute(
+            "INSERT INTO wallpapers (id, name, content_type, size, width, height, created_at) VALUES (?,?,?,?,?,?,?)",
+            (row["id"], row["name"], row["content_type"], row["size"], row["width"], row["height"], row["created_at"]),
+        )
+        await self._c().commit()
+
+    async def delete_wallpaper(self, wid: str) -> None:
+        await self._c().execute("DELETE FROM wallpapers WHERE id = ?", (wid,))
+        await self._c().commit()
+
+    async def delete_wallpaper_and_refs(self, wid: str, layouts: dict[str, dict[str, Any]]) -> None:
+        """Delete the row and rewrite the given kiosk layouts in one transaction."""
+        try:
+            for room, layout in layouts.items():
+                await self._c().execute(
+                    "UPDATE kiosk_layouts SET layout = ?, updated_at = ? WHERE room = ?",
+                    (json.dumps(layout, ensure_ascii=False), datetime.now(timezone.utc).isoformat(), room),
+                )
+            await self._c().execute("DELETE FROM wallpapers WHERE id = ?", (wid,))
+            await self._c().commit()
+        except BaseException:
+            await self._c().rollback()
+            raise
 
     async def load_device_rooms(self) -> dict[str, str]:
         async with self._c().execute("SELECT alias, room FROM device_rooms") as cur:

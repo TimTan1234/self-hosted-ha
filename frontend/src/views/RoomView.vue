@@ -1,30 +1,33 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { mdiClockOutline } from '@mdi/js';
 import type {
   ClimateDevice,
   EVChargerDevice,
-  LightDevice,
   SensorDevice,
   VehicleDevice,
 } from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
-import MdiIcon from '@/components/MdiIcon.vue';
 import DeviceTile from '@/components/tiles/DeviceTile.vue';
-import SceneChip from '@/components/tiles/SceneChip.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
-import { useScenesStore } from '@/stores/scenes';
 import { useUiStore } from '@/stores/ui';
-import { formatClimateTarget, formatSensorValue } from '@/utils/deviceMeta';
+import {
+  effectiveDisplayType,
+  formatClimateTarget,
+  formatSensorValue,
+  isControllableActive,
+} from '@/utils/deviceMeta';
+
+const KioskRoomView = defineAsyncComponent(
+  () => import('@/components/kiosk/KioskRoomView.vue'),
+);
 
 const route = useRoute();
 const router = useRouter();
 const ui = useUiStore();
 const roomsStore = useRoomsStore();
 const devicesStore = useDevicesStore();
-const scenesStore = useScenesStore();
 
 const activeRoomId = computed(() => {
   const param = typeof route.params.id === 'string' ? route.params.id : '';
@@ -47,7 +50,9 @@ const roomDevices = computed(() => {
 const roomSubtitle = computed(() => {
   const list = roomDevices.value;
   if (!list.length) return '等待设备同步';
-  const lightsOn = list.filter((d) => d.type === 'light' && (d as LightDevice).on).length;
+  const lightsOn = list.filter(
+    (d) => effectiveDisplayType(d) === 'light' && isControllableActive(d),
+  ).length;
   const climate = list.find((d) => d.type === 'climate') as ClimateDevice | undefined;
   const charger = list.find((d) => d.type === 'ev_charger') as EVChargerDevice | undefined;
   const vehicle = list.find((d) => d.type === 'vehicle') as VehicleDevice | undefined;
@@ -75,31 +80,20 @@ function openDevice(alias: string): void {
 </script>
 
 <template>
-  <div class="room-page" :data-kiosk="ui.kioskMode || undefined">
+  <KioskRoomView v-if="ui.kioskMode" :room-id="activeRoomId" />
+
+  <div v-else class="room-page">
     <header class="room-header">
       <div>
-        <h1>{{ activeRoom?.name ?? '房间设备' }}{{ ui.kioskMode ? ' · 墙面终端' : '' }}</h1>
+        <h1>{{ activeRoom?.name ?? '房间设备' }}</h1>
         <p class="room-sub tabular-nums">{{ roomSubtitle }}</p>
       </div>
       <div class="room-header-actions">
-        <button
-          v-if="ui.kioskMode"
-          type="button"
-          class="screensaver-btn"
-          @click="ui.setScreensaverActive(true)"
-        >
-          <MdiIcon :path="mdiClockOutline" :size="18" />
-          <span>时钟屏保</span>
-        </button>
         <ConnectionPill />
       </div>
     </header>
 
-    <div v-if="ui.kioskMode && scenesStore.scenes.length" class="scene-row">
-      <SceneChip v-for="scene in scenesStore.scenes" :key="scene.id" :scene="scene" />
-    </div>
-
-    <nav v-else class="room-tabs" aria-label="房间切换">
+    <nav class="room-tabs" aria-label="房间切换">
       <RouterLink
         v-for="room in roomsStore.rooms"
         :key="room.id"
@@ -147,24 +141,6 @@ function openDevice(alias: string): void {
   gap: var(--space-2);
 }
 
-.screensaver-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--touch-min);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-
-.room-page[data-kiosk='true'] .device-grid {
-  gap: 18px;
-}
-
 .room-header h1 {
   font-size: var(--text-xl);
   font-weight: 600;
@@ -176,7 +152,6 @@ function openDevice(alias: string): void {
   color: var(--color-ink-muted);
 }
 
-.scene-row,
 .room-tabs {
   display: flex;
   gap: 8px;

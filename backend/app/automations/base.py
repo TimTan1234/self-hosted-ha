@@ -50,6 +50,21 @@ class RuleDefinitionError(ValueError):
 
 
 # --------------------------------------------------------------------------- value helpers
+PRIMARY_KEYS = {
+    "light": "on",
+    "switch": "on",
+    "fan": "on",
+    "binary_sensor": "active",
+    "cover": "state",
+    "climate": "mode",
+    "sensor": "value",
+    "media_player": "state",
+    "camera": "streaming",
+    "ev_charger": "status",
+    "vehicle": "soc",
+}
+
+
 def primary_value(state: dict[str, Any] | None) -> Any:
     """The business state's primary value, or None when the device is unavailable.
 
@@ -59,20 +74,7 @@ def primary_value(state: dict[str, Any] | None) -> Any:
     """
     if not state or not state.get("available"):
         return None
-    key = {
-        "light": "on",
-        "switch": "on",
-        "fan": "on",
-        "binary_sensor": "active",
-        "cover": "state",
-        "climate": "mode",
-        "sensor": "value",
-        "media_player": "state",
-        "camera": "streaming",
-        "ev_charger": "status",
-        "vehicle": "soc",
-    }.get(state.get("type"), "on")
-    return state.get(key)
+    return state.get(PRIMARY_KEYS.get(state.get("type"), "on"))
 
 
 def matches(spec: Any, value: Any) -> bool:
@@ -93,6 +95,11 @@ def compared_value(state: dict[str, Any], attr: str | None) -> Any:
     return state.get(attr) if attr else primary_value(state)
 
 
+def trigger_value(trig: "StateTrigger", state: dict[str, Any]) -> Any:
+    v = compared_value(state, trig.attr)
+    return trig.norm(v) if trig.norm is not None else v
+
+
 def _fmt(v: Any) -> str:
     return getattr(v, "__name__", None) or repr(v) if callable(v) else repr(v)
 
@@ -108,8 +115,14 @@ class StateTrigger:
     ignore_self: bool = True
     ignore_origins: frozenset[str] = frozenset()
     kind: str = "state"
+    #: maps the compared value before comparing (used by scene auto-triggers: numeric threshold -> bool, so
+    #: a change means "crossed" and for_ is not restarted by every reading)
+    norm: Callable[[Any], Any] | None = None
+    label: str | None = None  # summary override
 
     def summary(self) -> str:
+        if self.label:
+            return self.label
         parts = [f"state {self.alias}"]
         if self.attr:
             parts.append(f"attr={self.attr}")
@@ -405,6 +418,7 @@ class Rule:
     conditions: list[Callable[[Any], Any]] = field(default_factory=list)
     takes_ctx: bool = True
     guard_aliases: frozenset[str] = frozenset()
+    hidden: bool = False  # engine-internal rule (scene auto): not listed, no automation activity / messages
 
     @classmethod
     def from_function(cls, fn: Callable[..., Any]) -> "Rule":

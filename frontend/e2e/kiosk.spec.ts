@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { makeGradientPng } from './pngFixture';
 
 const BACKEND_URL = 'http://127.0.0.1:8001';
 const DEV_TOKEN = 'dev-token';
@@ -9,6 +10,13 @@ interface ApiDevice {
   room: string;
   type: string;
   actions: string[];
+  on?: boolean;
+}
+
+interface WallpaperItem {
+  id: string;
+  name: string;
+  url: string;
 }
 
 function escapeRegExp(str: string): string {
@@ -23,66 +31,74 @@ async function getDevices(request: APIRequestContext): Promise<Record<string, Ap
   return (await res.json()) as Record<string, ApiDevice>;
 }
 
-test('Kiosk mode: Wake Lock, 60s idle screensaver, drift toggle & wake-tap absorption', async ({
+async function cleanupWallpapers(request: APIRequestContext): Promise<void> {
+  const res = await request.get(`${BACKEND_URL}/api/wallpapers`, {
+    headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+  });
+  if (!res.ok()) return;
+  const list = (await res.json()) as WallpaperItem[];
+  for (const w of list) {
+    await request.delete(`${BACKEND_URL}/api/wallpapers/${encodeURIComponent(w.id)}`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+    });
+  }
+}
+
+test('Kiosk v2: tap toggle, long-press detail, clean header, Wake Lock & wake-tap absorption', async ({
   page,
   request,
 }) => {
+  await request.delete(`${BACKEND_URL}/api/kiosk/living_room`, {
+    headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+  });
+
   const devicesMap = await getDevices(request);
-  const controllable = Object.values(devicesMap).find(
-    (d) => (d.type === 'light' || d.type === 'switch') && d.actions.includes('toggle'),
+  const target = devicesMap['living_room.ceiling_light'] ?? Object.values(devicesMap).find(
+    (d) => d.room === 'living_room' && (d.type === 'light' || d.type === 'switch'),
   );
-  expect(controllable).toBeTruthy();
+  expect(target).toBeTruthy();
 
   await page.addInitScript(() => {
-    const win = window as unknown as {
-      __wakeLockCalls?: number;
-      __wakeLockReleased?: number;
-    };
+    const win = window as unknown as { __wakeLockCalls?: number };
     win.__wakeLockCalls = 0;
-    win.__wakeLockReleased = 0;
-
-    const fakeWakeLock = {
-      async request(type: string) {
-        if (type === 'screen') {
-          win.__wakeLockCalls = (win.__wakeLockCalls ?? 0) + 1;
-        }
-        return {
-          released: false,
-          type: 'screen',
-          onrelease: null,
-          addEventListener() {},
-          removeEventListener() {},
-          dispatchEvent() {
-            return true;
-          },
-          async release() {
-            win.__wakeLockReleased = (win.__wakeLockReleased ?? 0) + 1;
-          },
-        };
-      },
-    };
-
     try {
       Object.defineProperty(navigator, 'wakeLock', {
         configurable: true,
-        value: fakeWakeLock,
+        value: {
+          async request(type: string) {
+            if (type === 'screen') win.__wakeLockCalls = (win.__wakeLockCalls ?? 0) + 1;
+            return {
+              released: false,
+              type: 'screen',
+              onrelease: null,
+              addEventListener() {},
+              removeEventListener() {},
+              dispatchEvent() {
+                return true;
+              },
+              async release() {},
+            };
+          },
+        },
       });
     } catch {
-      // Fallback if non-configurable
+      // Ignore non-configurable fallback
     }
   });
 
-  await page.clock.install();
+  await page.clock.install({ time: new Date(2026, 11, 3, 14, 0, 0) });
   await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.goto(
-    `/?token=${DEV_TOKEN}&kiosk=1&room=${encodeURIComponent(controllable!.room)}`,
+    `/?token=${DEV_TOKEN}&kiosk=1&room=${encodeURIComponent(target!.room)}`,
   );
 
-  // Navigation chrome hidden & room locked with Kiosk scaling
+  // Navigation chrome hidden, no 墙面终端 or 已连接 when healthy
   await expect(page.locator('.side-rail')).toHaveCount(0);
   await expect(page.locator('.bottom-tabbar')).toHaveCount(0);
-  await expect(page.locator('.conn-pill').first()).toContainText('已连接');
+  await expect(page.locator('.kiosk-v2')).toBeVisible();
+  await expect(page.locator('.kiosk-v2')).not.toContainText('墙面终端');
+  await expect(page.locator('.kiosk-v2')).not.toContainText('已连接');
   await expect
     .poll(() => page.evaluate(() => document.documentElement.dataset.kiosk))
     .toBe('true');
@@ -94,53 +110,197 @@ test('Kiosk mode: Wake Lock, 60s idle screensaver, drift toggle & wake-tap absor
     )
     .toBeGreaterThanOrEqual(1);
 
-  // Verify wall-distance ergonomics: tiles >= 120px tall, corner power button >= 52x52
-  const tileBox = await page.locator('.tile').first().boundingBox();
+  // Ergonomics: edit button & tiles >= 52px / >= 120px tall
+  const editBox = await page.getByRole('button', { name: '编辑' }).boundingBox();
+  expect(editBox?.height ?? 0).toBeGreaterThanOrEqual(52);
+
+  const tileBtn = page.locator('.kiosk-tile', { hasText: target!.name });
+  await expect(tileBtn).toBeVisible();
+  const tileBox = await tileBtn.boundingBox();
   expect(tileBox?.height ?? 0).toBeGreaterThanOrEqual(120);
 
-  const powerBtn = page.getByRole('button', {
-    name: new RegExp(`^(开启|关闭)${escapeRegExp(controllable!.name)}$`),
-  });
-  await expect(powerBtn).toBeVisible();
-  const powerBox = await powerBtn.boundingBox();
-  expect(powerBox).not.toBeNull();
-  expect(powerBox!.width).toBeGreaterThanOrEqual(52);
-  expect(powerBox!.height).toBeGreaterThanOrEqual(52);
+  const initialOn = await tileBtn.getAttribute('data-on');
+  const expectedAfterTap = initialOn === 'true' ? 'false' : 'true';
+  const tapX = tileBox!.x + tileBox!.width / 2;
+  const tapY = tileBox!.y + tileBox!.height / 2;
 
-  const initialPressed = await powerBtn.getAttribute('aria-pressed');
-  const expectedAfterToggle = initialPressed === 'true' ? 'false' : 'true';
-  const tapX = powerBox!.x + powerBox!.width / 2;
-  const tapY = powerBox!.y + powerBox!.height / 2;
-
-  // Step 61s in 26s increments with brief real waits so real WS ping/pong stays healthy
-  await page.clock.fastForward(26_000);
-  await page.waitForTimeout(100);
-  await page.clock.fastForward(26_000);
-  await page.waitForTimeout(100);
-  await page.clock.fastForward(9_000);
+  // Step 121s in <=25s increments (default idle_s = 120s) to trigger screensaver cleanly
+  for (let elapsed = 0; elapsed < 121_000; elapsed += 25_000) {
+    const step = Math.min(25_000, 121_000 - elapsed);
+    await page.clock.fastForward(step);
+    await page.waitForTimeout(60);
+  }
 
   const screensaver = page.locator('.kiosk-screensaver');
   await expect(screensaver).toBeVisible();
   await expect(screensaver.locator('.screensaver-clock')).toHaveText(/^\d{2}:\d{2}$/);
-  await expect(screensaver.locator('.screensaver-env')).toContainText('°C');
 
-  // Drift control works without dismissing screensaver
-  const driftBtn = screensaver.getByRole('button', { name: '暂停漂移' });
-  await driftBtn.click();
-  await expect(screensaver).toBeVisible();
-  await expect(screensaver.getByRole('button', { name: '恢复漂移' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-
-  // Tap directly over the underlying power button coordinates -> must wake WITHOUT toggling device!
+  // Wake tap over tile coordinates wakes screensaver WITHOUT toggling the device
   await page.mouse.click(tapX, tapY);
   await expect(screensaver).toHaveCount(0);
-  // Advance past 450ms safety window (page.clock is installed so virtual timers need fastForward)
   await page.clock.fastForward(500);
-  await expect(powerBtn).toHaveAttribute('aria-pressed', initialPressed ?? 'false');
+  await expect(tileBtn).toHaveAttribute('data-on', initialOn ?? 'false');
 
-  // Next tap after waking toggles the device normally
-  await page.mouse.click(tapX, tapY);
-  await expect(powerBtn).toHaveAttribute('aria-pressed', expectedAfterToggle);
+  // Single short tap toggles the device
+  await tileBtn.click();
+  await expect(tileBtn).toHaveAttribute('data-on', expectedAfterTap);
+
+  // Restore original state before long-press check
+  await tileBtn.click();
+  await expect(tileBtn).toHaveAttribute('data-on', initialOn ?? 'false');
+
+  // Long-press on tile enters device detail without toggling
+  await page.mouse.move(tapX, tapY);
+  await page.mouse.down();
+  await page.clock.fastForward(560);
+  await page.mouse.up();
+  await page.waitForURL(new RegExp(`/device/${escapeRegExp(target!.alias)}`));
+});
+
+test('Kiosk v2 edit mode: remove device, add cross-room device & reading, sync to second tablet & reset default', async ({
+  browser,
+  request,
+}) => {
+  await request.delete(`${BACKEND_URL}/api/kiosk/living_room`, {
+    headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+  });
+
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  const pageA = await ctxA.newPage();
+  const pageB = await ctxB.newPage();
+
+  try {
+    await pageA.setViewportSize({ width: 1280, height: 800 });
+    await pageB.setViewportSize({ width: 1280, height: 800 });
+
+    await pageA.goto(`/?token=${DEV_TOKEN}&kiosk=1&room=living_room`);
+    await pageB.goto(`/?token=${DEV_TOKEN}&kiosk=1&room=living_room`);
+
+    await expect(pageA.locator('.kiosk-v2')).toContainText('吸顶灯');
+    await expect(pageB.locator('.kiosk-v2')).toContainText('装饰灯');
+    await expect(pageB.locator('.kiosk-v2')).not.toContainText('床头灯');
+
+    // Enter edit mode on Tablet A
+    await pageA.getByRole('button', { name: '编辑' }).click();
+    await expect(pageA.locator('.kiosk-editbar')).toBeVisible();
+
+    // Remove 装饰灯
+    await pageA.getByRole('button', { name: '移除设备 装饰灯' }).click();
+
+    // Add cross-room device 床头灯 (from bedroom)
+    await pageA.getByRole('button', { name: '添加设备' }).click();
+    await pageA.getByRole('button', { name: /床头灯/ }).click();
+
+    // Add outdoor temperature reading
+    await pageA.getByRole('button', { name: '读数' }).click();
+    await pageA.getByRole('button', { name: /室外温度/ }).click();
+
+    // Save layout -> Tablet B syncs within 1-2s via WS kiosk message
+    await pageA.getByRole('button', { name: '完成' }).click();
+    await expect(pageA.locator('.kiosk-editbar')).toHaveCount(0);
+
+    await expect(pageB.locator('.kiosk-devices')).not.toContainText('装饰灯', { timeout: 2000 });
+    await expect(pageB.locator('.kiosk-devices')).toContainText('床头灯', { timeout: 2000 });
+    await expect(pageB.locator('.readings-grid')).toContainText('室外温度', { timeout: 2000 });
+
+    // Restore default on Tablet A with confirmation -> Tablet B reverts
+    await pageA.getByRole('button', { name: '编辑' }).click();
+    await pageA.getByRole('button', { name: '恢复默认' }).click();
+    await expect(pageA.getByRole('dialog')).toContainText('恢复房间默认布局');
+    await pageA.getByRole('button', { name: '确认恢复' }).click();
+
+    await expect(pageB.locator('.kiosk-devices')).toContainText('装饰灯', { timeout: 2000 });
+    await expect(pageB.locator('.kiosk-devices')).not.toContainText('床头灯', { timeout: 2000 });
+  } finally {
+    await request.delete(`${BACKEND_URL}/api/kiosk/living_room`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+    });
+    await ctxA.close();
+    await ctxB.close();
+  }
+});
+
+test('Kiosk v2 wallpaper upload, signed URL slideshow & night_dim warm clock', async ({
+  page,
+  request,
+}) => {
+  await cleanupWallpapers(request);
+  await request.delete(`${BACKEND_URL}/api/kiosk/living_room`, {
+    headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+  });
+
+  const wp1 = makeGradientPng(160, 100, [240, 178, 122], [35, 24, 32]);
+  const wp2 = makeGradientPng(160, 100, [92, 168, 185], [22, 34, 42]);
+
+  try {
+    await page.clock.install({ time: new Date(2026, 11, 3, 14, 0, 0) });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`/?token=${DEV_TOKEN}&kiosk=1&room=living_room`);
+    await expect(page.locator('.kiosk-v2')).toBeVisible();
+
+    await page.getByRole('button', { name: '编辑' }).click();
+    await page.getByRole('button', { name: '屏保与壁纸' }).click();
+
+    await page.getByRole('button', { name: '壁纸轮播' }).click();
+    await page.locator('#kiosk-idle-input').fill('30');
+    await page.locator('#kiosk-interval-input').fill('15');
+
+    // Upload 2 photos using the hidden file input
+    await page.locator('input[type="file"]').setInputFiles([
+      { name: 'sunset.png', mimeType: 'image/png', buffer: wp1 },
+      { name: 'ocean.png', mimeType: 'image/png', buffer: wp2 },
+    ]);
+
+    await expect(page.locator('.wp-card')).toHaveCount(2, { timeout: 5000 });
+    const firstImgSrc = await page.locator('.wp-card img.wp-thumb').first().getAttribute('src');
+    expect(firstImgSrc).toMatch(/^\/api\/wallpapers\/.+\?exp=\d+&sig=/);
+    expect(firstImgSrc).not.toContain('token=');
+
+    await page.getByRole('button', { name: '完成设置' }).click();
+    await page.getByRole('button', { name: '完成' }).click();
+    await expect(page.locator('.kiosk-editbar')).toHaveCount(0);
+
+    // Idle 31s -> wallpaper screensaver activates
+    await page.clock.fastForward(20_000);
+    await page.waitForTimeout(60);
+    await page.clock.fastForward(11_000);
+
+    const saver = page.locator('.kiosk-screensaver');
+    await expect(saver).toBeVisible();
+    await expect(saver).toHaveAttribute('data-mode', 'wallpaper');
+    await expect(saver.locator('.wallpaper-dot')).toHaveCount(2);
+    await expect(saver.locator('img[alt="sunset.png"]')).toBeVisible();
+    const activeSrc1 = await saver.locator('img[alt="sunset.png"]').getAttribute('src');
+    expect(activeSrc1).not.toContain('token=');
+
+    // Advance 15s + settle crossfade -> transitions to second wallpaper ocean.png
+    await page.clock.fastForward(15_200);
+    await expect(saver.locator('img[alt="ocean.png"]')).toBeVisible();
+    const activeSrc2 = await saver.locator('img[alt="ocean.png"]').getAttribute('src');
+    expect(activeSrc2).not.toBe(activeSrc1);
+    expect(activeSrc2).not.toContain('token=');
+
+    // Wake and test night_dim hour (23:30)
+    await saver.click();
+    await expect(saver).toHaveCount(0);
+
+    // Advance clock by 9h30m to 23:30 so circadian refresh marks isNight = true
+    await page.clock.setSystemTime(new Date(2026, 11, 3, 23, 30, 0));
+    await page.clock.fastForward(61_000);
+    await page.clock.fastForward(20_000);
+    await page.waitForTimeout(60);
+    await page.clock.fastForward(11_000);
+
+    await expect(saver).toBeVisible();
+    await expect(saver).toHaveAttribute('data-night', 'true');
+    await expect(saver).toHaveAttribute('data-mode', 'clock');
+    await expect(saver.locator('img.wallpaper-img')).toHaveCount(0);
+    await expect(saver.locator('.screensaver-clock')).toHaveText(/^23:3\d$/);
+  } finally {
+    await request.delete(`${BACKEND_URL}/api/kiosk/living_room`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+    });
+    await cleanupWallpapers(request);
+  }
 });

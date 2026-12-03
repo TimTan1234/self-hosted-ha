@@ -539,3 +539,59 @@ export interface VehicleDevice extends DeviceBase {
 - 灯具样式（吸顶灯/灯带/挂灯…，§ lightFixture）只在 `display_as ?? type` 为 `light` 时出现。
 - UI：设备详情页在改名、房间旁边加“显示为”选择；`display_overridden` 为 true 时显示“恢复默认”。
 - 验收：把 MOES 灯设为风扇后，所有浏览器 1 秒内显示风扇画面且开关可用；恢复默认后回到灯；Vitest 覆盖“视觉按 display_as、控件按 type”。
+
+### 13.11 场景自动触发（2026-12-03 新增）
+完整规则见 `backend/README.md` 的 scene auto 段落。场景对象新增两个字段：
+
+```
+auto: null | {
+  enabled: boolean,
+  triggers: [                                   // 1–10 个，任一满足即触发（OR）
+    {device, kind: "state", to: boolean|string, for_minutes?: 0–1440},
+    {device, kind: "above"|"below", value: number, attr?: string, for_minutes?: 0–1440}
+  ],
+  conditions: {                                 // 全部满足才执行（AND），都可省略
+    between?: {from: "HH:MM", to: "HH:MM"},     // 可跨午夜；from ≠ to
+    days?: [1–7],                               // 跨午夜时段按开始那天算
+    devices?: [{device, kind, to?|value?, attr?}]   // 最多 5 个
+  },
+  cooldown_minutes: 0–1440                      // 默认 5
+}
+auto_status: null | {last_fired, last_result: "ok"|"error", last_error}   // 仅内存，重启后为 null
+```
+
+- **PUT 时不带 `auto` 键 = 保留原设置；`"auto": null` = 清除。** 现有场景编辑器保存时必须带上（或省略）`auto`，不能误传 null 把自动触发清掉。
+- 编辑器 UI：场景编辑器底部新增“自动触发”区：总开关；触发条件列表（选设备 → 按设备类型给“状态等于”或“高于/低于 + 数值”，可选“持续 N 分钟”）；限制条件（时间段、星期、其他设备状态）；冷却时间。
+- 哪些设备/字段可用数值比较由后端校验（例如温度、湿度、PM2.5、光照、功率、电量、灯的亮度）；422 的 `detail` 形如 `auto.triggers[0]: ...`，显示在对应行。状态值：开关/灯/风扇/二元传感器用布尔（显示为“开/关”“有人/无人”“打开/关闭”等），其他用字符串。
+- 场景卡片：`auto.enabled` 时显示“自动”标记与触发摘要（例如“游戏室无人 10 分钟”）；`auto_status` 显示上次自动执行时间与失败原因。WS `scenes` 消息在每次自动执行后推送。
+- 自动触发的场景不会连锁触发其他场景（后端规定），无需前端处理。自动触发规则不会出现在自动化页面。
+- 验收：在 UI 里给“离开游戏室”加“存在传感器 = 无人，持续 10 分钟”并保存，另一个浏览器 1 秒内看到“自动”标记；只改场景名字后自动触发仍在；Vitest 覆盖触发条件表单（状态/数值切换、校验错误显示）。
+
+### 13.12 壁挂终端 v2：模块化布局 + 壁纸屏保（2026-12-03 新增，用户已确认方向）
+设计预览（已确认）：`frontend/wireframes/kiosk-v2-preview.html`（`#edit` / `#wall` / `#night`）与同目录 `kiosk-v2-{day,edit,wallpaper,night}.png`。实现按 DESIGN.md 的 token，不照抄预览里的内联值；预览中的山景只是壁纸占位。完整接口见 `backend/README.md` 的 kiosk 段落。
+
+**布局（横屏平板，`?kiosk=1&room=<id>`）**
+- 左 40%：房间名 + “编辑”按钮；日期；大号时钟；读数（`readings`，最多 6 个，数值 + 单位 + 标签；PM2.5 按等级着色；二元传感器显示“有人/无人”“开/关”等）；下一个相关定时（从 `GET /api/schedules` 取：目标是本布局场景或本布局设备、已启用、`next_run` 最早的一条，显示“HH:MM 自动运行「名称」”）；底部场景大按钮（`scenes`）+ 固定的“本房间全关”（关闭本布局 `tiles` 里所有开着的设备）。
+- 右 60%：设备大方块（`tiles`，按顺序）。整块点击 = 开/关（乐观更新，按现有动作流程）；长按 = 进入设备详情。开着时用设备自身色调发光（灯按色温/颜色），关着为暗色。奇数个时最后一块占满整行。`display_as` 决定图标与色调（§13.10）。
+- 顶部不显示“墙面终端”“已连接”；断线/离线才显示明确提示。所有点击区 ≥ 52px，字号按 2–3 m 视距。
+
+**编辑模式**
+- “编辑”进入：每个设备、读数、场景右上角出现移除按钮；每组末尾出现虚线“+ 添加”（设备可选任意房间的设备，读数只列可用的数值/二元传感器字段，场景列全部场景）。设备方块支持拖动排序。底部浮动工具条：“屏保与壁纸”“恢复默认”（`DELETE /api/kiosk/{room}`，需确认）“完成”（`PUT /api/kiosk/{room}`）。
+- 默认布局 `customized:false` 由后端实时生成；保存后才固定。422 的 `detail` 逐项显示。
+- 同步：WS `{"type":"kiosk","room","layout"}` 推送后替换本地布局；设备换房间不会推送 kiosk 消息，收到 `device_update` 且 `room` 变化时对未自定义的布局重新 `GET`。
+
+**屏保**
+- `screensaver: {mode: "clock"|"wallpaper", wallpapers: [id], interval_s, night_dim, idle_s}`。无操作 `idle_s` 秒后进入；轻触任意处返回控制页（这一次轻触不触发设备动作）。
+- 时钟模式：保留现有防烧屏漂移时钟。
+- 壁纸模式：照片铺满（`object-fit: cover`），左下角时间、日期与前两个读数，底部渐变暗角保证文字对比度；多张按 `interval_s` 交叉淡入轮播（`prefers-reduced-motion` 时直接切换）；右下角圆点表示进度。
+- `night_dim` 为 true 时 22:00–07:00 改用暖色低亮度时钟（预览 `#night`），不显示照片。
+- 图片地址：直接用壁纸对象里的 `url`（后端签名地址，24 小时有效，不含令牌；`GET /api/wallpapers` 或 `GET /api/wallpapers/{id}/info` 会返回新的）。**不要**拼 `?token=`（壁纸接口会拒绝）。地址过期（401）时重新拉列表。预加载下一张。
+
+**屏保与壁纸设置面板**（编辑模式内）
+- 模式切换、进入屏保时间、轮播间隔、夜间调暗开关。
+- 壁纸库：`GET /api/wallpapers` 缩略网格；上传 `POST /api/wallpapers?name=<文件名>`，请求体直接是文件（`Content-Type` 用文件的 MIME，不用 multipart），仅 JPG/PNG/WebP，≤ 10 MB（前端先校验，后端 413/415/409 提示）；勾选哪些用于本房间轮播；删除壁纸需确认（会从所有房间移除）。
+
+**验收**
+- 在终端上删除一个设备、添加另一个房间的设备、添加一个读数并保存，同房间另一台平板 1 秒内同步；恢复默认有效。
+- 上传两张照片并选为壁纸，空闲后进入轮播；夜间时段显示暖色时钟。
+- Vitest：布局编辑状态机、上传前校验、下一个定时的选择逻辑；Playwright：1280×800 深浅色截图（控制页、编辑、壁纸屏保、夜间）。

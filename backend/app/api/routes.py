@@ -418,7 +418,7 @@ async def list_automations(request: Request) -> list[dict[str, Any]]:
 @router.post("/automations/{name}/enable")
 async def enable_automation(name: str, request: Request) -> dict[str, Any]:
     engine = _engine(request)
-    if name not in engine.runtimes:
+    if name not in engine.runtimes or engine.runtimes[name].rule.hidden:
         raise HTTPException(404, f"unknown automation '{name}'")
     return await engine.set_enabled(name, True)
 
@@ -426,7 +426,7 @@ async def enable_automation(name: str, request: Request) -> dict[str, Any]:
 @router.post("/automations/{name}/disable")
 async def disable_automation(name: str, request: Request) -> dict[str, Any]:
     engine = _engine(request)
-    if name not in engine.runtimes:
+    if name not in engine.runtimes or engine.runtimes[name].rule.hidden:
         raise HTTPException(404, f"unknown automation '{name}'")
     return await engine.set_enabled(name, False)
 
@@ -434,7 +434,7 @@ async def disable_automation(name: str, request: Request) -> dict[str, Any]:
 @router.post("/automations/{name}/run")
 async def run_automation(name: str, request: Request) -> JSONResponse:
     engine = _engine(request)
-    if name not in engine.runtimes:
+    if name not in engine.runtimes or engine.runtimes[name].rule.hidden:
         raise HTTPException(404, f"unknown automation '{name}'")
     res = await engine.run_manual(name)
     return JSONResponse(

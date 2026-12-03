@@ -38,6 +38,7 @@ from app.automations.base import (
     TimeTrigger,
     _UNSET,
     compared_value,
+    trigger_value,
     matches,
     rules_from_registry,
 )
@@ -191,6 +192,7 @@ class AutomationEngine:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._state_waits: dict[str, set[Callable[[], None]]] = {}
         self._timers: dict[tuple[str, int], Any] = {}  # for_ timers
+        self._preds: dict[tuple[str, int], bool] = {}  # last real predicate of scene (norm) triggers
         self._expired: set[tuple[str, int]] = set()  # for_ timers that expired while HA was disconnected
         self._jobs: dict[tuple[str, int], dict[str, Any]] = {}  # bookkeeping of scheduled time jobs
         self._sun_pending: dict[tuple[str, int], tuple[datetime, datetime]] = {}  # (base, fire)
@@ -207,7 +209,7 @@ class AutomationEngine:
             log.error("duplicate rule name '%s' (%s): ignored", rule.name, rule.module)
             return None
         rt = RuleRuntime(
-            rule, enabled=self._enabled_overrides.get(rule.name, rule.enabled_default),
+            rule, enabled=rule.enabled_default if rule.hidden else self._enabled_overrides.get(rule.name, rule.enabled_default),
             load_error=self._validate(rule),
         )
         self.runtimes[rule.name] = rt
@@ -216,6 +218,8 @@ class AutomationEngine:
         return rt
 
     def _validate(self, rule: Rule) -> str | None:
+        if rule.name.startswith("auto:") and not rule.hidden:
+            return "rule names starting with 'auto:' are reserved for scene auto-run"
         for alias in sorted(rule.referenced_aliases()):
             if self.mapper.get(alias) is None:
                 return f"unknown device alias '{alias}'"
@@ -237,6 +241,32 @@ class AutomationEngine:
                             f"on_state attr is a business state key: {', '.join(sorted(keys))}"
                         )
         return None
+
+    async def replace_rule(self, name: str, rule: Rule | None) -> None:
+        """Add, replace or (``rule=None``) remove one rule at runtime without touching the others."""
+        if rule is not None and not rule.hidden:
+            raise ValueError("replace_rule only manages hidden rules")
+        async with self._control_lock:
+            old = self.runtimes.get(name)
+            carry = None
+            if old is not None:
+                if not old.rule.hidden:
+                    if old.load_error is None:
+                        log.error("rule name '%s' is taken by a Python rule: not replaced", name)
+                        return
+                    log.warning("rejected Python rule '%s' gives way to the scene auto rule", name)
+                    del self.runtimes[name]  # it never runs; the name belongs to the scene rule
+                else:
+                    carry = old.last_start  # cooldown survives an edit
+                    await self._retire_rule(old)
+            if rule is None:
+                return
+            rt = self._register_rule(rule)
+            if rt is not None:
+                rt.last_start = carry
+            if rt is not None and rt.load_error is None and self._started:
+                self._resume_holds([rt])
+                await self._sync_ha_triggers(rt)
 
     def _active(self):
         return [rt for rt in self.runtimes.values() if rt.load_error is None]
@@ -315,7 +345,7 @@ class AutomationEngine:
             persisted = {}
         self._enabled_overrides.update(persisted)
         for name, enabled in self._enabled_overrides.items():
-            if name in self.runtimes:
+            if name in self.runtimes and not self.runtimes[name].rule.hidden:
                 self.runtimes[name].enabled = enabled
         self._unsub = self.bus.subscribe("state_changed", self.handle_state_changed)
         if self._scheduler is None:
@@ -392,6 +422,8 @@ class AutomationEngine:
 
         name = rt.rule.name
         del self.runtimes[name]
+        for key in [k for k in self._preds if k[0] == name]:
+            del self._preds[key]
         self._cancel_pending(rt)
         if self._started:
             for idx, trigger in enumerate(rt.rule.triggers):
@@ -415,6 +447,7 @@ class AutomationEngine:
         """Wait for rule runs in progress (pending timers / debounces are not awaited)."""
         while self._tasks:
             await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            await asyncio.sleep(0)  # let done-callbacks drop finished tasks (else this can busy-loop)
 
     # ------------------------------------------------------------------ introspection / control
     def describe(self, rt: RuleRuntime) -> dict[str, Any]:
@@ -435,11 +468,11 @@ class AutomationEngine:
         }
 
     def list(self) -> list[dict[str, Any]]:
-        return [self.describe(rt) for rt in sorted(self.runtimes.values(), key=lambda r: r.rule.name)]
+        return [self.describe(rt) for rt in sorted(self.runtimes.values(), key=lambda r: r.rule.name) if not rt.rule.hidden]
 
     def get(self, name: str) -> dict[str, Any] | None:
         rt = self.runtimes.get(name)
-        return self.describe(rt) if rt else None
+        return self.describe(rt) if rt and not rt.rule.hidden else None
 
     async def set_enabled(self, name: str, enabled: bool) -> dict[str, Any]:
         async with self._control_lock:
@@ -447,6 +480,8 @@ class AutomationEngine:
 
     async def _set_enabled(self, name: str, enabled: bool) -> dict[str, Any]:
         rt = self.runtimes[name]  # KeyError -> 404 in the API
+        if rt.rule.hidden:
+            raise KeyError(name)
         rt.enabled = enabled
         self._enabled_overrides[name] = enabled
         if not enabled:
@@ -465,6 +500,8 @@ class AutomationEngine:
     async def run_manual(self, name: str) -> RunResult:
         """Run a rule now, bypassing enabled state, debounce, throttle and conditions."""
         rt = self.runtimes[name]
+        if rt.rule.hidden:
+            raise KeyError(name)
         if rt.load_error is not None:
             return RunResult(name, "manual", False, rt.load_error)
         return await self._spawn(rt, self._execute(rt, "manual", None, manual=True))
@@ -606,9 +643,57 @@ class AutomationEngine:
                     if isinstance(trig, StateTrigger) and trig.alias == alias:
                         self._on_state_trigger(rt, idx, trig, entity_id, old_s, new_s, p, sync)
 
-    def _on_state_trigger(self, rt, idx, trig, entity_id, old_s, new_s, p, sync=False) -> None:
+    def _on_norm_trigger(self, rt, idx, trig, entity_id, old_s, new_s, p, sync) -> None:
+        """Scene auto triggers: fire when the predicate goes False -> True across real values.
+
+        Unavailable / indeterminate values (``norm`` returns None) change nothing (neither the remembered predicate
+        nor a pending hold). A snapshot with an unchanged predicate keeps/re-arms nothing."""
         key = (rt.rule.name, idx)
-        old_v, new_v = compared_value(old_s, trig.attr), compared_value(new_s, trig.attr)
+        if not new_s.get("available"):
+            return
+        new_p = trig.norm(compared_value(new_s, trig.attr))
+        if new_p is None:
+            return
+        prev = self._preds.get(key)
+        if prev is None and not sync and old_s.get("available"):
+            prev = trig.norm(compared_value(old_s, trig.attr))
+        self._preds[key] = new_p
+        fire_expired = key in self._expired
+        self._expired.discard(key)
+        if not new_p:
+            timer = self._timers.pop(key, None)
+            if timer is not None:
+                timer.cancel()
+            return
+        if not rt.enabled:
+            return
+        if prev is True:
+            if not (sync and fire_expired):
+                return  # unchanged: a pending hold keeps running, a completed one stays completed
+        elif prev is None:
+            return  # first value we ever see for this trigger: never fires and never arms a hold
+        origin = None if sync else p.get("origin")
+        if any(fnmatch.fnmatchcase(origin or "physical", pat) for pat in trig.ignore_origins):
+            return
+        event = StateEvent(
+            trig.alias, entity_id, prev, new_p, old_s, new_s, origin, p.get("context_id"), p.get("user_id")
+        )
+        summary = trig.summary()
+        timer = self._timers.pop(key, None)
+        if timer is not None:
+            timer.cancel()
+        if sync and prev is True:  # hold elapsed while the driver was blind
+            self._dispatch(rt, summary, event)
+        elif trig.for_:
+            self._timers[key] = self.clock.call_later(trig.for_, lambda: self._after_for(key, rt, trig, summary, event))
+        elif not sync:
+            self._dispatch(rt, summary, event)
+
+    def _on_state_trigger(self, rt, idx, trig, entity_id, old_s, new_s, p, sync=False) -> None:
+        if trig.norm is not None:
+            return self._on_norm_trigger(rt, idx, trig, entity_id, old_s, new_s, p, sync)
+        key = (rt.rule.name, idx)
+        old_v, new_v = trigger_value(trig, old_s), trigger_value(trig, new_s)
         changed = p.get("old_state") is not None and old_v != new_v
         if sync:
             # snapshot never fires a plain change; for_ rules with a plain `to` resume from HA's last_changed
@@ -639,7 +724,7 @@ class AutomationEngine:
         if not (matches(trig.from_, old_v) and matches(trig.to, new_v)):
             return
         delay = trig.for_
-        if sync and trig.attr is None:  # last_changed tracks the primary state only; attr rules hold afresh
+        if sync and trig.attr is None and trig.norm is None:  # last_changed tracks the primary state only; attr rules hold afresh
             last_changed = getattr(p["new_state"], "last_changed", None)
             if last_changed:
                 delay = trig.for_ - (self.clock.now().timestamp() - last_changed)
@@ -664,7 +749,7 @@ class AutomationEngine:
             self._expired.add(key)
             return
         cur = self.store.device_state(trig.alias) or {}
-        if not cur.get("available") or not matches(trig.to, compared_value(cur, trig.attr)):
+        if not cur.get("available") or not matches(trig.to, trigger_value(trig, cur)):
             return
         self._dispatch(rt, summary, event)
 
@@ -776,6 +861,8 @@ class AutomationEngine:
             rt.error_count += 1
         result = RunResult(rule.name, summary, error is None, error, round(duration_ms, 1))
         item = None
+        if rule.hidden:
+            return result
         if self.db is not None:
             try:
                 item = await log_activity_bounded(

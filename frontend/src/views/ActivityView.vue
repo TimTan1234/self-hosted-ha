@@ -8,18 +8,21 @@ import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useActivityStore } from '@/stores/activity';
 import { useAutomationsStore } from '@/stores/automations';
 import { useDevicesStore } from '@/stores/devices';
+import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
 import { useSchedulesStore } from '@/stores/schedules';
-import { formatActionChinese } from '@/utils/deviceMeta';
+import { formatActionChinese, formatDisplayAs } from '@/utils/deviceMeta';
 
 const activityStore = useActivityStore();
 const automationsStore = useAutomationsStore();
 const devicesStore = useDevicesStore();
+const roomsStore = useRoomsStore();
 const scenesStore = useScenesStore();
 const schedulesStore = useSchedulesStore();
 
 function formatSource(source: string): string {
   if (source.startsWith('user:')) return '你';
+  if (source.startsWith('auto:')) return '自动触发';
   if (source.startsWith('scene:')) {
     const scId = source.slice(6);
     const scName = scenesStore.scenes.find((s) => s.id === scId)?.name ?? scId;
@@ -44,10 +47,28 @@ const SCENE_EDIT_LABELS: Record<string, string> = {
   reorder: '调整场景顺序',
 };
 
+const KIOSK_EDIT_LABELS: Record<string, string> = {
+  update: '壁挂终端布局保存',
+  reset: '壁挂终端恢复默认',
+  wallpaper_add: '上传壁纸',
+  wallpaper_delete: '删除壁纸',
+};
+
 function targetTitle(item: ActivityItem): string {
   if (item.kind === 'scene') {
     const scName = scenesStore.scenes.find((s) => s.id === item.action)?.name ?? item.action;
     return `执行场景 · ${scName}`;
+  }
+  if (item.kind === 'scene_auto') {
+    const scName = scenesStore.scenes.find((s) => s.id === item.action)?.name ?? item.action;
+    const trig = typeof item.params?.trigger === 'string' ? item.params.trigger : '';
+    return trig ? `自动执行场景 · ${scName}（${trig}）` : `自动执行场景 · ${scName}`;
+  }
+  if (item.kind === 'kiosk_edit') {
+    const label = KIOSK_EDIT_LABELS[item.action] ?? item.action;
+    const roomId = typeof item.params?.room === 'string' ? item.params.room : '';
+    const roomName = roomId ? (roomsStore.roomById(roomId)?.name ?? roomId) : '';
+    return roomName ? `${label} · ${roomName}` : label;
   }
   if (item.kind === 'automation') {
     const ruleName = item.source.startsWith('rule:') ? item.source.slice(5) : item.action;
@@ -64,6 +85,15 @@ function targetTitle(item: ActivityItem): string {
   if (item.kind === 'rename') {
     const newName = typeof item.params?.name === 'string' ? item.params.name : '';
     return `${devName} · ${newName ? `重命名为「${newName}」` : '恢复默认名称'}`;
+  }
+  if (item.kind === 'move_room') {
+    const roomId = typeof item.params?.room === 'string' ? item.params.room : '';
+    const roomName = roomId ? (roomsStore.roomById(roomId)?.name ?? roomId) : '';
+    return `${devName} · ${roomName ? `移至房间「${roomName}」` : '调整房间'}`;
+  }
+  if (item.kind === 'display') {
+    const displayAs = typeof item.params?.display_as === 'string' ? item.params.display_as : '';
+    return `${devName} · ${displayAs ? `显示为「${formatDisplayAs(displayAs)}」` : '恢复默认显示类型'}`;
   }
   if (item.kind === 'schedule' && item.action.startsWith('scene:')) {
     const scId = item.action.slice(6);

@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
+import { makeGradientPng } from './pngFixture';
 
 const BACKEND_URL = 'http://127.0.0.1:8001';
 const DEV_TOKEN = 'dev-token';
@@ -182,35 +183,114 @@ test('capture responsive Dark and Light screenshots for M3', async ({ page, requ
     path: `${SCREENSHOT_DIR}/stage-purifier-card-off.png`,
   });
 
-  // Kiosk mode & screensaver screenshots (M4)
+  // Kiosk v2 screenshots (1280x800 dark & light: control, edit, wallpaper screensaver, night)
   const kioskRoomId = firstLight?.room ?? devices[0]?.room ?? 'living_room';
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`/?token=${DEV_TOKEN}&kiosk=1&room=${encodeURIComponent(kioskRoomId)}`);
-  await page.evaluate(() => {
-    window.localStorage.setItem('ha_theme', 'dark');
-  });
-  await page.goto(`/?kiosk=1&room=${encodeURIComponent(kioskRoomId)}`, { waitUntil: 'networkidle' });
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.kiosk)).toBe('true');
-  await expect(page.locator('.conn-pill').first()).toContainText('已连接');
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-room-1280-dark.png` });
+  const wp1 = makeGradientPng(640, 400, [240, 178, 122], [35, 24, 32]);
+  const wp2 = makeGradientPng(640, 400, [82, 146, 168], [20, 30, 38]);
 
-  await page.getByRole('button', { name: '时钟屏保' }).click();
-  await expect(page.locator('.kiosk-screensaver')).toBeVisible();
-  await page.evaluate(() => {
-    document.documentElement.dataset.circadian = 'day';
-    const el = document.querySelector('.kiosk-screensaver');
-    if (el) el.setAttribute('data-night', 'false');
+  const uploadRes1 = await request.post(`${BACKEND_URL}/api/wallpapers?name=sunset.png`, {
+    headers: { Authorization: `Bearer ${DEV_TOKEN}`, 'Content-Type': 'image/png' },
+    data: wp1,
   });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-screensaver-1280-dark.png` });
+  const wpItem1 = (await uploadRes1.json()) as { id: string };
+  const uploadRes2 = await request.post(`${BACKEND_URL}/api/wallpapers?name=twilight.png`, {
+    headers: { Authorization: `Bearer ${DEV_TOKEN}`, 'Content-Type': 'image/png' },
+    data: wp2,
+  });
+  const wpItem2 = (await uploadRes2.json()) as { id: string };
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.circadian = 'night';
-    const el = document.querySelector('.kiosk-screensaver');
-    if (el) el.setAttribute('data-night', 'true');
-  });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-screensaver-1280-night.png` });
+  try {
+    const defaultLayout = (await (
+      await request.get(`${BACKEND_URL}/api/kiosk/${encodeURIComponent(kioskRoomId)}`, {
+        headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+      })
+    ).json()) as {
+      tiles: string[];
+      readings: Array<{ device: string; attr?: string | null }>;
+      scenes: string[];
+    };
+
+    await request.put(`${BACKEND_URL}/api/kiosk/${encodeURIComponent(kioskRoomId)}`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+      data: {
+        tiles: defaultLayout.tiles,
+        readings: [
+          { device: 'outdoor.temp', attr: null },
+          { device: 'outdoor.humidity', attr: null },
+          ...defaultLayout.readings,
+        ].slice(0, 6),
+        scenes: defaultLayout.scenes,
+        screensaver: {
+          mode: 'wallpaper',
+          wallpapers: [wpItem1.id, wpItem2.id],
+          interval_s: 30,
+          night_dim: true,
+          idle_s: 30,
+        },
+      },
+    });
+
+    await page.clock.install({ time: new Date(2026, 11, 3, 21, 46, 0) });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    for (const theme of ['dark', 'light'] as const) {
+      await page.clock.setSystemTime(new Date(2026, 11, 3, 21, 46, 0));
+      await page.goto(`/?token=${DEV_TOKEN}&kiosk=1&room=${encodeURIComponent(kioskRoomId)}`);
+      await page.evaluate((t) => {
+        window.localStorage.setItem('ha_theme', t);
+      }, theme);
+      await page.goto(`/?kiosk=1&room=${encodeURIComponent(kioskRoomId)}`, {
+        waitUntil: 'networkidle',
+      });
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+        .toBe(theme);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.dataset.kiosk))
+        .toBe('true');
+      await expect(page.locator('.kiosk-v2')).toBeVisible();
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-v2-control-1280-${theme}.png` });
+
+      // Edit mode screenshot
+      await page.getByRole('button', { name: '编辑' }).click();
+      await expect(page.locator('.kiosk-editbar')).toBeVisible();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-v2-edit-1280-${theme}.png` });
+
+      await page.getByRole('button', { name: '取消' }).click();
+      await expect(page.locator('.kiosk-editbar')).toHaveCount(0);
+
+      // Wallpaper screensaver screenshot (daytime hour)
+      await page.clock.setSystemTime(new Date(2026, 11, 3, 14, 20, 0));
+      await page.clock.fastForward(61_000);
+      await page.clock.fastForward(20_000);
+      await page.waitForTimeout(60);
+      await page.clock.fastForward(11_000);
+      await expect(page.locator('.kiosk-screensaver[data-mode="wallpaper"]')).toBeVisible();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-v2-wallpaper-1280-${theme}.png` });
+
+      // Night warm clock screenshot (night hour 23:42)
+      await page.clock.setSystemTime(new Date(2026, 11, 3, 23, 42, 0));
+      await page.clock.fastForward(61_000);
+      await expect(page.locator('.kiosk-screensaver[data-night="true"]')).toBeVisible();
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-v2-night-1280-${theme}.png` });
+
+      // Wake up before next theme iteration
+      await page.locator('.kiosk-screensaver').click();
+      await expect(page.locator('.kiosk-screensaver')).toHaveCount(0);
+    }
+  } finally {
+    await request.delete(`${BACKEND_URL}/api/kiosk/${encodeURIComponent(kioskRoomId)}`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+    });
+    await request.delete(`${BACKEND_URL}/api/wallpapers/${encodeURIComponent(wpItem1.id)}`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+    });
+    await request.delete(`${BACKEND_URL}/api/wallpapers/${encodeURIComponent(wpItem2.id)}`, {
+      headers: { Authorization: `Bearer ${DEV_TOKEN}` },
+    });
+  }
 });

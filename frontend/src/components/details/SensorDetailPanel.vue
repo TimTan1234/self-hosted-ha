@@ -59,16 +59,9 @@ const formattedTimestamp = computed(() => {
 
 <style scoped>
 .detail-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-5);
-}
-
-@media (min-width: 900px) {
-  .detail-layout {
-    grid-template-columns: 0.9fr 1.1fr;
-    align-items: start;
-  }
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .sensor-readout-card {

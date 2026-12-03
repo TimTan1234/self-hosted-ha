@@ -13,39 +13,90 @@ import {
   mdiWifiAlert,
   mdiWifiOff,
 } from '@mdi/js';
-import type { ClimateDevice, Device, LightDevice, SensorDevice } from '@/api/types';
+import type { ClimateDevice, Device, LightDevice, SensorDevice, WallpaperItem } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useWakeLock } from '@/composables/useWakeLock';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
+import { useKioskStore } from '@/stores/kiosk';
 import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
 import { formatSensorValue } from '@/utils/deviceMeta';
+import { formatKioskReading } from '@/utils/kiosk';
 
-const props = withDefaults(
-  defineProps<{
-    idleMs?: number;
-  }>(),
-  {
-    idleMs: KIOSK_IDLE_MS,
-  },
-);
+const props = defineProps<{
+  idleMs?: number;
+}>();
 
 const ui = useUiStore();
 const roomsStore = useRoomsStore();
 const devicesStore = useDevicesStore();
 const connection = useConnectionStore();
+const kioskStore = useKioskStore();
 const wakeLock = useWakeLock();
 
 const now = ref(new Date());
 const driftPaused = ref(false);
 const overlayEl = ref<HTMLElement | null>(null);
+const slideIndex = ref(0);
 let previousFocusedEl: HTMLElement | null = null;
 
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
+let slideTimer: ReturnType<typeof setInterval> | null = null;
 let absorbTimer: ReturnType<typeof setTimeout> | null = null;
 let absorbArmed = false;
+const lastUrlRefreshByWid = new Map<string, number>();
+
+const activeLayout = computed(() => kioskStore.layoutForRoom(ui.kioskRoom));
+const screensaverConfig = computed(() => activeLayout.value?.screensaver ?? null);
+
+const effectiveIdleMs = computed(() => {
+  if (typeof props.idleMs === 'number' && Number.isFinite(props.idleMs) && props.idleMs > 0) {
+    return props.idleMs;
+  }
+  const cfgIdle = screensaverConfig.value?.idle_s;
+  if (typeof cfgIdle === 'number' && Number.isFinite(cfgIdle) && cfgIdle >= 30) {
+    return cfgIdle * 1000;
+  }
+  return KIOSK_IDLE_MS;
+});
+
+const nightDimActive = computed(() => {
+  const allowNight = screensaverConfig.value ? screensaverConfig.value.night_dim : true;
+  return allowNight && ui.isNight;
+});
+
+const selectedWallpapers = computed<WallpaperItem[]>(() => {
+  const ids = screensaverConfig.value?.wallpapers ?? [];
+  return ids
+    .map((id) => kioskStore.wallpaperById(id))
+    .filter((item): item is WallpaperItem => Boolean(item));
+});
+
+const showWallpaperMode = computed(
+  () =>
+    !nightDimActive.value &&
+    screensaverConfig.value?.mode === 'wallpaper' &&
+    selectedWallpapers.value.length > 0,
+);
+
+const currentWallpaper = computed<WallpaperItem | null>(() => {
+  const list = selectedWallpapers.value;
+  if (!list.length) return null;
+  return list[slideIndex.value % list.length] ?? list[0] ?? null;
+});
+
+const nextWallpaper = computed<WallpaperItem | null>(() => {
+  const list = selectedWallpapers.value;
+  if (list.length < 2) return null;
+  return list[(slideIndex.value + 1) % list.length] ?? null;
+});
+
+const wallpaperIntervalMs = computed(() => {
+  const sec = screensaverConfig.value?.interval_s ?? 60;
+  return Math.max(10, Math.min(3600, sec)) * 1000;
+});
 
 const timeText = computed(() =>
   now.value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
@@ -118,7 +169,9 @@ const outdoorEnv = computed(() => {
   const outdoorIds = new Set(
     roomsStore.rooms.filter((r) => r.name.includes('室外')).map((r) => r.id),
   );
-  if (outdoorIds.size === 0) return { tempText: null as string | null, humidityText: null as string | null };
+  if (outdoorIds.size === 0) {
+    return { tempText: null as string | null, humidityText: null as string | null };
+  }
   const outdoorDevices = allDevices.value.filter((d) => outdoorIds.has(d.room));
   const temp = pickSensor(outdoorDevices, 'temperature');
   const humidity = pickSensor(outdoorDevices, 'humidity');
@@ -126,6 +179,20 @@ const outdoorEnv = computed(() => {
     tempText: temp && temp.value !== null ? formatSensorValue(temp) : null,
     humidityText: humidity && humidity.value !== null ? formatSensorValue(humidity) : null,
   };
+});
+
+const cornerReadings = computed<string[]>(() => {
+  const layoutReadings = activeLayout.value?.readings ?? [];
+  if (layoutReadings.length > 0) {
+    return layoutReadings.slice(0, 2).map((r) => {
+      const f = formatKioskReading(r, devicesStore.byAlias[r.device], targetRoom.value?.name);
+      return f.unitText ? `${f.valueText}${f.unitText}` : `${f.label} ${f.valueText}`;
+    });
+  }
+  const fallback: string[] = [];
+  if (indoorEnv.value.tempText) fallback.push(indoorEnv.value.tempText);
+  if (indoorEnv.value.humidityText) fallback.push(indoorEnv.value.humidityText);
+  return fallback;
 });
 
 const roomStatusSummary = computed(() => {
@@ -146,16 +213,52 @@ function clearIdleTimer(): void {
 
 function resetIdleTimer(): void {
   clearIdleTimer();
-  if (ui.screensaverActive) return;
+  if (ui.screensaverActive || kioskStore.editMode) return;
   idleTimer = setTimeout(() => {
+    if (kioskStore.editMode) return;
     now.value = new Date();
     ui.setScreensaverActive(true);
-  }, props.idleMs);
+  }, effectiveIdleMs.value);
 }
 
 function handleUserActivity(): void {
   if (ui.screensaverActive) return;
   resetIdleTimer();
+}
+
+function clearSlideTimer(): void {
+  if (slideTimer !== null) {
+    clearInterval(slideTimer);
+    slideTimer = null;
+  }
+}
+
+function syncSlideTimer(): void {
+  clearSlideTimer();
+  if (!ui.screensaverActive || !showWallpaperMode.value || selectedWallpapers.value.length <= 1) {
+    return;
+  }
+  slideTimer = setInterval(() => {
+    const count = selectedWallpapers.value.length;
+    if (count > 1) {
+      slideIndex.value = (slideIndex.value + 1) % count;
+    }
+  }, wallpaperIntervalMs.value);
+}
+
+function preloadNextWallpaper(): void {
+  const nxt = nextWallpaper.value;
+  if (!nxt || typeof Image === 'undefined') return;
+  const img = new Image();
+  img.src = nxt.url;
+}
+
+function handleWallpaperError(wid: string): void {
+  const last = lastUrlRefreshByWid.get(wid) ?? 0;
+  const ts = Date.now();
+  if (ts - last < 30_000) return;
+  lastUrlRefreshByWid.set(wid, ts);
+  void kioskStore.fetchWallpapers(true).catch(() => {});
 }
 
 function swallowEvent(event: Event): void {
@@ -267,19 +370,71 @@ function detachScreensaverKeyListener(): void {
 }
 
 watch(
+  () => [
+    screensaverConfig.value?.mode,
+    screensaverConfig.value?.wallpapers.length ?? 0,
+  ],
+  ([mode, len]) => {
+    if (mode === 'wallpaper' && Number(len) > 0 && !kioskStore.wallpapersLoaded) {
+      void kioskStore.fetchWallpapers().catch(() => {});
+    }
+  },
+  { immediate: true },
+);
+
+watch([effectiveIdleMs, () => kioskStore.editMode], ([, isEditing]) => {
+  if (isEditing) {
+    clearIdleTimer();
+  } else {
+    resetIdleTimer();
+  }
+});
+
+watch(
+  [() => ui.screensaverActive, showWallpaperMode, wallpaperIntervalMs, () => selectedWallpapers.value.length],
+  ([active, wall, , count]) => {
+    if (active && wall) {
+      if (slideIndex.value >= Number(count)) {
+        slideIndex.value = 0;
+      }
+      preloadNextWallpaper();
+      syncSlideTimer();
+    } else {
+      clearSlideTimer();
+    }
+  },
+);
+
+watch(currentWallpaper, () => {
+  if (ui.screensaverActive && showWallpaperMode.value) {
+    preloadNextWallpaper();
+  }
+});
+
+watch(
   () => ui.screensaverActive,
   async (active) => {
     if (active) {
       now.value = new Date();
+      slideIndex.value = 0;
       clearIdleTimer();
       previousFocusedEl =
         typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
       attachScreensaverKeyListener();
+      if (
+        screensaverConfig.value?.mode === 'wallpaper' &&
+        screensaverConfig.value.wallpapers.length > 0 &&
+        !kioskStore.wallpapersLoaded
+      ) {
+        void kioskStore.fetchWallpapers().catch(() => {});
+      }
       await nextTick();
       overlayEl.value?.focus({ preventScroll: true });
+      syncSlideTimer();
     } else {
+      clearSlideTimer();
       detachScreensaverKeyListener();
       resetIdleTimer();
     }
@@ -303,6 +458,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearIdleTimer();
+  clearSlideTimer();
   if (clockTimer !== null) {
     clearInterval(clockTimer);
     clockTimer = null;
@@ -327,62 +483,105 @@ onUnmounted(() => {
       class="kiosk-screensaver"
       role="dialog"
       aria-modal="true"
-      aria-label="墙面时钟屏保"
-      :data-night="ui.isNight ? 'true' : 'false'"
+      :aria-label="showWallpaperMode ? '壁纸屏保' : '墙面时钟屏保'"
+      :data-night="nightDimActive ? 'true' : 'false'"
+      :data-mode="showWallpaperMode ? 'wallpaper' : 'clock'"
       tabindex="-1"
       @pointerdown="handleWakePointerDown"
       @click="handleWakeClick"
       @keydown="handleWakeKeydown"
     >
-      <div class="screensaver-stage" :data-drift="driftPaused ? 'paused' : 'active'">
-        <p class="screensaver-date">{{ dateText }}</p>
-        <p class="screensaver-clock tabular-nums">{{ timeText }}</p>
-
-        <div class="screensaver-env tabular-nums">
-          <span v-if="indoorEnv.tempText || indoorEnv.humidityText" class="env-badge">
-            <MdiIcon :path="mdiHomeThermometerOutline" :size="20" />
-            <span>{{ indoorEnv.label }}</span>
-            <strong v-if="indoorEnv.tempText">{{ indoorEnv.tempText }}</strong>
-            <span v-if="indoorEnv.humidityText">{{ indoorEnv.humidityText }}</span>
-          </span>
-
-          <span v-if="outdoorEnv.tempText || outdoorEnv.humidityText" class="env-badge">
-            <MdiIcon :path="mdiThermometer" :size="20" />
-            <span>室外</span>
-            <strong v-if="outdoorEnv.tempText">{{ outdoorEnv.tempText }}</strong>
-            <span v-if="outdoorEnv.humidityText" class="hum-pair">
-              <MdiIcon :path="mdiWaterPercent" :size="18" />
-              {{ outdoorEnv.humidityText }}
-            </span>
-          </span>
+      <template v-if="showWallpaperMode && currentWallpaper">
+        <div class="wallpaper-stage">
+          <Transition name="wp-fade">
+            <img
+              :key="currentWallpaper.id"
+              :src="currentWallpaper.url"
+              :alt="currentWallpaper.name"
+              class="wallpaper-img"
+              @error="handleWallpaperError(currentWallpaper.id)"
+            />
+          </Transition>
+          <div class="wallpaper-scrim" aria-hidden="true" />
         </div>
 
-        <p class="screensaver-summary">
-          <span v-if="connection.status === 'offline'" class="warn-inline">
-            <MdiIcon :path="mdiWifiOff" :size="16" />
-            离线 · 数据可能已过期
-          </span>
-          <span v-else-if="connection.status === 'ha_offline'" class="warn-inline">
-            <MdiIcon :path="mdiWifiAlert" :size="16" />
-            中枢离线
-          </span>
-          <span v-else>{{ roomStatusSummary }}</span>
-        </p>
+        <div v-if="connection.status !== 'connected'" class="wallpaper-offline">
+          <MdiIcon
+            :path="connection.status === 'offline' ? mdiWifiOff : mdiWifiAlert"
+            :size="18"
+          />
+          <span>{{ connection.status === 'offline' ? '离线 · 数据可能已过期' : '中枢离线' }}</span>
+        </div>
 
-        <p class="wake-hint">轻触任意位置唤醒控制面板</p>
-      </div>
+        <div class="wallpaper-corner">
+          <p class="wallpaper-time tabular-nums">{{ timeText }}</p>
+          <p class="wallpaper-meta tabular-nums">
+            <span>{{ dateText }}</span>
+            <span v-for="(item, idx) in cornerReadings" :key="idx">{{ item }}</span>
+          </p>
+        </div>
 
-      <button
-        type="button"
-        class="drift-toggle-btn"
-        data-screensaver-control="true"
-        :aria-pressed="driftPaused"
-        @pointerdown.stop
-        @click.stop="toggleDrift"
-      >
-        <MdiIcon :path="driftPaused ? mdiPlay : mdiPause" :size="18" />
-        <span>{{ driftPaused ? '恢复漂移' : '暂停漂移' }}</span>
-      </button>
+        <div v-if="selectedWallpapers.length > 1" class="wallpaper-dots" aria-hidden="true">
+          <span
+            v-for="(wp, idx) in selectedWallpapers"
+            :key="wp.id"
+            class="wallpaper-dot"
+            :data-active="idx === slideIndex % selectedWallpapers.length || undefined"
+          />
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="screensaver-stage" :data-drift="driftPaused ? 'paused' : 'active'">
+          <p class="screensaver-date">{{ dateText }}</p>
+          <p class="screensaver-clock tabular-nums">{{ timeText }}</p>
+
+          <div class="screensaver-env tabular-nums">
+            <span v-if="indoorEnv.tempText || indoorEnv.humidityText" class="env-badge">
+              <MdiIcon :path="mdiHomeThermometerOutline" :size="20" />
+              <span>{{ indoorEnv.label }}</span>
+              <strong v-if="indoorEnv.tempText">{{ indoorEnv.tempText }}</strong>
+              <span v-if="indoorEnv.humidityText">{{ indoorEnv.humidityText }}</span>
+            </span>
+
+            <span v-if="outdoorEnv.tempText || outdoorEnv.humidityText" class="env-badge">
+              <MdiIcon :path="mdiThermometer" :size="20" />
+              <span>室外</span>
+              <strong v-if="outdoorEnv.tempText">{{ outdoorEnv.tempText }}</strong>
+              <span v-if="outdoorEnv.humidityText" class="hum-pair">
+                <MdiIcon :path="mdiWaterPercent" :size="18" />
+                {{ outdoorEnv.humidityText }}
+              </span>
+            </span>
+          </div>
+
+          <p class="screensaver-summary">
+            <span v-if="connection.status === 'offline'" class="warn-inline">
+              <MdiIcon :path="mdiWifiOff" :size="16" />
+              离线 · 数据可能已过期
+            </span>
+            <span v-else-if="connection.status === 'ha_offline'" class="warn-inline">
+              <MdiIcon :path="mdiWifiAlert" :size="16" />
+              中枢离线
+            </span>
+            <span v-else>{{ roomStatusSummary }}</span>
+          </p>
+
+          <p v-if="!nightDimActive" class="wake-hint">轻触任意位置唤醒控制面板</p>
+        </div>
+
+        <button
+          type="button"
+          class="drift-toggle-btn"
+          data-screensaver-control="true"
+          :aria-pressed="driftPaused"
+          @pointerdown.stop
+          @click.stop="toggleDrift"
+        >
+          <MdiIcon :path="driftPaused ? mdiPlay : mdiPause" :size="18" />
+          <span>{{ driftPaused ? '恢复漂移' : '暂停漂移' }}</span>
+        </button>
+      </template>
     </div>
   </Teleport>
 </template>
@@ -402,10 +601,118 @@ onUnmounted(() => {
   color: #f5f0e8;
   user-select: none;
   touch-action: manipulation;
+  overflow: hidden;
 }
 
 .kiosk-screensaver[data-night='true'] {
-  background: #070605;
+  background: #0b0908;
+  color: #c98c5a;
+}
+
+.kiosk-screensaver[data-mode='wallpaper'] {
+  display: block;
+  padding: 0;
+  background: #0b0908;
+}
+
+.wallpaper-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.wallpaper-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wallpaper-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    0deg,
+    rgba(10, 8, 8, 0.76) 0%,
+    rgba(10, 8, 8, 0.22) 45%,
+    transparent 74%
+  );
+  pointer-events: none;
+}
+
+.wallpaper-offline {
+  position: absolute;
+  top: max(28px, env(safe-area-inset-top, 28px));
+  left: max(36px, env(safe-area-inset-left, 36px));
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 13, 11, 0.72);
+  color: #e6a832;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.wallpaper-corner {
+  position: absolute;
+  left: max(56px, env(safe-area-inset-left, 56px));
+  bottom: max(48px, env(safe-area-inset-bottom, 48px));
+  z-index: 2;
+  color: #fbf4ea;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.5);
+}
+
+.wallpaper-time {
+  font-size: clamp(4.25rem, 7vw, 5.5rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.wallpaper-meta {
+  margin-top: 12px;
+  font-size: 1.375rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  color: #f1e6d8;
+}
+
+.wallpaper-dots {
+  position: absolute;
+  right: max(56px, env(safe-area-inset-right, 56px));
+  bottom: max(60px, env(safe-area-inset-bottom, 60px));
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wallpaper-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(251, 244, 234, 0.42);
+  transition: width 240ms var(--ease-out), background-color 240ms var(--ease-out);
+}
+
+.wallpaper-dot[data-active] {
+  width: 28px;
+  background: #fbf4ea;
+}
+
+.wp-fade-enter-active,
+.wp-fade-leave-active {
+  transition: opacity 900ms ease;
+}
+
+.wp-fade-enter-from,
+.wp-fade-leave-to {
+  opacity: 0;
 }
 
 .screensaver-stage {
@@ -418,11 +725,35 @@ onUnmounted(() => {
 }
 
 .kiosk-screensaver[data-night='true'] .screensaver-stage {
-  opacity: 0.72;
+  color: #c98c5a;
+}
+
+.kiosk-screensaver[data-night='true'] .screensaver-date,
+.kiosk-screensaver[data-night='true'] .screensaver-summary {
+  color: #a67652;
+}
+
+.kiosk-screensaver[data-night='true'] .screensaver-clock {
+  font-size: clamp(5rem, 9vw, 8rem);
+  font-weight: 500;
+  color: #c98c5a;
+}
+
+.kiosk-screensaver[data-night='true'] .env-badge {
+  border-color: rgba(201, 140, 90, 0.22);
+  background: rgba(28, 21, 16, 0.55);
+  color: #b07a4f;
+}
+
+.kiosk-screensaver[data-night='true'] .env-badge strong,
+.kiosk-screensaver[data-night='true'] .hum-pair {
+  color: #c98c5a;
 }
 
 .kiosk-screensaver[data-night='true'] .drift-toggle-btn {
-  opacity: 0.72;
+  opacity: 0.65;
+  color: #a67652;
+  border-color: rgba(166, 118, 82, 0.35);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -432,6 +763,14 @@ onUnmounted(() => {
 
   .screensaver-stage[data-drift='paused'] {
     animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wp-fade-enter-active,
+  .wp-fade-leave-active,
+  .wallpaper-dot {
+    transition: none;
   }
 }
 

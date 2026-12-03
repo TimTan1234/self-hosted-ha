@@ -18,10 +18,12 @@ import { ApiHttpError } from '@/api/http';
 import type { ActionResult, Scene } from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
+import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useDevicesStore } from '@/stores/devices';
 import { useScenesStore } from '@/stores/scenes';
 import { useSchedulesStore } from '@/stores/schedules';
 import { formatActionChinese, resolveSceneIcon } from '@/utils/deviceMeta';
+import { formatSceneAutoSummary } from '@/utils/sceneAuto';
 
 const SceneEditorSheet = defineAsyncComponent(
   () => import('@/components/controls/SceneEditorSheet.vue'),
@@ -136,6 +138,19 @@ function formatActionLabel(
   const dev = devicesStore.byAlias[alias];
   const name = dev?.name ?? alias;
   return `${name} → ${formatActionChinese(action, params, dev?.type)}`;
+}
+
+function formatAutoFiredTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const clock = d.toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const rel = formatRelativeTime(iso);
+  return rel ? `${clock} · ${rel}` : clock;
 }
 
 function failedResults(sceneId: string): ActionResult[] {
@@ -481,12 +496,34 @@ onUnmounted(() => {
             </span>
 
             <div class="scene-info">
-              <h2>{{ scene.name }}</h2>
+              <div class="scene-title-line">
+                <h2>{{ scene.name }}</h2>
+                <span v-if="scene.auto?.enabled" class="scene-auto-badge">自动</span>
+                <span v-else-if="scene.auto" class="scene-auto-badge" data-paused="true">
+                  自动已暂停
+                </span>
+              </div>
               <p class="scene-actions">
                 {{
                   scene.actions
                     .map((a) => formatActionLabel(a.device, a.action, a.params))
                     .join(' · ') || '无动作'
+                }}
+              </p>
+              <p v-if="scene.auto" class="scene-auto-summary">
+                {{ formatSceneAutoSummary(scene.auto, devicesStore.byAlias) }}
+              </p>
+              <p
+                v-if="scene.auto_status?.last_fired"
+                class="scene-auto-status tabular-nums"
+                :data-error="scene.auto_status.last_result === 'error' || undefined"
+              >
+                上次自动触发：{{ formatAutoFiredTime(scene.auto_status.last_fired) }}
+                ·
+                {{
+                  scene.auto_status.last_result === 'error'
+                    ? `失败（${scene.auto_status.last_error || '执行异常'}）`
+                    : '成功'
                 }}
               </p>
             </div>
@@ -767,6 +804,47 @@ onUnmounted(() => {
   font-size: var(--text-base);
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.scene-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scene-auto-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.scene-auto-badge[data-paused='true'] {
+  background: var(--color-bg-subtle);
+  color: var(--color-ink-muted);
+}
+
+.scene-auto-summary {
+  margin-top: 4px;
+  font-size: var(--text-xs);
+  color: var(--color-accent-text);
+  overflow-wrap: anywhere;
+}
+
+.scene-auto-status {
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.scene-auto-status[data-error] {
+  color: var(--color-danger);
 }
 
 .scene-actions {

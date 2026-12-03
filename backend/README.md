@@ -86,6 +86,81 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
   An invalid `display_as` in devices.yaml is a `ConfigError`. Overrides live in SQLite table `device_display`; stale or
   invalid stored values are ignored at startup with a warning. Returns the full device, broadcasts `device_update` and
   writes a `display` activity entry (`user:<name>`).
+* Scene auto-run: a scene may carry `auto` (default `null`; saved by POST/PUT like the rest, PUT replaces it):
+  `{"enabled":true, "triggers":[{"device","kind":"state","to":true|false|"str","for_minutes":0-1440} |
+  {"device","kind":"above"|"below","value":<number>,"attr":"<state key>"?,"for_minutes":0-1440}] (1-10, any one fires),
+  "conditions":{"between":{"from":"HH:MM","to":"HH:MM"} (may cross midnight), "days":[1-7],
+  "devices":[{"device","kind","to"|"value","attr"?}] (max 5)} (all given must hold at fire time),
+  "cooldown_minutes":0-1440 (default 5)}`. Each enabled block is registered as a hidden automation-engine rule
+  `auto:<scene id>` (not listed in `/api/automations`, no `automation` activity), re-registered on scene
+  create/update/delete without touching other rules. So engine semantics apply: initial/reconnect snapshots never
+  fire; a `for_minutes` timer is cancelled when the condition breaks and restarted from scratch after a restart for
+  numeric triggers; the 60 runs/min rate cap. above/below fire on the *crossing* (not above -> above); an unavailable or
+  non-numeric value counts as "not above" and resets it; `for_minutes` fluctuation above the threshold does not restart
+  the timer. `state` fires when the value changes to `to` (booleans for switch/light/fan/binary_sensor, strings for
+  cover/climate/media_player/ev_charger; numeric sensors need above/below). Validation (422, e.g.
+  `auto.triggers[0]: ...`): devices exist, `attr` is a state key, numeric kinds only on numeric values (decided from the
+  live value, else the type). Cooldown is per scene, in memory (the engine throttle). The scene runs with origin
+  `auto:<scene id>` and its own triggers ignore that origin (loop-safe; other scenes/rules still see the change).
+  Activity kind `scene_auto` (source `auto:<id>`, params `{trigger}`). Runtime `auto_status`
+  `{last_fired, last_result ("ok"|"error"), last_error}` (null after a restart or when no run yet) is part of each scene
+  and of the WS `scenes` message, which is also sent after every auto run. Needs `AUTOMATIONS_ENABLED=true`; ev_charger
+  start/stop/schedule stay forbidden (validation and run time). Existing DBs get the `scenes.auto` column on startup.
+  **Precise rules (scene triggers).** Each trigger keeps its last *real* predicate (above/below/equals). Unavailable,
+  missing or non-numeric values change neither that predicate nor a pending `for_minutes` hold. A trigger fires only when
+  the predicate goes false -> true across real values: 29 -> unavailable -> 31 fires on recovery, 31 -> unavailable -> 31
+  does not. The first value after startup never fires and never starts a `for_minutes` hold (it only records the predicate); a value that is already above the threshold at startup needs to cross again. A reconnect
+  snapshot with an unchanged predicate does not re-arm a completed hold, and never fires without `for_minutes`.
+  Events caused by any `auto:*` run never trigger any scene auto rule (no scene -> scene chaining; Python rules still see
+  those events). Rules named `auto:*` are reserved: the engine rejects a Python rule with such a name (`load_error`);
+  the scene rules are hidden from `/api/automations` (404 for get/run/enable/disable, persisted overrides ignored).
+  Each rule is bound to a scene revision: a fire that was queued before an edit is dropped. A PUT that does not change
+  `auto` keeps the running rule (pending hold, cooldown); a changed `auto` carries the cooldown over. PUT **without** an
+  `auto` key keeps the existing block, `"auto": null` clears it. `between` is serialized as `from`/`to` everywhere; with
+  `days`, an overnight window is anchored to its start day (Fri-only 22:00-02:00 passes Sat 01:00, not Fri 01:00);
+  `from` must differ from `to`. Device conditions never match while the device is unavailable or its driver is
+  disconnected. Numeric kinds are allowed only on fields declared numeric for the device type (`NUMERIC_KEYS` in
+  `app/core/scene_auto.py`, not on what the current value looks like); numbers must be finite with |value| <= 1e12.
+  Examples: "no one in the gaming room for 10 min -> leave the room":
+  `{"enabled":true,"triggers":[{"device":"gaming_room.presence","kind":"state","to":false,"for_minutes":10}]}`;
+  "temperature > 30 -> fan on (only 10:00-22:00)":
+  `{"triggers":[{"device":"outdoor.temp","kind":"above","value":30}],"conditions":{"between":{"from":"10:00","to":"22:00"}}}`;
+  "PM2.5 > 75 -> purifier on": `{"triggers":[{"device":"living_room.pm25","kind":"above","value":75,"for_minutes":5}],"cooldown_minutes":60}`.
+* Kiosk (wall tablet `?kiosk=1&room=<id>`), any authenticated user. Layout per room, shared by all tablets of the room
+  (SQLite `kiosk_layouts`): `{room, tiles:[alias] (0-12, ordered, any device), readings:[{device, attr?}] (0-6; numeric
+  fields per `NUMERIC_KEYS`, or a binary_sensor), scenes:[scene id] (0-6), screensaver:{mode:"clock"|"wallpaper",
+  wallpapers:[id] (0-20), interval_s 10-3600 (60), night_dim (true), idle_s 30-3600 (120)}, customized}`.
+  `GET /api/kiosk/{room}` (404 unknown room), `PUT /api/kiosk/{room}` (full replace; 422 for unknown alias/scene/wallpaper,
+  duplicates, limits, non-numeric reading), `DELETE /api/kiosk/{room}` (reset to default). Never saved
+  (`customized:false`) = computed live: controllable devices whose effective room is the room (switch, light, fan, cover,
+  climate, media_player, ev_charger; max 12), up to 3 numeric sensors of the room (temperature, humidity, pm25 first),
+  up to 4 scenes with an action on a device in the room, clock screensaver. Stale references (removed device, scene,
+  wallpaper) are filtered out on read. WS `{"type":"kiosk","room","layout"}` after each change, when a wallpaper is
+  deleted from layouts, and when a scene change alters a room's layout (default layouts follow scenes, but a device
+  room move does not push; clients refetch). Activity kind `kiosk_edit` (`user:<name>`; also for wallpaper add/delete).
+* Wallpapers: `POST /api/wallpapers` raw body (no multipart), `Content-Type` image/jpeg|png|webp, optional `?name=`;
+  max `WALLPAPER_MAX_BYTES` (10 MB, checked on Content-Length and while streaming: 413); magic bytes must match the type
+  (415); max 50 (409). Files live in `<folder of DB_PATH>/wallpapers/<random hex id>.<ext>` (client names never reach
+  paths; `/data/wallpapers` in docker, same volume as the DB; temp folder when DB is `:memory:`). Row
+  `{id, name, content_type, size, width, height, created_at}` (width/height from the header, null if not parsable).
+  `GET /api/wallpapers` list; `GET /api/wallpapers/{id}` serves the file (headers below); `DELETE /api/wallpapers/{id}` (204) removes file and layout references.
+  **Image auth:** wallpaper objects (list and `GET /api/wallpapers/{id}/info`) carry `url:
+  "/api/wallpapers/{id}?exp=<unix>&sig=<hmac>"` for `<img src>`: HMAC-SHA256 over `id.exp` with a random secret kept in
+  SQLite `meta` (`wallpaper_secret`, generated once), `exp` = now + 24 h rounded up to the hour (stable, cacheable URLs).
+  `GET /api/wallpapers/{id}` accepts a valid unexpired signature OR a Bearer header / Tailscale identity; `?token=` is
+  never accepted for wallpapers (camera `?token=` is unchanged). Responses (200 and 304) carry `Cache-Control: private,
+  no-cache`, `Vary: Authorization`, `ETag`, `X-Content-Type-Options: nosniff`; `If-None-Match` supports weak tags, lists and
+  `*` and answers 304 without reading the file; 200 streams the file.
+  **Upload safety:** auth runs before the body is read; at most 2 uploads at once (429), 60 s deadline (408), streamed
+  into a `.part` file in the wallpaper folder (size checked per chunk, 413), magic bytes checked on the first bytes, header
+  dimensions must be readable and <= 8192x8192 (415 / 422). Images are stored as uploaded (no re-encode, no Pillow, EXIF
+  stays). The 50-wallpaper cap is re-checked under the lock. Delete removes the row and the layout references in one DB
+  transaction, then the file. At startup orphan files and `*.part` are deleted and rows without a file are dropped (logged).
+  Other JSON routes reject bodies over 1 MB (413); `PUT /api/kiosk/{room}` over 64 KB. The WS `snapshot` includes
+  `kiosk_layouts` (`{room: layout}`). nginx (`deploy/nginx.conf`) logs `$uri` without query string or referer, sets
+  `Referrer-Policy: no-referrer` for `/api`, and allows 11 MB bodies only on `/api/wallpapers`.
+  **Single worker:** event bus, scene auto rules, schedules, upload limiter and kiosk caches live in process memory, so run
+  exactly one uvicorn worker (the compose files and the Dockerfile use the default of one; never pass `--workers N>1`).
 * Weekly schedules (any authenticated user, table `schedules`). Shape: `{id, name, enabled, days:[1-7] (ISO, 1=Mon),
   at:"HH:MM", then:{scene:id} | {device, action, params}, until:null | {at:"HH:MM", then:{...}}, next_run, last_run,
   last_result ("ok"|"error"), last_error}`. `until` earlier than `at` fires on the next day (crosses midnight);

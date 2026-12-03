@@ -264,15 +264,48 @@ describe('DeviceTile family', () => {
     });
     const range = fanWrapper.find<HTMLInputElement>('input[type="range"].fan-speed-input');
     expect(range.exists()).toBe(true);
-    expect(range.attributes('step')).toBe('25');
+    expect(range.attributes('min')).toBe('0');
+    expect(range.attributes('max')).toBe('4');
+    expect(range.attributes('step')).toBe('1');
+    expect(range.element.value).toBe('2');
 
     await range.trigger('pointerdown');
-    range.element.value = '75';
+    range.element.value = '3';
     await range.trigger('input');
     await range.trigger('change');
 
     expect(sender).toHaveBeenCalledWith(speedFan.alias, 'set_percentage', { percentage: 75 });
     expect(fanWrapper.emitted('open')).toBeUndefined();
+
+    // 3-speed HA fan (percentage_step = 100/3) at 100% maps to index 3/3 (100% bar, never clamped at 67%)
+    const threeSpeedFan: FanDevice = {
+      ...speedFan,
+      alias: 'r1.tower_fan',
+      name: '直流变频塔扇',
+      percentage: 100,
+      percentage_step: 100 / 3,
+    };
+    devices.applySnapshot({ [threeSpeedFan.alias]: threeSpeedFan });
+    const threeWrapper = mount(DeviceTile, { props: { device: threeSpeedFan } });
+    const threeRange = threeWrapper.find<HTMLInputElement>('input[type="range"].fan-speed-input');
+    expect(threeRange.attributes('max')).toBe('3');
+    expect(threeRange.attributes('step')).toBe('1');
+    expect(threeRange.element.value).toBe('3');
+    expect(threeWrapper.find('.fan-speed-fill').attributes('style')).toContain('scaleX(1)');
+
+    threeRange.element.value = '2';
+    await threeRange.trigger('input');
+    await threeRange.trigger('change');
+    expect(sender).toHaveBeenLastCalledWith(threeSpeedFan.alias, 'set_percentage', {
+      percentage: 67,
+    });
+
+    await threeWrapper.setProps({
+      device: { ...threeSpeedFan, percentage: 100, percentage_step: 1 },
+    });
+    expect(threeRange.attributes('max')).toBe('100');
+    expect(threeRange.element.value).toBe('100');
+    expect(threeWrapper.find('.fan-speed-fill').attributes('style')).toContain('scaleX(1)');
 
     // Offline disables inline slider
     const offlineFan = mount(DeviceTile, {

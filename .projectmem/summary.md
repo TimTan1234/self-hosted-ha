@@ -1,6 +1,6 @@
 # projectmem - self-hosted-ha
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-03_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
@@ -8,6 +8,12 @@ Replace this placeholder with a concise description of what this project does, w
 ## Recent issues
 - [OPEN] #0002 on_state without attr= never matches ev_charger/vehicle: primary_value has no key for those types [backend/app/automations/base.py:52] (open)
 - [OPEN] #0001 ha_client _request drops late subscribe_trigger answers: `not fut.done()` is false after wait_for timeout [backend/app/core/ha_client.py:524,528] (open)
+- [DONE] #0008 Default kiosk readings take device_class from live HA state: unavailable temperature sensor drops out of top 3 slots [backend/app/core/kiosk.py:_default (store.get_raw)] (fixed)
+- [DONE] #0007 delete_wallpaper unlink failure after DB commit: DELETE 500, no WS kiosk broadcast, layout and wallpaper ids cache stale until restart [backend/app/core/kiosk.py (delete_wallpaper)] (fixed)
+- [DONE] #0006 BodyLimitMiddleware: chunked JSON POST over 1 MB returns 400 'error parsing the body', not 413 (FastAPI swallows _TooLarge) [backend/app/api/limits.py] (fixed)
+- [DONE] #0005 backend/README.md kiosk section contradicts itself on wallpaper Cache-Control (max-age=86400 vs private, no-cache) [backend/README.md:146-147 vs backend/README.md:152; app/api/kiosk_routes.py:118] (fixed)
+- [DONE] #0004 Python rule named auto:x blocks scene x auto rule registration (replace_rule ignores load_error) [backend/app/automations/engine.py:252-256 (replace_rule); backend/app/core/scenes.py:194] (fixed)
+- [DONE] #0003 PUT/POST/run on hidden auto:<id> rule raises unhandled KeyError instead of 404 [backend/app/api/routes.py:418 (enable), :426 (disable), :434 (run); backend/app/automations/engine.py:478-480, :498-500] (fixed)
 
 ## Decisions
 - M0 visual direction locked to Warm Timber, Acoustic Felt & Stoneware (seed:92b7268a261c9686) in frontend/DESIGN.md and tokens.css
@@ -23,9 +29,11 @@ Replace this placeholder with a concise description of what this project does, w
 - gotcha: asyncio.wait_for cancels the awaited future on timeout, so `fut.done()` is True in the except branch; test abandoned-state via fut.cancelled() or the pending map instead. [backend/app/core/ha_client.py]
 - gotcha: vite preview ignores server.proxy; configure preview.proxy in vite.config.ts when verifying production PWA builds against local backend [frontend/vite.config.ts]
 - gotcha: mounting @ui-sdk/vue Dialog inside closed list items eagerly initializes sheet-presentation and spikes Lighthouse TBT; lazy-load dialogs with defineAsyncComponent + v-if [frontend/src/components/tiles/SceneChip.vue]
+- New feature: Add real-home config (config.home) selectable via CONFIG_PATH [config.home/devices.yaml]
 
 ## Key files
 - `tokens.css`
+- `backend/app/api/limits.py`
 - `frontend/DESIGN.md`
 - `DESIGN.md`
 - `backend/app/api/ws.py`
@@ -33,9 +41,17 @@ Replace this placeholder with a concise description of what this project does, w
 - `backend/app/core/ha_client.py:524,528`
 - `backend/app/automations/base.py`
 - `backend/app/core/ha_client.py`
-- `frontend/vite.config.ts`
 - `vite.config.ts`
+- `frontend/vite.config.ts`
 - `frontend/src/components/tiles/SceneChip.vue`
+- `config.home/scenes.yaml`
+- `config.home/devices.yaml`
+- `config.home/settings.yaml`
+- `DEPLOY.md`
+- `docker-compose.yml`
+- `backend/app/api/routes.py:418 (enable), :426 (disable), :434 (run); backend/app/automations/engine.py:478-480, :498-500`
+- `backend/app/automations/engine.py:252-256 (replace_rule); backend/app/core/scenes.py`
+- `backend/app/api/routes.py`
 
 ## Open questions
 - None logged yet.

@@ -19,7 +19,7 @@ from app.core.actions import ActionService
 from app.core.db import Database, log_activity_bounded
 from app.core.event_bus import EventBus
 from app.core.mapper import DeviceMapper
-from app.core.scenes import ID_RE, ActionBody, Conflict, InvalidInput, NotFound, slugify, validate_action
+from app.core.scenes import ID_RE, TIME_RE, ActionBody, Conflict, InvalidInput, NotFound, slugify, validate_action
 
 log = logging.getLogger(__name__)
 
@@ -27,7 +27,6 @@ RUN_TIMEOUT_S = 30.0
 MISFIRE_GRACE_S = 60
 STOP_WAIT_S = 5.0
 DAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")  # index = ISO weekday - 1
-TIME_RE = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)  # use fullmatch
 
 
 class ThenBody(BaseModel):

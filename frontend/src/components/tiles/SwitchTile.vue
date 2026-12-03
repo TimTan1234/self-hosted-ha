@@ -5,7 +5,8 @@ import type { SwitchDevice } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
-import { resolveDeviceIcon } from '@/utils/deviceMeta';
+import { useUiStore } from '@/stores/ui';
+import { effectiveDisplayType, resolveDeviceIcon } from '@/utils/deviceMeta';
 import DeviceTileShell from './DeviceTileShell.vue';
 
 const props = withDefaults(
@@ -27,6 +28,12 @@ const props = withDefaults(
 const emit = defineEmits<{ open: [alias: string] }>();
 const devicesStore = useDevicesStore();
 const roomsStore = useRoomsStore();
+const ui = useUiStore();
+
+const visualType = computed(() => effectiveDisplayType(props.device));
+const iconPath = computed(() =>
+  resolveDeviceIcon(props.device, ui.getLightFixtureOverride(props.device.alias)),
+);
 
 const pending = computed(() => props.forcePending ?? devicesStore.isDevicePending(props.device.alias));
 const offline = computed(() => props.forceOffline ?? devicesStore.isDeviceOffline(props.device.alias));
@@ -46,8 +53,8 @@ const statusText = computed(() => {
   <DeviceTileShell
     :name="device.name"
     :status-text="statusText"
-    :icon-path="resolveDeviceIcon(device)"
-    device-type="switch"
+    :icon-path="iconPath"
+    :device-type="visualType"
     :active="device.on"
     :pending="pending"
     :offline="offline"

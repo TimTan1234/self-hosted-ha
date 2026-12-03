@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { mdiPower } from '@mdi/js';
 import type { LightDevice } from '@/api/types';
+import MdiIcon from '@/components/MdiIcon.vue';
 import TickSlider from '@/components/controls/TickSlider.vue';
 import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
-import LightStage from '@/components/stages/LightStage.vue';
+import DeviceVisualStage from '@/components/stages/DeviceVisualStage.vue';
 import { useDevicesStore } from '@/stores/devices';
-import { useUiStore } from '@/stores/ui';
-import { resolveColorTempRange } from '@/utils/deviceMeta';
-import { resolveLightFixture } from '@/utils/lightFixture';
+import {
+  effectiveDisplayType,
+  formatVisualStatus,
+  formatVisualToggleLabel,
+  resolveColorTempRange,
+} from '@/utils/deviceMeta';
 
 const props = defineProps<{
   device: LightDevice;
@@ -15,11 +20,8 @@ const props = defineProps<{
 }>();
 
 const devicesStore = useDevicesStore();
-const ui = useUiStore();
 
-const fixtureOverride = computed(() => ui.getLightFixtureOverride(props.device.alias));
-const fixture = computed(() => resolveLightFixture(props.device, fixtureOverride.value));
-
+const visualType = computed(() => effectiveDisplayType(props.device));
 const canBrightness = computed(() => props.device.actions.includes('set_brightness'));
 const canColorTemp = computed(
   () =>
@@ -30,6 +32,18 @@ const canColorRgb = computed(
   () =>
     props.device.actions.includes('turn_on') &&
     props.device.color_modes.some((m) => ['hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(m)),
+);
+const canPowerToggle = computed(() =>
+  props.device.actions.some((a) => a === 'toggle' || a === 'turn_on' || a === 'turn_off'),
+);
+const heroReadout = computed(() => {
+  if (canBrightness.value) {
+    return props.device.on ? `${props.device.brightness ?? 100}%` : '已关闭';
+  }
+  return formatVisualStatus(visualType.value, props.device.on, props.offline);
+});
+const heroSub = computed(() =>
+  props.device.on && canColorTemp.value ? `色温 ${activeCt.value}K` : '',
 );
 
 const ctRange = computed(() => resolveColorTempRange(props.device));
@@ -99,22 +113,24 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
 
 <template>
   <div class="detail-layout">
-    <div class="detail-visual-col">
-      <LightStage
-        :on="device.on"
-        :brightness="device.brightness"
-        :color-temp-k="device.color_temp_k"
-        :rgb="device.rgb"
-        :fixture="fixture"
-        selectable
-        :overridden="fixtureOverride !== null"
-        @select-fixture="ui.setLightFixtureOverride(device.alias, $event)"
-        @reset-fixture="ui.setLightFixtureOverride(device.alias, null)"
-      />
-      <p class="hero-readout tabular-nums">
-        {{ device.on ? `${device.brightness ?? 100}%` : '已关闭' }}
-      </p>
-    </div>
+    <section class="hero-card" aria-label="设备状态与主控">
+      <DeviceVisualStage :device="device" :offline="offline" />
+      <div class="hero-info">
+        <p class="hero-readout tabular-nums">{{ heroReadout }}</p>
+        <p v-if="heroSub" class="hero-sub tabular-nums">{{ heroSub }}</p>
+        <button
+          v-if="canPowerToggle"
+          type="button"
+          class="primary-toggle hero-power-btn"
+          :data-on="device.on || undefined"
+          :disabled="offline"
+          @click="devicesStore.toggleDevicePower(device.alias)"
+        >
+          <MdiIcon :path="mdiPower" :size="18" />
+          <span>{{ formatVisualToggleLabel(visualType, device.on) }}</span>
+        </button>
+      </div>
+    </section>
 
     <div class="detail-controls-col">
       <TickSlider
@@ -218,36 +234,87 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
 </template>
 
 <style scoped>
-.detail-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-5);
-}
-
-@media (min-width: 900px) {
-  .detail-layout {
-    grid-template-columns: 1fr 1.05fr;
-    align-items: start;
-  }
-
-  .detail-visual-col {
-    position: sticky;
-    top: calc(var(--touch-min) + var(--space-6));
-  }
-}
-
-.detail-visual-col,
+.detail-layout,
 .detail-controls-col {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
 }
 
+.hero-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-tile-active);
+}
+
+@media (min-width: 640px) {
+  .hero-card {
+    grid-template-columns: 272px minmax(0, 1fr);
+    align-items: center;
+  }
+}
+
+.hero-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-1);
+}
+
 .hero-readout {
   text-align: center;
-  font-size: var(--text-2xl);
+  font-size: clamp(1.5rem, 3vw, 2rem);
   font-weight: 600;
   line-height: 1.1;
+}
+
+.hero-sub {
+  margin-top: calc(-1 * var(--space-2));
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+}
+
+@media (min-width: 640px) {
+  .hero-readout,
+  .hero-sub {
+    text-align: left;
+  }
+}
+
+.hero-power-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: max(46px, var(--touch-min));
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-control);
+  background: var(--color-bg-subtle);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.hero-power-btn[data-on] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.primary-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .preset-grid {

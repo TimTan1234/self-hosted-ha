@@ -7,8 +7,7 @@ import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
 import { kelvinToRgb } from '@/utils/colorTemp';
-import { resolveDeviceIcon, resolveLightFixtureIcon } from '@/utils/deviceMeta';
-import { resolveLightFixture } from '@/utils/lightFixture';
+import { effectiveDisplayType, resolveDeviceIcon } from '@/utils/deviceMeta';
 import DeviceTileShell from './DeviceTileShell.vue';
 
 const props = withDefaults(
@@ -32,14 +31,10 @@ const devicesStore = useDevicesStore();
 const roomsStore = useRoomsStore();
 const ui = useUiStore();
 
-const iconPath = computed(() => {
-  if (props.device.icon) return resolveDeviceIcon(props.device);
-  const fixture = resolveLightFixture(
-    props.device,
-    ui.getLightFixtureOverride(props.device.alias),
-  );
-  return resolveLightFixtureIcon(fixture, props.device.on);
-});
+const visualType = computed(() => effectiveDisplayType(props.device));
+const iconPath = computed(() =>
+  resolveDeviceIcon(props.device, ui.getLightFixtureOverride(props.device.alias)),
+);
 
 const pending = computed(() => props.forcePending ?? devicesStore.isDevicePending(props.device.alias));
 const offline = computed(() => props.forceOffline ?? devicesStore.isDeviceOffline(props.device.alias));
@@ -47,7 +42,7 @@ const errorFlash = computed(() => props.forceError ?? devicesStore.hasDeviceErro
 
 const lampRgb = computed(() => kelvinToRgb(props.device.color_temp_k));
 const tileStyle = computed(() => {
-  if (!props.device.on) return undefined;
+  if (!props.device.on || visualType.value !== 'light') return undefined;
   return {
     '--tile-lamp-rgb': `${lampRgb.value.r}, ${lampRgb.value.g}, ${lampRgb.value.b}`,
   };
@@ -77,7 +72,7 @@ const statusText = computed(() => {
     :name="device.name"
     :status-text="statusText"
     :icon-path="iconPath"
-    device-type="light"
+    :device-type="visualType"
     :active="device.on"
     :pending="pending"
     :offline="offline"

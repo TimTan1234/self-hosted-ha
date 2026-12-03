@@ -10,6 +10,16 @@ export type DeviceType =
   | 'vehicle'
   | (string & {});
 
+export type DisplayAs =
+  | 'light'
+  | 'fan'
+  | 'plug'
+  | 'switch'
+  | 'purifier'
+  | 'heater'
+  | 'tv'
+  | 'speaker';
+
 export interface Room {
   id: string;
   name: string;
@@ -22,7 +32,12 @@ export interface DeviceBase {
   default_name?: string;
   name_overridden?: boolean;
   room: string;
+  default_room?: string;
+  room_overridden?: boolean;
   type: DeviceType;
+  display_as?: DisplayAs | null;
+  default_display_as?: DisplayAs | null;
+  display_overridden?: boolean;
   favorite: boolean;
   icon: string | null;
   options: Record<string, unknown>;
@@ -171,12 +186,70 @@ export interface SceneAction {
   params: Record<string, unknown>;
 }
 
+export interface SceneAutoStateTrigger {
+  device: string;
+  kind: 'state';
+  to: boolean | string;
+  attr?: string | null;
+  for_minutes?: number;
+}
+
+export interface SceneAutoNumericTrigger {
+  device: string;
+  kind: 'above' | 'below';
+  value: number;
+  attr?: string | null;
+  for_minutes?: number;
+}
+
+export type SceneAutoTrigger = SceneAutoStateTrigger | SceneAutoNumericTrigger;
+
+export type SceneAutoDeviceCondition =
+  | {
+      device: string;
+      kind: 'state';
+      to: boolean | string;
+      attr?: string | null;
+    }
+  | {
+      device: string;
+      kind: 'above' | 'below';
+      value: number;
+      attr?: string | null;
+    };
+
+export interface SceneAutoBetween {
+  from: string;
+  to: string;
+}
+
+export interface SceneAutoConditions {
+  between?: SceneAutoBetween | null;
+  days?: number[] | null;
+  devices?: SceneAutoDeviceCondition[] | null;
+}
+
+export interface SceneAutoConfig {
+  enabled: boolean;
+  triggers: SceneAutoTrigger[];
+  conditions?: SceneAutoConditions;
+  cooldown_minutes?: number;
+}
+
+export interface SceneAutoStatus {
+  last_fired: string | null;
+  last_result: 'ok' | 'error' | null;
+  last_error: string | null;
+}
+
 export interface Scene {
   id: string;
   name: string;
   icon: string | null;
   actions: SceneAction[];
   order?: number;
+  auto?: SceneAutoConfig | null;
+  auto_status?: SceneAutoStatus | null;
 }
 
 export interface SceneUpsertPayload {
@@ -185,6 +258,49 @@ export interface SceneUpsertPayload {
   icon: string | null;
   actions: SceneAction[];
   order?: number | null;
+  auto?: SceneAutoConfig | null;
+}
+
+export interface KioskReading {
+  device: string;
+  attr?: string | null;
+}
+
+export type KioskScreensaverMode = 'clock' | 'wallpaper';
+
+export interface KioskScreensaverConfig {
+  mode: KioskScreensaverMode;
+  wallpapers: string[];
+  interval_s: number;
+  night_dim: boolean;
+  idle_s: number;
+}
+
+export interface KioskLayout {
+  room: string;
+  tiles: string[];
+  readings: KioskReading[];
+  scenes: string[];
+  screensaver: KioskScreensaverConfig;
+  customized: boolean;
+}
+
+export interface KioskLayoutPayload {
+  tiles: string[];
+  readings: KioskReading[];
+  scenes: string[];
+  screensaver: KioskScreensaverConfig;
+}
+
+export interface WallpaperItem {
+  id: string;
+  name: string;
+  content_type: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  created_at: string;
+  url: string;
 }
 
 export interface ScheduleSceneTarget {
@@ -278,6 +394,7 @@ export interface WsSnapshotMessage {
   ha_connected: boolean;
   scenes?: Scene[];
   schedules?: WeeklySchedule[];
+  kiosk_layouts?: Record<string, KioskLayout>;
 }
 
 export interface WsDeviceUpdateMessage {
@@ -337,6 +454,12 @@ export interface WsScenesMessage {
 export interface WsSchedulesMessage {
   type: 'schedules';
   schedules: WeeklySchedule[];
+}
+
+export interface WsKioskMessage {
+  type: 'kiosk';
+  room: string;
+  layout: KioskLayout;
 }
 
 export interface AutomationRule {
@@ -400,7 +523,8 @@ export type WsServerMessage =
   | WsErrorMessage
   | WsAutomationMessage
   | WsScenesMessage
-  | WsSchedulesMessage;
+  | WsSchedulesMessage
+  | WsKioskMessage;
 
 export interface WsActionRequest {
   type: 'action';

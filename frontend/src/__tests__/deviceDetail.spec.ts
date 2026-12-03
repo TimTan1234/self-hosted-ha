@@ -345,4 +345,46 @@ describe('Detail panels capability rendering', () => {
     expect(fanPurifierPanel.find('.hw-stage-fan').exists()).toBe(false);
     expect(fanPurifierPanel.text()).toContain('空气净化器 · 净化中 · 60%');
   });
+
+  it('FanDetailPanel maps 3-speed percentage_step (100/3) to integer step index and reaches 100%', () => {
+    const devicesStore = useDevicesStore();
+    const fan3: FanDevice = {
+      alias: 'living_room.standing_fan',
+      name: 'Mi Smart Standing Fan 2 Lite Fan',
+      room: 'living_room',
+      type: 'fan',
+      favorite: true,
+      icon: null,
+      options: {},
+      actions: ['toggle', 'set_percentage'],
+      available: true,
+      last_changed: null,
+      pending: false,
+      on: true,
+      percentage: 100,
+      percentage_step: 100 / 3,
+      preset_mode: null,
+      preset_modes: [],
+      oscillating: null,
+      direction: null,
+    };
+    devicesStore.applySnapshot({ [fan3.alias]: fan3 });
+    const sender = vi.fn(() => 'req-fan3');
+    devicesStore.setActionSender(sender);
+
+    const w = mount(FanDetailPanel, {
+      props: { device: fan3, offline: false },
+    });
+    const tickSlider = w.findComponent(TickSlider);
+    expect(tickSlider.props('min')).toBe(0);
+    expect(tickSlider.props('max')).toBe(3);
+    expect(tickSlider.props('step')).toBe(1);
+    expect(tickSlider.props('modelValue')).toBe(3);
+    expect(w.text()).toContain('100%');
+
+    tickSlider.vm.$emit('send', 2);
+    expect(sender).toHaveBeenCalledWith(fan3.alias, 'set_percentage', { percentage: 67 });
+    tickSlider.vm.$emit('send', 3);
+    expect(sender).toHaveBeenLastCalledWith(fan3.alias, 'set_percentage', { percentage: 100 });
+  });
 });

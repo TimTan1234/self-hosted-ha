@@ -253,7 +253,7 @@ onUnmounted(() => {
   align-items: flex-end;
   height: 12px;
   margin-bottom: 8px;
-  padding: 0 6px;
+  padding: 0 14px;
   opacity: 0.78;
 }
 
@@ -273,7 +273,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   min-height: var(--touch-min);
-  padding: 0 4px;
+  padding: 0 14px;
   cursor: pointer;
   touch-action: none;
 }
@@ -308,7 +308,6 @@ onUnmounted(() => {
   top: 50%;
   width: 28px;
   height: 28px;
-  transform: translateX(-50%);
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   border: 3px solid var(--color-surface-active);
@@ -319,6 +318,7 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   margin-top: 2px;
+  padding: 0 14px;
   font-size: 11px;
   color: var(--color-ink-subtle);
 }

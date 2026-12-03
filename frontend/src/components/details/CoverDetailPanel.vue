@@ -4,6 +4,7 @@ import type { CoverDevice } from '@/api/types';
 import TickSlider from '@/components/controls/TickSlider.vue';
 import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import CoverStage from '@/components/stages/CoverStage.vue';
+import DeviceVisualStage from '@/components/stages/DeviceVisualStage.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useUiStore } from '@/stores/ui';
 
@@ -55,10 +56,45 @@ function handlePosSend(val: number | [number, number]): void {
 
 <template>
   <div class="detail-layout">
-    <div class="detail-visual-col">
-      <CoverStage :position="device.position" :moving="device.moving" :is-night="ui.isNight" />
-      <p class="hero-readout tabular-nums">{{ readout }}</p>
-    </div>
+    <section class="hero-card" aria-label="窗帘状态与控制">
+      <DeviceVisualStage v-if="device.display_as" :device="device" :offline="offline" />
+      <CoverStage v-else :position="device.position" :moving="device.moving" :is-night="ui.isNight" />
+
+      <div class="hero-info">
+        <p class="hero-readout tabular-nums">{{ readout }}</p>
+        <div v-if="canOpen || canStop || canClose" class="cover-controls">
+          <button
+            v-if="canOpen"
+            type="button"
+            class="cover-btn"
+            :aria-pressed="isFullyOpen"
+            :disabled="offline"
+            @click="devicesStore.dispatchAction(device.alias, 'open')"
+          >
+            打开
+          </button>
+          <button
+            v-if="canStop"
+            type="button"
+            class="cover-btn"
+            :disabled="offline"
+            @click="devicesStore.dispatchAction(device.alias, 'stop')"
+          >
+            停止
+          </button>
+          <button
+            v-if="canClose"
+            type="button"
+            class="cover-btn"
+            :aria-pressed="isFullyClosed"
+            :disabled="offline"
+            @click="devicesStore.dispatchAction(device.alias, 'close')"
+          >
+            关闭
+          </button>
+        </div>
+      </div>
+    </section>
 
     <div class="detail-controls-col">
       <TickSlider
@@ -94,69 +130,55 @@ function handlePosSend(val: number | [number, number]): void {
         </button>
       </div>
 
-      <div v-if="canOpen || canStop || canClose" class="cover-controls">
-        <button
-          v-if="canOpen"
-          type="button"
-          class="cover-btn"
-          :aria-pressed="isFullyOpen"
-          :disabled="offline"
-          @click="devicesStore.dispatchAction(device.alias, 'open')"
-        >
-          打开
-        </button>
-        <button
-          v-if="canStop"
-          type="button"
-          class="cover-btn"
-          :disabled="offline"
-          @click="devicesStore.dispatchAction(device.alias, 'stop')"
-        >
-          停止
-        </button>
-        <button
-          v-if="canClose"
-          type="button"
-          class="cover-btn"
-          :aria-pressed="isFullyClosed"
-          :disabled="offline"
-          @click="devicesStore.dispatchAction(device.alias, 'close')"
-        >
-          关闭
-        </button>
-      </div>
-
       <WeeklyScheduleCard :device-alias="device.alias" />
     </div>
   </div>
 </template>
 
 <style scoped>
-.detail-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-5);
-}
-
-@media (min-width: 900px) {
-  .detail-layout {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-}
-
-.detail-visual-col,
+.detail-layout,
 .detail-controls-col {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
 }
 
+.hero-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-tile-active);
+}
+
+@media (min-width: 640px) {
+  .hero-card {
+    grid-template-columns: 272px minmax(0, 1fr);
+    align-items: center;
+  }
+}
+
+.hero-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-1);
+}
+
 .hero-readout {
   text-align: center;
-  font-size: var(--text-2xl);
+  font-size: clamp(1.5rem, 3vw, 2rem);
   font-weight: 600;
   line-height: 1.1;
+}
+
+@media (min-width: 640px) {
+  .hero-readout {
+    text-align: left;
+  }
 }
 
 .preset-grid {

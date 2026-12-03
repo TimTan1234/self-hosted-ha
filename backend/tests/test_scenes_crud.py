@@ -238,7 +238,8 @@ async def test_put_replaces_name_icon_and_actions_and_keeps_order(api: httpx.Asy
     assert r.status_code == 200
     got = next(s for s in await listed(api) if s["id"] == "seed_on")
     assert got == {"id": "seed_on", "name": "Evening", "icon": None,
-                   "actions": [{"device": KITCHEN, "action": "turn_off", "params": {}}], "order": before["order"]}
+                   "actions": [{"device": KITCHEN, "action": "turn_off", "params": {}}], "order": before["order"],
+                   "auto": None, "auto_status": None}
 
     # full replace: an omitted icon is cleared
     assert (await api.put("/api/scenes/p", json=scene("P2", actions=[act()]), headers=AUTH)).status_code == 200

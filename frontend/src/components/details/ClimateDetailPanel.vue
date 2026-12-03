@@ -4,6 +4,7 @@ import type { ClimateDevice } from '@/api/types';
 import TickSlider from '@/components/controls/TickSlider.vue';
 import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import ClimateStage from '@/components/stages/ClimateStage.vue';
+import DeviceVisualStage from '@/components/stages/DeviceVisualStage.vue';
 import { useDevicesStore } from '@/stores/devices';
 import {
   formatClimateTarget,
@@ -138,8 +139,10 @@ const subStatus = computed(() => {
 
 <template>
   <div class="detail-layout" :style="climateAccentStyle">
-    <div class="detail-visual-col">
+    <section class="hero-card" aria-label="设备状态与温控表盘">
+      <DeviceVisualStage v-if="device.display_as" :device="device" :offline="offline" />
       <ClimateStage
+        v-else
         :mode="device.mode"
         :fan-mode="device.fan_mode"
         :current-temp="device.current_temp"
@@ -187,45 +190,45 @@ const subStatus = computed(() => {
           <p class="dial-sub tabular-nums">{{ subStatus }}</p>
         </div>
       </div>
+    </section>
 
-      <TickSlider
-        v-if="canSingleTemp"
-        :model-value="singleTemp"
-        label="目标温度"
-        :display-value="`${singleTemp.toFixed(1)}°C`"
-        :min="minTemp"
-        :max="maxTemp"
-        :step="0.5"
-        :min-label="`${minTemp}°`"
-        :max-label="`${maxTemp}°`"
-        :disabled="offline"
-        @drag-start="devicesStore.beginDrag(device.alias)"
-        @preview="handleSinglePreview"
-        @send="handleSingleSend"
-        @drag-end="devicesStore.endDrag(device.alias)"
-      />
+    <TickSlider
+      v-if="canSingleTemp"
+      :model-value="singleTemp"
+      label="目标温度"
+      :display-value="`${singleTemp.toFixed(1)}°C`"
+      :min="minTemp"
+      :max="maxTemp"
+      :step="0.5"
+      :min-label="`${minTemp}°`"
+      :max-label="`${maxTemp}°`"
+      :disabled="offline"
+      @drag-start="devicesStore.beginDrag(device.alias)"
+      @preview="handleSinglePreview"
+      @send="handleSingleSend"
+      @drag-end="devicesStore.endDrag(device.alias)"
+    />
 
-      <TickSlider
-        v-else-if="isRangeMode"
-        :model-value="rangeTemp"
-        label="舒适温度区间"
-        :display-value="`${rangeTemp[0]}–${rangeTemp[1]}°C`"
-        :min="minTemp"
-        :max="maxTemp"
-        :step="0.5"
-        :min-steps-between-thumbs="2"
-        :thumb-labels="['最低温度', '最高温度']"
-        :min-label="`${minTemp}°`"
-        :max-label="`${maxTemp}°`"
-        :disabled="offline"
-        @drag-start="devicesStore.beginDrag(device.alias)"
-        @preview="handleRangePreview"
-        @send="handleRangeSend"
-        @drag-end="devicesStore.endDrag(device.alias)"
-      />
-    </div>
+    <TickSlider
+      v-else-if="isRangeMode"
+      :model-value="rangeTemp"
+      label="舒适温度区间"
+      :display-value="`${rangeTemp[0]}–${rangeTemp[1]}°C`"
+      :min="minTemp"
+      :max="maxTemp"
+      :step="0.5"
+      :min-steps-between-thumbs="2"
+      :thumb-labels="['最低温度', '最高温度']"
+      :min-label="`${minTemp}°`"
+      :max-label="`${maxTemp}°`"
+      :disabled="offline"
+      @drag-start="devicesStore.beginDrag(device.alias)"
+      @preview="handleRangePreview"
+      @send="handleRangeSend"
+      @drag-end="devicesStore.endDrag(device.alias)"
+    />
 
-    <div class="detail-controls-col">
+    <div v-if="(canMode && device.modes.length) || canFanMode" class="secondary-grid">
       <section v-if="canMode && device.modes.length" class="group-box" aria-label="运行模式">
         <h2 class="sub-heading">运行模式</h2>
         <div class="seg-row">
@@ -259,31 +262,35 @@ const subStatus = computed(() => {
           </button>
         </div>
       </section>
-
-      <WeeklyScheduleCard :device-alias="device.alias" />
     </div>
+
+    <WeeklyScheduleCard :device-alias="device.alias" />
   </div>
 </template>
 
 <style scoped>
 .detail-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-5);
-}
-
-@media (min-width: 900px) {
-  .detail-layout {
-    grid-template-columns: 1.05fr 1fr;
-    align-items: start;
-  }
-}
-
-.detail-visual-col,
-.detail-controls-col {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.hero-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-tile-active);
+}
+
+@media (min-width: 640px) {
+  .hero-card {
+    grid-template-columns: 272px minmax(0, 1fr);
+    align-items: center;
+  }
 }
 
 .dial-wrap {
@@ -291,12 +298,12 @@ const subStatus = computed(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: var(--space-2);
+  padding: var(--space-1) 0;
 }
 
 .dial-svg {
-  width: 240px;
-  height: 156px;
+  width: 224px;
+  height: 146px;
   overflow: visible;
 }
 
@@ -315,7 +322,7 @@ const subStatus = computed(() => {
 }
 
 .dial-center {
-  margin-top: 20px;
+  margin-top: 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -328,11 +335,11 @@ const subStatus = computed(() => {
   }
 }
 
-.detail-visual-col :deep(.tick-slider-box:not([data-disabled])) {
+.detail-layout :deep(.tick-slider-box:not([data-disabled])) {
   --color-accent: var(--climate-accent, var(--color-accent));
 }
 
-.detail-visual-col :deep(.tick-slider-box:not([data-disabled]) .warm-slider-thumb:has(:focus-visible)) {
+.detail-layout :deep(.tick-slider-box:not([data-disabled]) .warm-slider-thumb:has(:focus-visible)) {
   box-shadow:
     0 0 0 2px var(--color-surface),
     0 0 0 4px var(--climate-accent, var(--color-accent));
@@ -341,7 +348,7 @@ const subStatus = computed(() => {
 .dial-stepper-row {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .step-circle {
@@ -349,7 +356,7 @@ const subStatus = computed(() => {
   height: var(--touch-min);
   border-radius: 50%;
   border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
+  background: var(--color-bg-subtle);
   font-size: 1.25rem;
   font-weight: 600;
 }
@@ -368,6 +375,24 @@ const subStatus = computed(() => {
 .dial-sub {
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
+  text-align: center;
+}
+
+.secondary-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+
+@media (min-width: 640px) {
+  .secondary-grid {
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+  }
+
+  .secondary-grid:has(> :only-child) {
+    grid-template-columns: 1fr;
+  }
 }
 
 .group-box {

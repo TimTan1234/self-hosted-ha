@@ -7,15 +7,19 @@ import type {
   AutomationRunResponse,
   Device,
   DeviceTokenInfo,
+  DisplayAs,
   HealthResponse,
   History,
   IssuedDeviceToken,
+  KioskLayout,
+  KioskLayoutPayload,
   Room,
   Scene,
   SceneRunResponse,
   SceneUpsertPayload,
   ScheduleRunResponse,
   ScheduleUpsertPayload,
+  WallpaperItem,
   WeeklySchedule,
 } from './types';
 
@@ -176,6 +180,20 @@ export function renameDevice(alias: string, name: string | null): Promise<Device
   });
 }
 
+export function moveDeviceRoom(alias: string, room: string | null): Promise<Device> {
+  return apiFetch<Device>(`/api/devices/${encodeURIComponent(alias)}/room`, {
+    method: 'PUT',
+    body: { room },
+  });
+}
+
+export function setDeviceDisplay(alias: string, displayAs: DisplayAs | null): Promise<Device> {
+  return apiFetch<Device>(`/api/devices/${encodeURIComponent(alias)}/display`, {
+    method: 'PUT',
+    body: { display_as: displayAs },
+  });
+}
+
 export function runDeviceAction(
   alias: string,
   action: string,
@@ -318,4 +336,98 @@ export function revokeDeviceToken(id: number): Promise<void> {
 
 export function getAdminMetrics(): Promise<AdminMetrics> {
   return apiFetch<AdminMetrics>('/api/metrics');
+}
+
+export function getKioskLayout(room: string): Promise<KioskLayout> {
+  return apiFetch<KioskLayout>(`/api/kiosk/${encodeURIComponent(room)}`);
+}
+
+export function putKioskLayout(room: string, body: KioskLayoutPayload): Promise<KioskLayout> {
+  return apiFetch<KioskLayout>(`/api/kiosk/${encodeURIComponent(room)}`, {
+    method: 'PUT',
+    body,
+  });
+}
+
+export function resetKioskLayout(room: string): Promise<KioskLayout> {
+  return apiFetch<KioskLayout>(`/api/kiosk/${encodeURIComponent(room)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getWallpapers(): Promise<WallpaperItem[]> {
+  return apiFetch<WallpaperItem[]>('/api/wallpapers');
+}
+
+export function getWallpaperInfo(id: string): Promise<WallpaperItem> {
+  return apiFetch<WallpaperItem>(`/api/wallpapers/${encodeURIComponent(id)}/info`);
+}
+
+export function deleteWallpaper(id: string): Promise<void> {
+  return apiFetch<void>(`/api/wallpapers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function uploadWallpaper(
+  file: Blob,
+  contentType: string,
+  name?: string,
+  signal?: AbortSignal,
+): Promise<WallpaperItem> {
+  const token = getToken();
+  if (!token) {
+    clearToken();
+    notifyUnauthorized();
+    throw new ApiHttpError(401, '缺少访问令牌');
+  }
+
+  const trimmedName = name?.trim();
+  const path = trimmedName
+    ? `/api/wallpapers?name=${encodeURIComponent(trimmedName)}`
+    : '/api/wallpapers';
+
+  const timeoutSignal =
+    !signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(65_000)
+      : undefined;
+
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'Content-Type': contentType,
+    },
+    body: file,
+    signal: signal ?? timeoutSignal,
+  });
+
+  if (response.status === 401) {
+    clearToken();
+    notifyUnauthorized();
+    throw new ApiHttpError(401, '访问令牌无效或已过期', 'unauthorized');
+  }
+
+  const text = await response.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+
+  if (!response.ok) {
+    const extracted = extractErrorMessage(parsed);
+    throw new ApiHttpError(
+      response.status,
+      extracted.message || `上传失败 (${response.status})`,
+      undefined,
+      extracted.detail,
+    );
+  }
+
+  return parsed as WallpaperItem;
 }

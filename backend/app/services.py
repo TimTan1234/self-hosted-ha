@@ -29,5 +29,6 @@ class Services:
     hub: Any = None  # api.ws.WSHub
     automations: Any = None  # AutomationEngine | None (None when disabled)
     scene_service: Any = None  # core.scenes.SceneService
+    kiosk: Any = None  # core.kiosk.KioskService
     schedules: Any = None  # core.schedules.ScheduleService
     started_at: float = field(default_factory=time.time)

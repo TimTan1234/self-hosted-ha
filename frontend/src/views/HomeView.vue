@@ -10,7 +10,6 @@ import {
 import type {
   ClimateDevice,
   EVChargerDevice,
-  LightDevice,
   SensorDevice,
   VehicleDevice,
 } from '@/api/types';
@@ -27,6 +26,7 @@ import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
 import {
+  effectiveDisplayType,
   formatClimateTarget,
   formatHvacAction,
   formatSensorValue,
@@ -124,7 +124,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
     let activeCount = 0;
 
     for (const d of roomDevs) {
-      if (d.type === 'light' && (d as LightDevice).on) lightsOn += 1;
+      if (effectiveDisplayType(d) === 'light' && isControllableActive(d)) lightsOn += 1;
       if (!climate && d.type === 'climate') climate = d as ClimateDevice;
       if (!charger && d.type === 'ev_charger') charger = d as EVChargerDevice;
       if (!vehicle && d.type === 'vehicle') vehicle = d as VehicleDevice;

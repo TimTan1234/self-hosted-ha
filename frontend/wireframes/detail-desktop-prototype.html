@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>家 · 桌面端设备详情布局方案对比 Prototype</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --font-sans: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+      /* Dark default: Walnut Charcoal */
+      --bg: #151311;
+      --bg-subtle: #1D1A17;
+      --surface: #221F1C;
+      --surface-active: #2B2622;
+      --surface-elevated: #27231F;
+      --border: #38322C;
+      --border-control: #73685D;
+      --ink: #F5F0E8;
+      --ink-muted: #B8AEA1;
+      --ink-subtle: #9A8F82;
+      --accent: #E85D2A;
+      --accent-hover: #F06D3D;
+      --accent-ink: #151311;
+      --accent-text: #F48358;
+      --accent-soft: rgba(232, 93, 42, 0.16);
+      --ok: #4BB57D;
+      --ok-soft: rgba(75, 181, 125, 0.16);
+      --shadow-tile: 0 10px 26px -10px rgba(0, 0, 0, 0.5);
+      --ring-focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+
+      --radius-xs: 6px;
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+      --radius-pill: 9999px;
+
+      --touch-min: 44px;
+      --rail-width: 220px;
+      --duration-fast: 140ms;
+      --duration-base: 220ms;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg: #F3EFE7;
+      --bg-subtle: #E9E3D8;
+      --surface: #FDFBF7;
+      --surface-active: #FFFFFF;
+      --surface-elevated: #FDFBF7;
+      --border: #DDD5C8;
+      --border-control: #8C8276;
+      --ink: #1C1916;
+      --ink-muted: #574F46;
+      --ink-subtle: #5F574D;
+      --accent: #C2410C;
+      --accent-hover: #A83709;
+      --accent-ink: #FDFBF7;
+      --accent-text: #A53408;
+      --accent-soft: rgba(194, 65, 12, 0.12);
+      --ok: #16663F;
+      --ok-soft: rgba(22, 102, 63, 0.12);
+      --shadow-tile: 0 8px 22px -10px rgba(28, 25, 22, 0.16);
+      --ring-focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-sans); line-height: 1.45; -webkit-font-smoothing: antialiased; }
+    ::selection { background: var(--accent-soft); color: var(--ink); }
+    * { scrollbar-color: var(--border-control) var(--bg-subtle); scrollbar-width: thin; }
+    h1, h2, h3, p { margin: 0; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid transparent; box-shadow: var(--ring-focus); }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    svg.mdi { display: block; width: 1em; height: 1em; fill: currentColor; flex-shrink: 0; }
+
+    /* Top Prototype Bar */
+    .proto-bar {
+      position: sticky; top: 0; z-index: 60;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+      padding: 10px 20px;
+      background: var(--surface-elevated);
+      border-bottom: 1px solid var(--border);
+    }
+    .proto-bar[hidden] { display: none; }
+    .proto-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .proto-title { font-size: 13px; font-weight: 600; color: var(--ink-muted); margin-right: 8px; }
+    .proto-btn {
+      min-height: 36px; padding: 0 14px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border); background: var(--bg-subtle); color: var(--ink-muted);
+      font-size: 13px; font-weight: 500; transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+    }
+    .proto-btn:hover { color: var(--ink); border-color: var(--border-control); }
+    .proto-btn[aria-pressed="true"] {
+      background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600;
+    }
+
+    /* App Shell matching production */
+    .app-shell {
+      display: flex; min-height: 100vh;
+    }
+    .side-rail {
+      position: sticky; top: 0; height: 100vh; width: var(--rail-width); flex-shrink: 0;
+      display: flex; flex-direction: column; padding: 20px 14px; gap: 20px;
+      background: var(--bg-subtle); border-right: 1px solid var(--border);
+    }
+    .rail-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
+    .brand-mark { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); flex-shrink: 0; }
+    .brand-title { font-size: 16px; font-weight: 700; line-height: 1.2; }
+    .brand-sub { font-size: 12px; color: var(--ink-muted); }
+    .rail-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .rail-link {
+      display: flex; align-items: center; gap: 10px; min-height: var(--touch-min); padding: 0 12px;
+      border-radius: var(--radius-sm); color: var(--ink-muted); font-size: 14px; font-weight: 500;
+      text-decoration: none;
+    }
+    .rail-link[data-active="true"] {
+      background: var(--surface-active); color: var(--ink); font-weight: 600; border: 1px solid var(--border);
+    }
+    .rail-status {
+      display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px;
+      border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--border);
+      font-size: 12px; color: var(--ok); font-weight: 600;
+    }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+    .main-col { flex: 1; min-width: 0; padding: 20px 28px 40px; }
+    .canvas-a { max-width: 940px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .canvas-b { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .canvas-c { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; }
+
+    /* Shared Page Top Bar */
+    .detail-bar {
+      display: flex; align-items: center; gap: 14px; padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .back-btn {
+      display: inline-flex; align-items: center; gap: 6px; min-height: var(--touch-min); padding: 0 14px;
+      border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface);
+      font-size: 14px; font-weight: 500; flex-shrink: 0;
+    }
+    .back-btn:hover { border-color: var(--border-control); }
+    .title-stack { flex: 1; min-width: 0; }
+    .title-line { display: flex; align-items: center; gap: 6px; }
+    .title-line h1 { font-size: 19px; font-weight: 600; line-height: 1.25; }
+    .room-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+    .icon-btn {
+      display: inline-grid; place-items: center; width: 36px; height: 36px;
+      border: none; border-radius: var(--radius-pill); background: transparent; color: var(--ink-muted);
+    }
+    .icon-btn:hover { background: var(--surface); color: var(--ink); }
+
+    /* Surfaces */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+    }
+    .panel-pad { padding: 18px; }
+
+    /* Layout A Main Grid */
+    .a-grid {
+      display: grid;
+      grid-template-columns: 356px minmax(0, 1fr);
+      gap: 20px;
+      align-items: stretch;
+    }
+    .a-hero {
+      display: flex; flex-direction: column; padding: 14px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-tile);
+    }
+    .stage-box {
+      position: relative; height: 224px; border-radius: var(--radius-md);
+      background: radial-gradient(circle at 50% 42%, #24201C 0%, #141210 100%);
+      border: 1px solid #2E2924; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .stage-box.compact { height: 180px; }
+    .stage-box.b-stage { height: 176px; }
+    .stage-box svg.stage-svg { width: 100%; height: 100%; display: block; }
+    .stage-caption {
+      position: absolute; left: 12px; bottom: 10px;
+      padding: 3px 10px; border-radius: var(--radius-pill);
+      background: rgba(16, 14, 12, 0.76); color: #E5DDD2; font-size: 11px; font-weight: 500;
+    }
+    .stage-model-chip {
+      position: absolute; top: 10px; right: 10px;
+      display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px;
+      border-radius: var(--radius-pill); border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(20, 18, 16, 0.78); color: #F5F0E8; font-size: 12px; font-weight: 500;
+    }
+
+    @keyframes fan-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .fan-rotor {
+      transform-box: view-box;
+      transform-origin: 120px 78px;
+      animation: fan-spin 1.6s linear infinite;
+    }
+    .fan-rotor[data-spinning="false"] { animation-play-state: paused; }
+
+    .hero-readout-block {
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      padding: 18px 8px 16px;
+    }
+    .hero-readout {
+      font-size: 32px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em;
+    }
+    .hero-readout.small { font-size: 26px; }
+    .power-cta {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      width: 100%; min-height: 46px; padding: 0 20px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border-control); background: var(--bg-subtle); color: var(--ink);
+      font-size: 14px; font-weight: 600; transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+    }
+    .power-cta[data-on="true"] {
+      background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+    }
+    .power-cta[data-on="true"]:hover { background: var(--accent-hover); }
+
+    .hero-meta-footer {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    }
+    .field-pair { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field-pair label { font-size: 12px; font-weight: 600; color: var(--ink-muted); }
+    .native-select {
+      width: 100%; min-height: 40px; padding: 0 10px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border-control); background: var(--bg-subtle); color: var(--ink);
+      font-size: 13px; font-weight: 500;
+    }
+
+    /* Right Control Column */
+    .controls-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .slider-card { padding: 18px; }
+    .slider-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+    .slider-label { font-size: 14px; font-weight: 600; }
+    .slider-value { font-size: 16px; font-weight: 700; color: var(--accent-text); }
+
+    .tick-wrap { padding: 0 14px; }
+    .tick-ruler { display: flex; justify-content: space-between; align-items: flex-end; height: 14px; margin-bottom: 10px; }
+    .tick { width: 1px; height: 6px; background: var(--border-control); opacity: 0.55; }
+    .tick.major { height: 12px; opacity: 0.95; }
+
+    .range-track-wrap { position: relative; height: 28px; display: flex; align-items: center; }
+    .range-bg {
+      position: relative; width: 100%; height: 10px; border-radius: var(--radius-pill);
+      background: var(--bg-subtle); border: 1px solid var(--border); overflow: hidden;
+    }
+    .range-bg.ct-track {
+      background: linear-gradient(90deg, #F5A342 0%, #FBF0DF 55%, #B8E2EE 100%);
+      border-color: transparent;
+    }
+    .range-fill {
+      height: 100%; background: var(--accent); border-radius: var(--radius-pill);
+      transition: width var(--duration-fast) var(--ease-out);
+    }
+    .range-input {
+      position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+      -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer;
+    }
+    .range-input::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 26px; height: 26px; border-radius: 50%;
+      background: var(--accent); border: 2px solid var(--surface); box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+    }
+    .range-input::-moz-range-thumb {
+      width: 26px; height: 26px; border-radius: 50%;
+      background: var(--accent); border: 2px solid var(--surface); box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+    }
+    .range-input:focus-visible { outline: none; box-shadow: none; }
+    .range-track-wrap:has(.range-input:focus-visible) .range-bg { box-shadow: var(--ring-focus); }
+
+    .range-bounds { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--ink-subtle); }
+
+    .preset-row {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px;
+    }
+    .preset-row.three { grid-template-columns: repeat(3, 1fr); }
+    .preset-btn {
+      min-height: 40px; padding: 0 10px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg-subtle); color: var(--ink);
+      font-size: 13px; font-weight: 500; transition: border-color var(--duration-fast), background-color var(--duration-fast);
+    }
+    .preset-btn[aria-pressed="true"] {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600;
+    }
+
+    /* Grouped Hairline Secondary Panel */
+    .group-panel { padding: 4px 18px; }
+    .option-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      min-height: 60px; padding: 12px 0;
+    }
+    .option-row + .option-row { border-top: 1px solid var(--border); }
+    .option-copy { min-width: 0; }
+    .option-title { font-size: 14px; font-weight: 600; }
+    .option-hint { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+    .seg-pills { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+    .seg-pill {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      min-height: 38px; padding: 0 14px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border); background: var(--bg-subtle); color: var(--ink);
+      font-size: 13px; font-weight: 500; white-space: nowrap;
+    }
+    .seg-pill[aria-pressed="true"] {
+      background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600;
+    }
+
+    /* Swatches */
+    .swatch-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .swatch-btn {
+      width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--surface);
+      box-shadow: 0 0 0 1px var(--border-control);
+    }
+    .swatch-btn[aria-pressed="true"] {
+      box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+    }
+
+    /* Accessible Switch */
+    .switch-btn {
+      position: relative; display: inline-flex; align-items: center;
+      width: 50px; height: 30px; padding: 3px; flex-shrink: 0;
+      border-radius: var(--radius-pill); border: 1px solid var(--border-control); background: var(--bg-subtle);
+      transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+    }
+    .switch-btn[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+    .switch-thumb {
+      width: 22px; height: 22px; border-radius: 50%; background: var(--ink);
+      transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+    }
+    .switch-btn[aria-checked="true"] .switch-thumb { transform: translateX(20px); background: var(--accent-ink); }
+
+    /* Secondary Section: Weekly Schedules */
+    .section-band { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .section-title { font-size: 16px; font-weight: 600; }
+    .section-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+    .add-pill {
+      display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
+      border-radius: var(--radius-pill); border: 1px solid var(--border-control); background: var(--surface);
+      font-size: 13px; font-weight: 600;
+    }
+    .sched-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .sched-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 14px 16px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border);
+    }
+    .sched-name { font-size: 14px; font-weight: 600; }
+    .sched-meta { font-size: 12px; color: var(--ink-muted); margin-top: 3px; }
+
+    /* Layout B specifics */
+    .b-hero {
+      display: grid; grid-template-columns: 248px 1fr; gap: 18px; align-items: center; padding: 14px;
+      box-shadow: var(--shadow-tile);
+    }
+    .b-hero-info { display: flex; flex-direction: column; gap: 12px; padding-right: 6px; }
+    .b-compact-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+    .b-meta-strip {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px;
+      padding: 12px 16px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border);
+    }
+    .b-meta-strip .field-pair { flex-direction: row; align-items: center; gap: 8px; }
+    .b-meta-strip .native-select { width: auto; min-width: 132px; }
+
+    /* Layout C specifics: Room Grid + Inspector Drawer */
+    .c-room-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .c-room-head h1 { font-size: 22px; font-weight: 700; }
+    .c-room-sub { font-size: 13px; color: var(--ink-muted); margin-top: 2px; }
+    .room-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .room-tab {
+      min-height: 40px; padding: 0 14px; border-radius: var(--radius-pill);
+      border: 1px solid var(--border); background: var(--surface); color: var(--ink-muted); font-size: 13px; font-weight: 500;
+    }
+    .room-tab[aria-selected="true"] {
+      background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600;
+    }
+    .c-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .tile {
+      position: relative; display: flex; flex-direction: column; gap: 10px;
+      padding: 14px; border-radius: var(--radius-md);
+      background: var(--surface); border: 1px solid var(--border);
+      text-align: left; transition: border-color var(--duration-fast), background-color var(--duration-fast), box-shadow var(--duration-fast);
+    }
+    .tile[data-on="true"] { background: var(--surface-active); }
+    .tile[data-selected="true"] {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-tile);
+    }
+    .tile-top { display: flex; align-items: center; justify-content: space-between; }
+    .tile-icon {
+      display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px;
+      background: var(--bg-subtle); color: var(--ink-muted); font-size: 20px;
+    }
+    .tile[data-on="true"] .tile-icon { background: var(--accent-soft); color: var(--accent-text); }
+    .tile-power {
+      display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+      border: 1px solid var(--border-control); background: var(--bg-subtle); color: var(--ink-muted);
+    }
+    .tile-power[data-on="true"] { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+    .tile-name { font-size: 15px; font-weight: 600; line-height: 1.3; }
+    .tile-status { font-size: 13px; color: var(--ink-muted); }
+    .tile[data-on="true"] .tile-status { color: var(--accent-text); font-weight: 500; }
+    .tile-bar { height: 5px; border-radius: var(--radius-pill); background: var(--bg-subtle); overflow: hidden; margin-top: 2px; }
+    .tile-bar-fill { height: 100%; background: var(--accent); border-radius: inherit; }
+
+    .c-drawer {
+      position: sticky; top: 20px;
+      display: flex; flex-direction: column; gap: 14px;
+      padding: 16px; border-radius: var(--radius-lg);
+      background: var(--surface-elevated); border: 1px solid var(--border);
+      box-shadow: var(--shadow-tile);
+    }
+    .drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .drawer-title { font-size: 17px; font-weight: 600; line-height: 1.3; }
+    .drawer-status-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-subtle);
+    }
+    .drawer-power-pill {
+      display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px;
+      border-radius: var(--radius-pill); border: 1px solid var(--border-control); background: var(--surface);
+      font-size: 13px; font-weight: 600;
+    }
+    .drawer-power-pill[data-on="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .drawer-well {
+      padding: 12px 14px; border-radius: var(--radius-md); background: var(--bg-subtle);
+    }
+    .drawer-well .preset-row { gap: 6px; }
+    .drawer-well .preset-btn { padding: 0 4px; font-size: 12px; white-space: nowrap; }
+    .drawer-rows { border-top: 1px solid var(--border); }
+    .drawer-rows .option-row { min-height: 48px; padding: 10px 0; }
+    .drawer-footer {
+      padding-top: 12px; border-top: 1px solid var(--border);
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header id="proto-bar" class="proto-bar" aria-label="布局方案切换工具栏">
+    <div class="proto-group" role="group" aria-label="布局方案">
+      <span class="proto-title">桌面端详情布局原型</span>
+      <button type="button" class="proto-btn" data-set-layout="a">方案 A · 硬件主控卡（推荐）</button>
+      <button type="button" class="proto-btn" data-set-layout="b">方案 B · 居中单栏流</button>
+      <button type="button" class="proto-btn" data-set-layout="c">方案 C · 房间分屏抽屉</button>
+    </div>
+    <div class="proto-group" role="group" aria-label="设备与主题">
+      <button type="button" class="proto-btn" data-set-device="fan">立式风扇 (3档)</button>
+      <button type="button" class="proto-btn" data-set-device="light">吸顶灯 (调光色温)</button>
+      <button type="button" class="proto-btn" id="theme-toggle">切换浅色</button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="side-rail">
+      <div class="rail-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <p class="brand-title">家</p>
+          <p class="brand-sub">智能家居</p>
+        </div>
+      </div>
+      <nav class="rail-nav" aria-label="主导航">
+        <a href="#home" class="rail-link" onclick="return false">
+          <svg class="mdi" viewBox="0 0 24 24"><path d="M12 5.69L17 10.19V18H15V12H9V18H7V10.19L12 5.69M12 3L2 12H5V20H11V14H13V20H19V12H22"/></svg>
+          <span>首页</span>
+        </a>
+        <a href="#room" class="rail-link" data-active="true" onclick="return false">
+          <svg class="mdi" viewBox="0 0 24 24"><path d="M10,5V10H9V5H5V13H9V12H10V17H9V14H5V19H12V17H13V19H19V17H21V21H3V3H21V15H19V10H13V15H12V9H19V5H10Z"/></svg>
+          <span>房间</span>
+        </a>
+        <a href="#scenes" class="rail-link" onclick="return false">
+          <svg class="mdi" viewBox="0 0 24 24"><path d="M11 9.47V11H14.76L13 14.53V13H9.24L11 9.47M13 1L6 15H11V23L18 9H13V1Z"/></svg>
+          <span>场景</span>
+        </a>
+        <a href="#automations" class="rail-link" onclick="return false">
+          <svg class="mdi" viewBox="0 0 24 24"><path d="M11.7 20H11.3L10.9 17.4C9.7 17.2 8.7 16.5 7.9 15.6L5.5 16.6L4.7 15.3L6.8 13.7C6.4 12.5 6.4 11.3 6.8 10.1L4.7 8.7L5.5 7.4L7.9 8.4C8.7 7.5 9.7 6.9 10.9 6.6L11.2 4H12.7L13.1 6.6C14.3 6.8 15.4 7.5 16.1 8.4L18.5 7.4L19.3 8.7L17.2 10.2C17.4 10.8 17.5 11.4 17.5 12H18C18.5 12 19 12.1 19.5 12.2V12L19.4 11L21.5 9.4C21.7 9.2 21.7 9 21.6 8.8L19.6 5.3C19.5 5 19.3 5 19 5L16.5 6C16 5.6 15.4 5.3 14.8 5L14.4 2.3C14.5 2.2 14.2 2 14 2H10C9.8 2 9.5 2.2 9.5 2.4L9.1 5.1C8.5 5.3 8 5.7 7.4 6L5 5C4.7 5 4.5 5 4.3 5.3L2.3 8.8C2.2 9 2.3 9.2 2.5 9.4L4.6 11L4.5 12L4.6 13L2.5 14.7C2.3 14.9 2.3 15.1 2.4 15.3L4.4 18.8C4.5 19 4.7 19 5 19L7.5 18C8 18.4 8.6 18.7 9.2 19L9.6 21.7C9.6 21.9 9.8 22.1 10.1 22.1H12.6C12.1 21.4 11.9 20.7 11.7 20M16 12.3V12C16 9.8 14.2 8 12 8S8 9.8 8 12C8 14.2 9.8 16 12 16C12.7 14.3 14.2 12.9 16 12.3M10 12C10 10.9 10.9 10 12 10S14 10.9 14 12 13.1 14 12 14 10 13.1 10 12M18 14.5V13L15.8 15.2L18 17.4V16C19.4 16 20.5 17.1 20.5 18.5C20.5 18.9 20.4 19.3 20.2 19.6L21.3 20.7C22.5 18.9 22 16.4 20.2 15.2C19.6 14.7 18.8 14.5 18 14.5M18 21C16.6 21 15.5 19.9 15.5 18.5C15.5 18.1 15.6 17.7 15.8 17.4L14.7 16.3C13.5 18.1 14 20.6 15.8 21.8C16.5 22.2 17.2 22.5 18 22.5V24L20.2 21.8L18 19.5V21Z"/></svg>
+          <span>自动化</span>
+        </a>
+        <a href="#activity" class="rail-link" onclick="return false">
+          <svg class="mdi" viewBox="0 0 24 24"><path d="M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3"/></svg>
+          <span>动态</span>
+        </a>
+        <a href="#settings" class="rail-link" onclick="return false">
+          <svg class="mdi" viewBox="0 0 24 24"><path d="M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8M12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12A2,2 0 0,0 12,10M10,22C9.75,22 9.54,21.82 9.5,21.58L9.13,18.93C8.5,18.68 7.96,18.34 7.44,17.94L4.95,18.95C4.73,19.03 4.46,18.95 4.34,18.73L2.34,15.27C2.21,15.05 2.27,14.78 2.46,14.63L4.57,12.97L4.5,12L4.57,11L2.46,9.37C2.27,9.22 2.21,8.95 2.34,8.73L4.34,5.27C4.46,5.05 4.73,4.96 4.95,5.05L7.44,6.05C7.96,5.66 8.5,5.32 9.13,5.07L9.5,2.42C9.54,2.18 9.75,2 10,2H14C14.25,2 14.46,2.18 14.5,2.42L14.87,5.07C15.5,5.32 16.04,5.66 16.56,6.05L19.05,5.05C19.27,4.96 19.54,5.05 19.66,5.27L21.66,8.73C21.79,8.95 21.73,9.22 21.54,9.37L19.43,11L19.5,12L19.43,13L21.54,14.63C21.73,14.78 21.79,15.05 21.66,15.27L19.66,18.73C19.54,18.95 19.27,19.04 19.05,18.95L16.56,17.95C16.04,18.34 15.5,18.68 14.87,18.93L14.5,21.58C14.46,21.82 14.25,22 14,22H10M11.25,4L10.88,6.61C9.68,6.86 8.62,7.5 7.85,8.39L5.44,7.35L4.69,8.65L6.8,10.2C6.4,11.37 6.4,12.64 6.8,13.8L4.68,15.36L5.43,16.66L7.86,15.62C8.63,16.5 9.68,17.14 10.87,17.38L11.24,20H12.76L13.13,17.39C14.32,17.14 15.37,16.5 16.14,15.62L18.57,16.66L19.32,15.36L17.2,13.81C17.6,12.64 17.6,11.37 17.2,10.2L19.31,8.65L18.56,7.35L16.15,8.39C15.38,7.5 14.32,6.86 13.12,6.62L12.75,4H11.25Z"/></svg>
+          <span>设置</span>
+        </a>
+      </nav>
+      <div class="rail-status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <svg class="mdi" viewBox="0 0 24 24"><path d="M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z"/></svg>
+        <span>已连接</span>
+      </div>
+    </aside>
+
+    <main id="stage-root" class="main-col"></main>
+  </div>
+
+  <script>
+    const ICONS = {
+      back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
+      pencil: 'M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z',
+      power: 'M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13',
+      fan: 'M12,11A1,1 0 0,0 11,12A1,1 0 0,0 12,13A1,1 0 0,0 13,12A1,1 0 0,0 12,11M12.5,2C17,2 17.11,5.57 14.75,6.75C13.76,7.24 13.32,8.29 13.13,9.22C13.61,9.42 14.03,9.73 14.35,10.13C18.05,8.13 22.03,8.92 22.03,12.5C22.03,17 18.46,17.1 17.28,14.73C16.78,13.74 15.72,13.3 14.79,13.11C14.59,13.59 14.28,14 13.88,14.34C15.87,18.03 15.08,22 11.5,22C7,22 6.91,18.42 9.27,17.24C10.25,16.75 10.69,15.71 10.89,14.79C10.4,14.59 9.97,14.27 9.65,13.87C5.96,15.85 2,15.07 2,11.5C2,7 5.56,6.89 6.74,9.26C7.24,10.25 8.29,10.68 9.22,10.87C9.41,10.39 9.73,9.97 10.14,9.65C8.15,5.96 8.94,2 12.5,2Z',
+      light: 'M8,9H11V4H13V9H16L20,17H4L8,9M14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18H14Z',
+      purifier: 'M11,9A4,4 0 0,1 15,13A4,4 0 0,1 11,17A4,4 0 0,1 7,13A4,4 0 0,1 11,9M11,11A2,2 0 0,0 9,13A2,2 0 0,0 11,15A2,2 0 0,0 13,13A2,2 0 0,0 11,11M7,4H14A4,4 0 0,1 18,8V9H16V8A2,2 0 0,0 14,6H7A2,2 0 0,0 5,8V20H16V18H18V22H3V8A4,4 0 0,1 7,4M16,11C18.5,11 18.5,9 21,9V11C18.5,11 18.5,13 16,13V11M16,15C18.5,15 18.5,13 21,13V15C18.5,15 18.5,17 16,17V15Z',
+      curtains: 'M23 3H1V1H23V3M2 22H6C6 19 4 17 4 17C10 13 11 4 11 4H2V22M22 4H13C13 4 14 13 20 17C20 17 18 19 18 22H22V4Z',
+      thermometer: 'M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z',
+      tune: 'M8 13C6.14 13 4.59 14.28 4.14 16H2V18H4.14C4.59 19.72 6.14 21 8 21S11.41 19.72 11.86 18H22V16H11.86C11.41 14.28 9.86 13 8 13M8 19C6.9 19 6 18.1 6 17C6 15.9 6.9 15 8 15S10 15.9 10 17C10 18.1 9.1 19 8 19M19.86 6C19.41 4.28 17.86 3 16 3S12.59 4.28 12.14 6H2V8H12.14C12.59 9.72 14.14 11 16 11S19.41 9.72 19.86 8H22V6H19.86M16 9C14.9 9 14 8.1 14 7C14 5.9 14.9 5 16 5S18 5.9 18 7C18 8.1 17.1 9 16 9Z',
+      plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
+      close: 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z'
+    };
+
+    const params = new URLSearchParams(location.search);
+    const state = {
+      layout: ['a', 'b', 'c'].includes(params.get('layout')) ? params.get('layout') : 'a',
+      device: ['fan', 'light'].includes(params.get('device')) ? params.get('device') : 'fan',
+      theme: params.get('theme') === 'light' ? 'light' : 'dark',
+      hidebar: params.get('hidebar') === '1',
+      fan: {
+        name: 'Mi Smart Standing Fan 2 Lite Fan',
+        room: 'living_room',
+        displayAs: '',
+        on: true,
+        step: 2, // 0,1,2,3 -> 0%,33%,67%,100%
+        mode: 'Direct Breeze',
+        oscillating: true,
+        direction: 'forward',
+        schedules: [
+          { id: 's1', name: '夜间微风睡眠', days: '每天 · 23:00–06:30', enabled: true },
+          { id: 's2', name: '午后客厅通风', days: '周一至周五 · 14:00', enabled: false }
+        ]
+      },
+      light: {
+        name: '客厅吸顶灯',
+        room: 'living_room',
+        displayAs: '',
+        on: true,
+        brightness: 72,
+        ct: 3400,
+        swatch: '248, 236, 218',
+        schedules: [
+          { id: 'l1', name: '日落自动亮灯', days: '每天 · 19:00–23:30', enabled: true },
+          { id: 'l2', name: '离家全关兜底', days: '周一至周五 · 09:00', enabled: true }
+        ]
+      }
+    };
+
+    const FAN_STEPS = [0, 33, 67, 100];
+    const ROOM_NAMES = {
+      living_room: 'Living Room',
+      gaming_room: 'Gaming Room',
+      bedroom_yinuo: 'Bedroom-Yi Nuo'
+    };
+    const DISPLAY_OPTIONS = [
+      ['light', '灯具'], ['fan', '风扇'], ['plug', '插座'], ['switch', '开关'],
+      ['purifier', '空气净化器'], ['heater', '取暖器'], ['tv', '电视'], ['speaker', '音箱']
+    ];
+
+    function iconSvg(path, size = 18) {
+      return `<svg class="mdi" style="font-size:${size}px" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+    }
+
+    function fanStageSvg() {
+      const f = state.fan;
+      const pct = f.on ? FAN_STEPS[f.step] : 0;
+      const rate = f.direction === 'reverse' ? 'reverse' : 'normal';
+      const dur = (2.4 - (pct / 100) * 1.4).toFixed(2);
+      const cap = f.on ? `风速 ${pct}%${f.oscillating ? ' · 摇头' : ''}` : '已关闭 · 扇叶静止';
+      return `
+        <svg class="stage-svg" viewBox="0 0 240 160" aria-hidden="true">
+          <circle cx="120" cy="78" r="54" fill="#1e1b18" stroke="${f.on ? '#E85D2A' : '#4a433c'}" stroke-width="2" />
+          <circle cx="120" cy="78" r="46" fill="none" stroke="#352f29" stroke-width="1" />
+          ${f.oscillating ? `<path d="M 56 48 A 72 72 0 0 1 184 48" fill="none" stroke="${f.on ? '#F48358' : '#574F46'}" stroke-width="1.5" stroke-dasharray="4 4"/>` : ''}
+          <g class="fan-rotor" data-spinning="${f.on && pct > 0 ? 'true' : 'false'}" style="animation-duration:${dur}s; animation-direction:${rate}">
+            <path d="M120 78 C112 56, 120 38, 134 40 C142 42, 138 64, 120 78 Z" fill="${f.on ? '#F5F0E8' : '#73685D'}"/>
+            <path d="M120 78 C142 84, 154 98, 146 110 C138 118, 122 104, 120 78 Z" fill="${f.on ? '#E5DDD2' : '#655b51'}"/>
+            <path d="M120 78 C100 94, 86 98, 82 86 C78 74, 98 66, 120 78 Z" fill="${f.on ? '#EFE8DC' : '#5a5148'}"/>
+            <circle cx="120" cy="78" r="8" fill="#2b2622" stroke="#E85D2A" stroke-width="1.5"/>
+          </g>
+        </svg>
+        <span class="stage-caption tabular-nums">${cap}</span>
+      `;
+    }
+
+    function lightStageSvg() {
+      const l = state.light;
+      const glowOp = l.on ? (0.18 + (l.brightness / 100) * 0.56).toFixed(2) : '0';
+      const cap = l.on ? `吸顶灯盘 · ${l.ct}K` : '吸顶灯盘 · 已关闭';
+      return `
+        <svg class="stage-svg" viewBox="0 0 240 160" aria-hidden="true">
+          <defs>
+            <linearGradient id="coneGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="rgb(${l.swatch})" stop-opacity="${glowOp}" />
+              <stop offset="100%" stop-color="rgb(${l.swatch})" stop-opacity="0" />
+            </linearGradient>
+            <radialGradient id="floorPool" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="rgb(${l.swatch})" stop-opacity="${l.on ? (0.38 * l.brightness / 100).toFixed(2) : '0'}" />
+              <stop offset="100%" stop-color="rgb(${l.swatch})" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <polygon points="88,42 152,42 204,142 36,142" fill="url(#coneGrad)"/>
+          <ellipse cx="120" cy="140" rx="68" ry="12" fill="url(#floorPool)"/>
+          <path d="M74 28 Q120 20 166 28 L160 39 Q120 34 80 39 Z" fill="#2f2a25" stroke="#534a41" stroke-width="1.2"/>
+          <ellipse cx="120" cy="39" rx="38" ry="6" fill="${l.on ? `rgb(${l.swatch})` : '#3e3731'}" opacity="${l.on ? '0.92' : '0.6'}"/>
+        </svg>
+        <button type="button" class="stage-model-chip">${iconSvg(ICONS.tune, 14)}<span>吸顶灯 ▾</span></button>
+        <span class="stage-caption tabular-nums">${cap}</span>
+      `;
+    }
+
+    function renderStage(extraClass = '') {
+      return `<div class="stage-box ${extraClass}">${state.device === 'fan' ? fanStageSvg() : lightStageSvg()}</div>`;
+    }
+
+    function renderMetaSelects(wrapperClass = '') {
+      const dev = state[state.device];
+      const defLabel = state.device === 'fan' ? '默认（风扇）' : '默认（灯具）';
+      return `
+        <div class="${wrapperClass}">
+          <div class="field-pair">
+            <label for="proto-room-sel">房间</label>
+            <select id="proto-room-sel" class="native-select" data-meta-room>
+              ${Object.entries(ROOM_NAMES).map(([id, label]) => `<option value="${id}" ${dev.room === id ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field-pair">
+            <label for="proto-disp-sel">显示为</label>
+            <select id="proto-disp-sel" class="native-select" data-meta-display>
+              <option value="" ${dev.displayAs === '' ? 'selected' : ''}>${defLabel}</option>
+              ${DISPLAY_OPTIONS.map(([id, label]) => `<option value="${id}" ${dev.displayAs === id ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderFanPrimarySlider() {
+      const pct = state.fan.on ? FAN_STEPS[state.fan.step] : 0;
+      const stepIdx = state.fan.on ? state.fan.step : 0;
+      const scalePct = ((stepIdx / 3) * 100).toFixed(1);
+      const ticks = Array.from({ length: 13 }, (_, i) => `<span class="tick ${i % 4 === 0 ? 'major' : ''}"></span>`).join('');
+      return `
+        <div class="slider-head">
+          <span class="slider-label">风速档位</span>
+          <span class="slider-value tabular-nums">${pct}%</span>
+        </div>
+        <div class="tick-wrap">
+          <div class="tick-ruler" aria-hidden="true">${ticks}</div>
+          <div class="range-track-wrap">
+            <div class="range-bg"><div class="range-fill" style="width:${scalePct}%"></div></div>
+            <input type="range" class="range-input" min="0" max="3" step="1" value="${stepIdx}" data-fan-slider aria-label="风速档位" />
+          </div>
+          <div class="range-bounds tabular-nums"><span>关闭</span><span>100%</span></div>
+        </div>
+        <div class="preset-row" role="group" aria-label="风速快捷档位">
+          ${FAN_STEPS.map((v, idx) => `<button type="button" class="preset-btn" data-fan-preset="${idx}" aria-pressed="${stepIdx === idx ? 'true' : 'false'}">${idx === 0 ? '关闭' : `${idx} 档 ${v}%`}</button>`).join('')}
+        </div>
+      `;
+    }
+
+    function renderFanOptionsRows(compact = false) {
+      const f = state.fan;
+      return `
+        <div class="option-row">
+          <div class="option-copy">
+            <p class="option-title">风感模式</p>
+            ${compact ? '' : '<p class="option-hint">切换自然直吹或低噪睡眠</p>'}
+          </div>
+          <div class="seg-pills" role="group" aria-label="风感模式">
+            ${['Direct Breeze', 'Sleeping Mode'].map((m) => `<button type="button" class="seg-pill" data-fan-mode="${m}" aria-pressed="${f.mode === m ? 'true' : 'false'}">${m}</button>`).join('')}
+          </div>
+        </div>
+        <div class="option-row">
+          <div class="option-copy">
+            <p class="option-title">左右摇头</p>
+            ${compact ? '' : '<p class="option-hint">广角水平摆风</p>'}
+          </div>
+          <button type="button" role="switch" class="switch-btn" data-fan-osc aria-checked="${f.oscillating ? 'true' : 'false'}" aria-label="左右摇头">
+            <span class="switch-thumb"></span>
+          </button>
+        </div>
+        <div class="option-row">
+          <div class="option-copy">
+            <p class="option-title">送风方向</p>
+          </div>
+          <div class="seg-pills" role="group" aria-label="送风方向">
+            <button type="button" class="seg-pill" data-fan-dir="forward" aria-pressed="${f.direction === 'forward' ? 'true' : 'false'}">正转送风</button>
+            <button type="button" class="seg-pill" data-fan-dir="reverse" aria-pressed="${f.direction === 'reverse' ? 'true' : 'false'}">反转循环</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLightPrimarySlider() {
+      const l = state.light;
+      const val = l.on ? l.brightness : 0;
+      const ticks = Array.from({ length: 17 }, (_, i) => `<span class="tick ${i % 4 === 0 ? 'major' : ''}"></span>`).join('');
+      return `
+        <div class="slider-head">
+          <span class="slider-label">亮度调节</span>
+          <span class="slider-value tabular-nums">${val}%</span>
+        </div>
+        <div class="tick-wrap">
+          <div class="tick-ruler" aria-hidden="true">${ticks}</div>
+          <div class="range-track-wrap">
+            <div class="range-bg"><div class="range-fill" style="width:${val}%"></div></div>
+            <input type="range" class="range-input" min="0" max="100" step="1" value="${val}" data-light-bri aria-label="亮度调节" />
+          </div>
+          <div class="range-bounds tabular-nums"><span>0%</span><span>100%</span></div>
+        </div>
+        <div class="preset-row three" role="group" aria-label="亮度预设">
+          ${[[10, '夜灯 10%'], [60, '阅读 60%'], [100, '全亮 100%']].map(([p, txt]) => `<button type="button" class="preset-btn" data-bri-preset="${p}" aria-pressed="${l.on && l.brightness === p ? 'true' : 'false'}">${txt}</button>`).join('')}
+        </div>
+      `;
+    }
+
+    function renderLightColorPanel() {
+      const l = state.light;
+      const ctPct = (((l.ct - 2000) / 4500) * 100).toFixed(1);
+      const swatches = [
+        ['暖陶橙', '232, 93, 42'], ['琥珀黄', '242, 168, 67'], ['柔光白', '248, 236, 218'],
+        ['晴空蓝', '118, 194, 224'], ['青苔绿', '110, 198, 152'], ['暮夜紫', '168, 134, 226']
+      ];
+      return `
+        <div class="option-row" style="flex-direction:column; align-items:stretch; padding:16px 0;">
+          <div class="slider-head" style="margin-bottom:10px;">
+            <span class="slider-label">色温</span>
+            <span class="slider-value tabular-nums">${l.ct}K</span>
+          </div>
+          <div class="tick-wrap">
+            <div class="range-track-wrap">
+              <div class="range-bg ct-track"></div>
+              <input type="range" class="range-input" min="2000" max="6500" step="100" value="${l.ct}" data-light-ct aria-label="色温" />
+            </div>
+            <div class="range-bounds tabular-nums"><span>2000K</span><span>6500K</span></div>
+          </div>
+          <div class="preset-row three" style="margin-top:12px;">
+            ${[[2700, '暖光 2700K'], [4000, '中性 4000K'], [6000, '冷白 6000K']].map(([k, txt]) => `<button type="button" class="preset-btn" data-ct-preset="${k}" aria-pressed="${Math.abs(l.ct - k) <= 100 ? 'true' : 'false'}">${txt}</button>`).join('')}
+          </div>
+        </div>
+        <div class="option-row">
+          <div class="option-copy"><p class="option-title">色彩氛围</p></div>
+          <div class="swatch-row">
+            ${swatches.map(([label, rgb]) => `<button type="button" class="swatch-btn" data-swatch="${rgb}" aria-label="${label}" aria-pressed="${l.swatch === rgb ? 'true' : 'false'}" style="background:rgb(${rgb})"></button>`).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSchedulesGrid(cols = 2) {
+      const list = state[state.device].schedules;
+      return `
+        <section class="section-band" aria-label="每周定时">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">每周定时</h2>
+              <p class="section-sub">中枢按周历自动触发该设备控制，不拉长主控列</p>
+            </div>
+            <button type="button" class="add-pill">${iconSvg(ICONS.plus, 16)}<span>新建定时</span></button>
+          </div>
+          <div class="sched-grid" style="${cols === 1 ? 'grid-template-columns:1fr' : ''}">
+            ${list.map((s) => `
+              <div class="sched-item">
+                <div>
+                  <p class="sched-name">${s.name}</p>
+                  <p class="sched-meta tabular-nums">${s.days}</p>
+                </div>
+                <button type="button" role="switch" class="switch-btn" data-sched="${s.id}" aria-checked="${s.enabled ? 'true' : 'false'}" aria-label="${s.name}">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      `;
+    }
+
+    function heroStatusText() {
+      if (state.device === 'fan') {
+        return state.fan.on ? `风速 ${FAN_STEPS[state.fan.step]}%` : '已关闭';
+      }
+      return state.light.on ? `${state.light.brightness}%` : '已关闭';
+    }
+
+    function heroToggleLabel() {
+      if (state.device === 'fan') return state.fan.on ? '关闭风扇' : '开启风扇';
+      return state.light.on ? '关闭吸顶灯' : '开启吸顶灯';
+    }
+
+    function renderLayoutA() {
+      const dev = state[state.device];
+      return `
+        <section class="canvas-a">
+          <header class="detail-bar">
+            <button type="button" class="back-btn">${iconSvg(ICONS.back, 18)}<span>返回</span></button>
+            <div class="title-stack">
+              <div class="title-line">
+                <h1>${dev.name}</h1>
+                <button type="button" class="icon-btn" aria-label="重命名设备">${iconSvg(ICONS.pencil, 18)}</button>
+              </div>
+              <p class="room-sub">${ROOM_NAMES[dev.room]} · 方案 A（左主控卡 + 右聚合控制 + 下沉定时）</p>
+            </div>
+          </header>
+
+          <div class="a-grid">
+            <aside class="a-hero">
+              ${renderStage()}
+              <div class="hero-readout-block">
+                <p class="hero-readout tabular-nums">${heroStatusText()}</p>
+                <button type="button" class="power-cta" data-main-power data-on="${dev.on ? 'true' : 'false'}">
+                  ${iconSvg(ICONS.power, 18)}<span>${heroToggleLabel()}</span>
+                </button>
+              </div>
+              ${renderMetaSelects('hero-meta-footer')}
+            </aside>
+
+            <div class="controls-stack">
+              <div class="panel slider-card">
+                ${state.device === 'fan' ? renderFanPrimarySlider() : renderLightPrimarySlider()}
+              </div>
+              <div class="panel group-panel">
+                ${state.device === 'fan' ? renderFanOptionsRows(false) : renderLightColorPanel()}
+              </div>
+            </div>
+          </div>
+
+          ${renderSchedulesGrid(2)}
+        </section>
+      `;
+    }
+
+    function renderLayoutB() {
+      const dev = state[state.device];
+      return `
+        <section class="canvas-b">
+          <header class="detail-bar">
+            <button type="button" class="back-btn">${iconSvg(ICONS.back, 18)}<span>返回</span></button>
+            <div class="title-stack">
+              <div class="title-line">
+                <h1>${dev.name}</h1>
+                <button type="button" class="icon-btn" aria-label="重命名设备">${iconSvg(ICONS.pencil, 18)}</button>
+              </div>
+              <p class="room-sub">${ROOM_NAMES[dev.room]} · 方案 B（居中 680px 单栏紧凑流）</p>
+            </div>
+          </header>
+
+          <div class="panel b-hero">
+            ${renderStage('b-stage')}
+            <div class="b-hero-info">
+              <p class="hero-readout tabular-nums">${heroStatusText()}</p>
+              <p class="option-hint">${state.device === 'fan' ? `${state.fan.mode} · ${state.fan.oscillating ? '摇头开启' : '固定风向'}` : `色温 ${state.light.ct}K`}</p>
+              <button type="button" class="power-cta" data-main-power data-on="${dev.on ? 'true' : 'false'}">
+                ${iconSvg(ICONS.power, 18)}<span>${heroToggleLabel()}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel slider-card">
+            ${state.device === 'fan' ? renderFanPrimarySlider() : renderLightPrimarySlider()}
+          </div>
+
+          ${state.device === 'fan' ? `
+            <div class="b-compact-grid">
+              <div class="panel panel-pad" style="display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
+                <div>
+                  <p class="option-title">风感模式</p>
+                  <p class="option-hint">实时切换风感曲线</p>
+                </div>
+                <div class="seg-pills" style="justify-content:flex-start;">
+                  ${['Direct Breeze', 'Sleeping Mode'].map((m) => `<button type="button" class="seg-pill" data-fan-mode="${m}" aria-pressed="${state.fan.mode === m ? 'true' : 'false'}">${m}</button>`).join('')}
+                </div>
+              </div>
+              <div class="panel group-panel">
+                <div class="option-row">
+                  <span class="option-title">左右摇头</span>
+                  <button type="button" role="switch" class="switch-btn" data-fan-osc aria-checked="${state.fan.oscillating ? 'true' : 'false'}" aria-label="左右摇头"><span class="switch-thumb"></span></button>
+                </div>
+                <div class="option-row">
+                  <span class="option-title">送风方向</span>
+                  <div class="seg-pills">
+                    <button type="button" class="seg-pill" data-fan-dir="forward" aria-pressed="${state.fan.direction === 'forward' ? 'true' : 'false'}">正转</button>
+                    <button type="button" class="seg-pill" data-fan-dir="reverse" aria-pressed="${state.fan.direction === 'reverse' ? 'true' : 'false'}">反转</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ` : `<div class="panel group-panel">${renderLightColorPanel()}</div>`}
+
+          ${renderSchedulesGrid(2)}
+          ${renderMetaSelects('b-meta-strip')}
+        </section>
+      `;
+    }
+
+    function renderLayoutC() {
+      const f = state.fan;
+      const l = state.light;
+      const dev = state[state.device];
+      const fanPct = f.on ? FAN_STEPS[f.step] : 0;
+      const tiles = [
+        {
+          id: 'fan', name: f.name, icon: ICONS.fan, on: f.on,
+          status: f.on ? `风速 ${fanPct}%` : '已关闭', pct: f.on ? fanPct : null
+        },
+        {
+          id: 'light', name: l.name, icon: ICONS.light, on: l.on,
+          status: l.on ? `开启 · 亮度 ${l.brightness}%` : '已关闭', pct: l.on ? l.brightness : null
+        },
+        { id: 'purifier', name: 'Xiaomi Air Purifier 4', icon: ICONS.purifier, on: true, status: '自动净化 · PM2.5 14', pct: null },
+        { id: 'cover', name: '客厅落地窗帘', icon: ICONS.curtains, on: true, status: '已开 70%', pct: 70 },
+        { id: 'sensor', name: '客厅温湿度计', icon: ICONS.thermometer, on: false, status: '24.6°C · 56%', pct: null }
+      ];
+
+      return `
+        <section class="canvas-c">
+          <div class="c-room-col">
+            <header class="c-room-head">
+              <h1>Living Room</h1>
+              <p class="c-room-sub tabular-nums">1 盏灯开启 · 24.6°C · 方案 C（点左侧卡片直接滑出右侧控制抽屉）</p>
+            </header>
+            <div class="room-tabs" role="tablist" aria-label="房间切换">
+              <button type="button" class="room-tab" aria-selected="true">Living Room</button>
+              <button type="button" class="room-tab" aria-selected="false">Gaming Room</button>
+              <button type="button" class="room-tab" aria-selected="false">Bedroom-Yi Nuo</button>
+            </div>
+            <div class="c-tiles">
+              ${tiles.map((t) => `
+                <button type="button" class="tile" data-select-tile="${t.id}" data-on="${t.on ? 'true' : 'false'}" data-selected="${state.device === t.id ? 'true' : 'false'}">
+                  <div class="tile-top">
+                    <span class="tile-icon">${iconSvg(t.icon, 20)}</span>
+                    ${t.id !== 'sensor' ? `<span class="tile-power" data-on="${t.on ? 'true' : 'false'}" aria-hidden="true">${iconSvg(ICONS.power, 16)}</span>` : ''}
+                  </div>
+                  <p class="tile-name">${t.name}</p>
+                  <p class="tile-status tabular-nums">${t.status}</p>
+                  ${t.pct !== null ? `<div class="tile-bar"><div class="tile-bar-fill" style="width:${t.pct}%"></div></div>` : ''}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <aside class="c-drawer" aria-label="设备快速控制抽屉">
+            <div class="drawer-head">
+              <div>
+                <h2 class="drawer-title">${dev.name}</h2>
+                <p class="room-sub">${ROOM_NAMES[dev.room]}</p>
+              </div>
+              <button type="button" class="icon-btn" aria-label="收起抽屉">${iconSvg(ICONS.close, 18)}</button>
+            </div>
+
+            ${renderStage('compact')}
+
+            <div class="drawer-status-bar">
+              <div>
+                <p class="option-hint">当前状态</p>
+                <p class="hero-readout small tabular-nums">${heroStatusText()}</p>
+              </div>
+              <button type="button" class="drawer-power-pill" data-main-power data-on="${dev.on ? 'true' : 'false'}">
+                ${iconSvg(ICONS.power, 16)}<span>${heroToggleLabel()}</span>
+              </button>
+            </div>
+
+            <div class="drawer-well">
+              ${state.device === 'fan' ? renderFanPrimarySlider() : renderLightPrimarySlider()}
+            </div>
+
+            <div class="drawer-rows">
+              ${state.device === 'fan' ? renderFanOptionsRows(true) : renderLightColorPanel()}
+            </div>
+
+            <div class="drawer-rows">
+              <div class="option-row">
+                <div class="option-copy">
+                  <p class="option-title">每周定时</p>
+                  <p class="option-hint">${dev.schedules.filter((s) => s.enabled).length} 条启用的定时任务</p>
+                </div>
+                <button type="button" class="seg-pill">${iconSvg(ICONS.plus, 14)} 管理</button>
+              </div>
+            </div>
+
+            ${renderMetaSelects('drawer-footer')}
+          </aside>
+        </section>
+      `;
+    }
+
+    function render() {
+      document.documentElement.dataset.theme = state.theme;
+      document.getElementById('proto-bar').hidden = state.hidebar;
+      document.querySelectorAll('[data-set-layout]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.setLayout === state.layout ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-set-device]').forEach((el) => {
+        el.setAttribute('aria-pressed', el.dataset.setDevice === state.device ? 'true' : 'false');
+      });
+      document.getElementById('theme-toggle').textContent = state.theme === 'dark' ? '切换浅色' : '切换深色';
+
+      const root = document.getElementById('stage-root');
+      if (state.layout === 'a') root.innerHTML = renderLayoutA();
+      else if (state.layout === 'b') root.innerHTML = renderLayoutB();
+      else root.innerHTML = renderLayoutC();
+      bindEvents();
+    }
+
+    function bindEvents() {
+      const root = document.getElementById('stage-root');
+      root.querySelector('[data-main-power]')?.addEventListener('click', () => {
+        const dev = state[state.device];
+        dev.on = !dev.on;
+        if (state.device === 'fan' && dev.on && dev.step === 0) dev.step = 2;
+        render();
+      });
+      root.querySelector('[data-fan-slider]')?.addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state.fan.on = val > 0;
+        state.fan.step = val;
+        render();
+      });
+      root.querySelectorAll('[data-fan-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.fanPreset);
+          state.fan.on = idx > 0;
+          state.fan.step = idx;
+          render();
+        });
+      });
+      root.querySelectorAll('[data-fan-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.fan.mode = btn.dataset.fanMode;
+          render();
+        });
+      });
+      root.querySelector('[data-fan-osc]')?.addEventListener('click', () => {
+        state.fan.oscillating = !state.fan.oscillating;
+        render();
+      });
+      root.querySelectorAll('[data-fan-dir]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.fan.direction = btn.dataset.fanDir;
+          render();
+        });
+      });
+      root.querySelector('[data-light-bri]')?.addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state.light.on = val > 0;
+        state.light.brightness = val;
+        render();
+      });
+      root.querySelectorAll('[data-bri-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.light.on = true;
+          state.light.brightness = Number(btn.dataset.briPreset);
+          render();
+        });
+      });
+      root.querySelector('[data-light-ct]')?.addEventListener('input', (e) => {
+        state.light.ct = Number(e.target.value);
+        render();
+      });
+      root.querySelectorAll('[data-ct-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.light.ct = Number(btn.dataset.ctPreset);
+          render();
+        });
+      });
+      root.querySelectorAll('[data-swatch]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.light.swatch = btn.dataset.swatch;
+          render();
+        });
+      });
+      root.querySelectorAll('[data-sched]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const item = state[state.device].schedules.find((s) => s.id === btn.dataset.sched);
+          if (item) { item.enabled = !item.enabled; render(); }
+        });
+      });
+      root.querySelector('[data-meta-room]')?.addEventListener('change', (e) => {
+        state[state.device].room = e.target.value;
+        render();
+      });
+      root.querySelector('[data-meta-display]')?.addEventListener('change', (e) => {
+        state[state.device].displayAs = e.target.value;
+        render();
+      });
+      root.querySelectorAll('[data-select-tile]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.selectTile;
+          if (id === 'fan' || id === 'light') {
+            state.device = id;
+            render();
+          }
+        });
+      });
+    }
+
+    document.querySelectorAll('[data-set-layout]').forEach((btn) => {
+      btn.addEventListener('click', () => { state.layout = btn.dataset.setLayout; render(); });
+    });
+    document.querySelectorAll('[data-set-device]').forEach((btn) => {
+      btn.addEventListener('click', () => { state.device = btn.dataset.setDevice; render(); });
+    });
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>

@@ -28,9 +28,17 @@ import {
   mdiLightningBoltOutline,
   mdiMotionSensor,
   mdiMovieOpenOutline,
+  mdiPowerPlug,
+  mdiPowerPlugOffOutline,
+  mdiRadiator,
+  mdiRadiatorOff,
   mdiRadioboxMarked,
   mdiSleep,
   mdiSmokeDetectorVariant,
+  mdiSpeaker,
+  mdiSpeakerOff,
+  mdiTelevision,
+  mdiTelevisionOff,
   mdiThermometer,
   mdiThermostat,
   mdiToggleSwitch,
@@ -44,6 +52,7 @@ import type {
   ClimateDevice,
   CoverDevice,
   Device,
+  DisplayAs,
   EVChargerDevice,
   FanDevice,
   LightDevice,
@@ -51,7 +60,7 @@ import type {
   SwitchDevice,
   VehicleDevice,
 } from '@/api/types';
-import { inferLightFixture, type LightFixture } from './lightFixture';
+import { resolveLightFixture, type LightFixture } from './lightFixture';
 
 export const HVAC_MODE_LABELS: Record<string, string> = {
   off: '关',
@@ -152,9 +161,138 @@ export function resolveLightFixtureIcon(fixture: LightFixture, on: boolean): str
 
 const AIR_PURIFIER_RE = /净化器|空净|air.?purifier|purifier|zhimi\.airp/i;
 
+export const DISPLAY_AS_OPTIONS: ReadonlyArray<{ id: DisplayAs; label: string }> = [
+  { id: 'light', label: '灯具' },
+  { id: 'fan', label: '风扇' },
+  { id: 'plug', label: '插座' },
+  { id: 'switch', label: '开关' },
+  { id: 'purifier', label: '空气净化器' },
+  { id: 'heater', label: '取暖器' },
+  { id: 'tv', label: '电视' },
+  { id: 'speaker', label: '音箱' },
+];
+
+const DISPLAY_AS_LABELS: Record<string, string> = {
+  light: '灯具',
+  fan: '风扇',
+  plug: '插座',
+  switch: '开关',
+  purifier: '空气净化器',
+  heater: '取暖器',
+  tv: '电视',
+  speaker: '音箱',
+  climate: '空调',
+  cover: '窗帘',
+  sensor: '传感器',
+  binary_sensor: '状态传感器',
+  ev_charger: '充电桩',
+  vehicle: '车辆',
+  media_player: '媒体播放',
+  camera: '摄像头',
+};
+
+export function formatDisplayAs(val: string | null | undefined): string {
+  if (!val) return '默认';
+  return DISPLAY_AS_LABELS[val] ?? val;
+}
+
+export function effectiveDisplayType(device: Pick<Device, 'type' | 'display_as'>): string {
+  return device.display_as || device.type;
+}
+
+const VISUAL_COPY: Record<
+  string,
+  {
+    noun: string;
+    onText: string;
+    offText: string;
+    turnOnLabel: string;
+    turnOffLabel: string;
+  }
+> = {
+  light: {
+    noun: '灯光',
+    onText: '已开启',
+    offText: '已关闭',
+    turnOnLabel: '开启灯光',
+    turnOffLabel: '关闭灯光',
+  },
+  fan: {
+    noun: '风扇',
+    onText: '运行中',
+    offText: '已关闭',
+    turnOnLabel: '开启风扇',
+    turnOffLabel: '关闭风扇',
+  },
+  plug: {
+    noun: '插座',
+    onText: '通电中',
+    offText: '已断电',
+    turnOnLabel: '开启插座',
+    turnOffLabel: '关闭插座',
+  },
+  switch: {
+    noun: '开关',
+    onText: '已开启',
+    offText: '已关闭',
+    turnOnLabel: '打开开关',
+    turnOffLabel: '关闭开关',
+  },
+  purifier: {
+    noun: '空气净化器',
+    onText: '净化中',
+    offText: '已关闭',
+    turnOnLabel: '开启净化器',
+    turnOffLabel: '关闭净化器',
+  },
+  heater: {
+    noun: '取暖器',
+    onText: '加热中',
+    offText: '已关闭',
+    turnOnLabel: '开启取暖器',
+    turnOffLabel: '关闭取暖器',
+  },
+  tv: {
+    noun: '电视',
+    onText: '已开启',
+    offText: '已关闭',
+    turnOnLabel: '开启电视',
+    turnOffLabel: '关闭电视',
+  },
+  speaker: {
+    noun: '音箱',
+    onText: '已开启',
+    offText: '已关闭',
+    turnOnLabel: '开启音箱',
+    turnOffLabel: '关闭音箱',
+  },
+};
+
+export function formatVisualStatus(visualType: string, on: boolean, offline = false): string {
+  if (offline) return '设备离线';
+  const entry = VISUAL_COPY[visualType];
+  if (!entry) return on ? '已开启' : '已关闭';
+  return on ? entry.onText : entry.offText;
+}
+
+export function formatVisualStageCaption(visualType: string, on: boolean, offline = false): string {
+  const label = VISUAL_COPY[visualType]?.noun ?? formatDisplayAs(visualType);
+  if (offline) return `${label} · 离线`;
+  return `${label} · ${formatVisualStatus(visualType, on, false)}`;
+}
+
+export function formatVisualToggleLabel(visualType: string, on: boolean): string {
+  const entry = VISUAL_COPY[visualType] ?? VISUAL_COPY.switch!;
+  return on ? entry.turnOffLabel : entry.turnOnLabel;
+}
+
 export function isAirPurifierDevice(
-  device: Pick<Device, 'alias' | 'name' | 'icon' | 'options'>,
+  device: Pick<Device, 'alias' | 'name' | 'icon' | 'options' | 'display_as'>,
 ): boolean {
+  if (device.display_as != null) {
+    return device.display_as === 'purifier';
+  }
+
   const fixture = typeof device.options?.fixture === 'string'
     ? device.options.fixture.trim().toLowerCase()
     : '';
@@ -169,19 +307,36 @@ export function isAirPurifierDevice(
   return AIR_PURIFIER_RE.test(`${device.name ?? ''} ${device.alias ?? ''}`);
 }
 
-export function resolveDeviceIcon(device: Device): string {
-  const custom = resolveMdiName(device.icon);
-  if (custom) return custom;
+export function resolveDeviceIcon(
+  device: Device,
+  lightFixtureOverride?: LightFixture | null,
+): string {
+  if (!device.display_as) {
+    const custom = resolveMdiName(device.icon);
+    if (custom) return custom;
+  }
 
-  switch (device.type) {
-    case 'light': {
-      const light = device as LightDevice;
-      return resolveLightFixtureIcon(inferLightFixture(light), light.on);
-    }
+  const active = isControllableActive(device);
+  const visualType = effectiveDisplayType(device);
+
+  switch (visualType) {
+    case 'light':
+      return resolveLightFixtureIcon(resolveLightFixture(device, lightFixtureOverride), active);
+    case 'purifier':
+      return active ? mdiAirPurifier : mdiAirPurifierOff;
+    case 'plug':
+      return active ? mdiPowerPlug : mdiPowerPlugOffOutline;
+    case 'heater':
+      return active ? mdiRadiator : mdiRadiatorOff;
+    case 'tv':
+      return active ? mdiTelevision : mdiTelevisionOff;
+    case 'speaker':
+      return active ? mdiSpeaker : mdiSpeakerOff;
     case 'switch': {
-      const sw = device as SwitchDevice;
-      if (isAirPurifierDevice(sw)) return sw.on ? mdiAirPurifier : mdiAirPurifierOff;
-      return sw.on ? mdiToggleSwitch : mdiToggleSwitchOffOutline;
+      if (!device.display_as && isAirPurifierDevice(device)) {
+        return active ? mdiAirPurifier : mdiAirPurifierOff;
+      }
+      return active ? mdiToggleSwitch : mdiToggleSwitchOffOutline;
     }
     case 'climate':
       return mdiThermostat;
@@ -190,8 +345,9 @@ export function resolveDeviceIcon(device: Device): string {
       return cov.position === 0 || cov.state === 'closed' ? mdiCurtainsClosed : mdiCurtains;
     }
     case 'fan': {
-      const fan = device as FanDevice;
-      if (isAirPurifierDevice(fan)) return fan.on ? mdiAirPurifier : mdiAirPurifierOff;
+      if (!device.display_as && isAirPurifierDevice(device)) {
+        return active ? mdiAirPurifier : mdiAirPurifierOff;
+      }
       return mdiFan;
     }
     case 'ev_charger':
@@ -239,6 +395,29 @@ export function formatHvacAction(action: string | null | undefined): string {
 export function formatFanMode(mode: string | null | undefined): string {
   if (!mode) return '默认';
   return FAN_MODE_LABELS[mode] ?? mode;
+}
+
+export function resolveFanSpeedCount(percentageStep: number | null | undefined): number {
+  if (typeof percentageStep !== 'number' || !Number.isFinite(percentageStep) || percentageStep <= 0) {
+    return 100;
+  }
+  if (percentageStep >= 100) return 1;
+  return Math.max(1, Math.min(100, Math.round(100 / percentageStep)));
+}
+
+export function fanStepIndexToPct(index: number, speedCount: number): number {
+  const count = Math.max(1, Math.round(speedCount));
+  const clamped = Math.max(0, Math.min(count, Math.round(Number.isFinite(index) ? index : 0)));
+  if (clamped === 0) return 0;
+  if (clamped === count) return 100;
+  return Math.round((clamped * 100) / count);
+}
+
+export function fanPctToStepIndex(pct: number, speedCount: number): number {
+  const count = Math.max(1, Math.round(speedCount));
+  if (!Number.isFinite(pct) || pct <= 0) return 0;
+  if (pct >= 100) return count;
+  return Math.max(1, Math.min(count, Math.round((pct / 100) * count)));
 }
 
 export function formatSensorValue(device: SensorDevice): string {

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "organic-clip-path",
+        "value": "*",
+        "files": [
+          "wireframes/kiosk-v2-preview.html"
+        ],
+        "createdAt": "2026-12-03T07:32:50.024Z",
+        "reason": "orchestrator: static wireframe placeholder standing in for a user-uploaded wallpaper photo; not shipped"
+      }
+    ]
+  }
+}

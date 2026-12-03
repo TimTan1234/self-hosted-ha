@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import type { Device } from '@/api/types';
 import { useRoomsStore } from '@/stores/rooms';
-import { resolveDeviceIcon } from '@/utils/deviceMeta';
+import { effectiveDisplayType, resolveDeviceIcon } from '@/utils/deviceMeta';
 import DeviceTileShell from './DeviceTileShell.vue';
 
 const props = withDefaults(
@@ -34,7 +34,7 @@ const statusText = computed(() => {
     :name="device.name"
     :status-text="statusText"
     :icon-path="resolveDeviceIcon(device)"
-    :device-type="String(device.type)"
+    :device-type="effectiveDisplayType(device)"
     :offline="offline"
     read-only
     @open="emit('open', device.alias)"

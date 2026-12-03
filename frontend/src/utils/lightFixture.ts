@@ -1,4 +1,4 @@
-import type { LightDevice } from '@/api/types';
+import type { DeviceBase } from '@/api/types';
 
 export type LightFixture = 'ceiling' | 'monitor_bar' | 'strip' | 'bedside' | 'pendant' | 'floor';
 
@@ -71,7 +71,7 @@ export function normalizeLightFixture(raw: unknown): LightFixture | null {
 }
 
 export function inferLightFixture(
-  device: Pick<LightDevice, 'alias' | 'name' | 'icon' | 'options'>,
+  device: Pick<DeviceBase, 'alias' | 'name' | 'icon' | 'options'>,
 ): LightFixture {
   const fromOption = normalizeLightFixture(device.options?.fixture);
   if (fromOption) return fromOption;
@@ -93,7 +93,7 @@ export function inferLightFixture(
 }
 
 export function resolveLightFixture(
-  device: Pick<LightDevice, 'alias' | 'name' | 'icon' | 'options'>,
+  device: Pick<DeviceBase, 'alias' | 'name' | 'icon' | 'options'>,
   localOverride?: LightFixture | null,
 ): LightFixture {
   return localOverride ?? inferLightFixture(device);

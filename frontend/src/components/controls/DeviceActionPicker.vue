@@ -105,7 +105,7 @@ const fanPresets = computed(() =>
 const fanStep = computed(() => {
   if (selectedDevice.value?.type !== 'fan') return 1;
   const s = (selectedDevice.value as FanDevice).percentage_step;
-  return typeof s === 'number' && s > 0 ? Math.max(1, Math.round(s)) : 1;
+  return typeof s === 'number' && Number.isInteger(s) && s > 0 && 100 % s === 0 ? s : 1;
 });
 
 const chargerCurrentChoices = computed(() => {

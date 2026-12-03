@@ -12,6 +12,7 @@ import type { Scene } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { formatActionChinese } from '@/utils/deviceMeta';
+import { formatSceneAutoSummary } from '@/utils/sceneAuto';
 
 defineProps<{
   scene: Scene;
@@ -48,6 +49,11 @@ function describeAction(item: Scene['actions'][number]): string {
           <MdiIcon :path="mdiClose" :size="20" />
         </DialogClose>
       </header>
+
+      <div v-if="scene.auto" class="auto-info-box">
+        <span class="auto-pill">{{ scene.auto.enabled ? '自动触发已启用' : '自动触发已暂停' }}</span>
+        <p>{{ formatSceneAutoSummary(scene.auto, devicesStore.byAlias) }}</p>
+      </div>
 
       <ul class="action-list">
         <li v-for="(act, idx) in scene.actions" :key="`${scene.id}-${idx}`">
@@ -152,5 +158,27 @@ function describeAction(item: Scene['actions'][number]): string {
 .run-now-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.auto-info-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: var(--space-3);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+}
+
+.auto-pill {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-weight: 600;
 }
 </style>

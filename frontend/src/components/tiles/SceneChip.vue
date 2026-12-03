@@ -54,6 +54,7 @@ async function runAndClose(): Promise<void> {
     >
       <MdiIcon :path="resolveSceneIcon(scene.icon)" :size="18" />
       <span>{{ running ? '执行中…' : scene.name }}</span>
+      <span v-if="scene.auto?.enabled && !running" class="scene-chip-auto">自动</span>
     </button>
 
     <button
@@ -139,5 +140,14 @@ async function runAndClose(): Promise<void> {
 .scene-chip-info:hover {
   color: var(--color-ink);
   background: var(--color-bg-subtle);
+}
+
+.scene-chip-auto {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: 11px;
+  font-weight: 600;
 }
 </style>

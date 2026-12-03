@@ -78,7 +78,7 @@ function handleTargetSend(val: number | [number, number]): void {
 
 <template>
   <div class="detail-layout">
-    <div class="detail-visual-col">
+    <section class="hero-card" aria-label="车辆电量与续航状态">
       <div class="soc-ring-box">
         <svg viewBox="0 0 200 200" class="soc-ring-svg" aria-hidden="true">
           <circle
@@ -133,7 +133,7 @@ function handleTargetSend(val: number | [number, number]): void {
           <dd>{{ device.target_soc === null ? '不限制' : `${device.target_soc}%` }}</dd>
         </div>
       </dl>
-    </div>
+    </section>
 
     <div v-if="canSetTarget" class="detail-controls-col">
       <div class="group-box switch-row">
@@ -193,24 +193,29 @@ function handleTargetSend(val: number | [number, number]): void {
 </template>
 
 <style scoped>
-.detail-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-5);
-}
-
-@media (min-width: 900px) {
-  .detail-layout {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
-  }
-}
-
-.detail-visual-col,
+.detail-layout,
 .detail-controls-col {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+.hero-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-tile-active);
+}
+
+@media (min-width: 640px) {
+  .hero-card {
+    grid-template-columns: 240px minmax(0, 1fr);
+    align-items: center;
+  }
 }
 
 .soc-ring-box {
@@ -255,11 +260,31 @@ function handleTargetSend(val: number | [number, number]): void {
   margin: 0;
 }
 
+@media (min-width: 640px) {
+  .metric-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+  }
+}
+
 .metric-card {
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border);
+}
+
+@media (min-width: 640px) {
+  .metric-card {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .metric-card dd {
+    margin-top: 0;
+  }
 }
 
 .metric-card dt {

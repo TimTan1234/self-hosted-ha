@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN" translate="no">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>壁挂终端 v2 预览</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<style>
+  /* Static preview only (not production code). Landscape wall tablet, 1280×800, dark. */
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--raw-dark-bg);
+    color: var(--raw-dark-ink);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: var(--raw-dark-accent-soft); color: var(--raw-dark-ink); }
+  svg { display: block; }
+
+  .kiosk {
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 40fr 60fr;
+    gap: 40px;
+    padding: 40px 44px 40px 48px;
+  }
+
+  /* ---------- left: ambient column ---------- */
+  .ambient { display: flex; flex-direction: column; min-width: 0; }
+  .room-name {
+    font-size: 1.25rem; font-weight: 500; color: var(--raw-dark-ink-muted);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .date { margin-top: 28px; font-size: 1.375rem; color: var(--raw-dark-ink-muted); }
+  .clock {
+    font-size: 6rem; line-height: 1; font-weight: 500; letter-spacing: -0.03em;
+    margin-top: 6px;
+  }
+  .readings { margin-top: 32px; display: grid; grid-template-columns: repeat(3, auto); justify-content: start; column-gap: 36px; }
+  .reading .val { font-size: 2.25rem; font-weight: 500; line-height: 1.1; }
+  .reading .val small { font-size: 1.125rem; color: var(--raw-dark-ink-muted); font-weight: 400; margin-left: 2px; }
+  .reading .lbl { font-size: 1rem; color: var(--raw-dark-ink-subtle); margin-top: 4px; }
+  .reading .val.good { color: var(--raw-dark-ok); }
+
+  .next {
+    margin-top: 28px; display: flex; align-items: center; gap: 12px;
+    font-size: 1.125rem; color: var(--raw-dark-ink-muted);
+  }
+  .next b { color: var(--raw-dark-ink); font-weight: 500; }
+  .next svg { color: var(--raw-dark-warm); }
+
+  .scenes { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .scene {
+    min-height: 76px; border-radius: 22px; border: 1px solid var(--raw-dark-border);
+    background: var(--raw-dark-surface); color: var(--raw-dark-ink);
+    display: flex; align-items: center; gap: 14px; padding: 0 22px;
+    font: inherit; font-size: 1.375rem; font-weight: 500; text-align: left;
+  }
+  .scene svg { color: var(--raw-dark-accent-text); flex: none; }
+  .scene.off { grid-column: 1 / -1; justify-content: center; background: transparent; border-color: var(--raw-dark-border-control); color: var(--raw-dark-ink-muted); font-weight: 400; }
+  .scene.off svg { color: var(--raw-dark-ink-muted); }
+
+  /* ---------- right: device tiles ---------- */
+  .devices { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr auto; gap: 18px; min-height: 0; }
+  body:not(.edit) .tile:nth-child(odd):nth-last-child(3) { grid-column: 1 / -1; } /* odd count: last tile spans */
+  .tile {
+    position: relative; border-radius: 28px; padding: 28px 28px 26px;
+    background: var(--raw-dark-bg-subtle); border: 1px solid var(--raw-dark-border);
+    display: flex; flex-direction: column; color: inherit; font: inherit; text-align: left;
+    min-width: 0;
+  }
+  .tile.on {
+    background: radial-gradient(120% 90% at 20% 0%, var(--glow, rgba(236,160,67,.20)), transparent 62%), var(--raw-dark-surface-active);
+    border-color: color-mix(in oklab, var(--tint, #ECA043) 45%, var(--raw-dark-border));
+    box-shadow: var(--raw-dark-shadow-tile);
+  }
+  .tile .icon {
+    width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center;
+    background: var(--raw-dark-surface); color: var(--raw-dark-ink-subtle);
+  }
+  .tile.on .icon { background: color-mix(in oklab, var(--tint, #ECA043) 22%, transparent); color: var(--tint, #ECA043); }
+  .tile .name { margin-top: auto; font-size: 1.875rem; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
+  .tile .state { margin-top: 8px; font-size: 1.25rem; color: var(--raw-dark-ink-subtle); }
+  .tile.on .state { color: var(--raw-dark-ink-muted); }
+  .tile .pill {
+    position: absolute; top: 28px; right: 28px; font-size: 1rem; padding: 6px 14px; border-radius: 9999px;
+    border: 1px solid var(--raw-dark-border-control); color: var(--raw-dark-ink-muted);
+  }
+  .tile.on .pill { border-color: transparent; background: color-mix(in oklab, var(--tint, #ECA043) 85%, white 0%); color: var(--raw-dark-accent-ink); font-weight: 600; }
+  .bar { margin-top: 16px; height: 8px; border-radius: 9999px; background: rgba(245,240,232,.08); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: inherit; background: var(--tint, #ECA043); }
+  .hint {
+    grid-column: 1 / -1; align-self: end; font-size: 1rem; color: var(--raw-dark-ink-subtle);
+    display: flex; gap: 24px; padding: 0 4px;
+  }
+
+
+  /* ---------- edit mode ---------- */
+  .room-name .edit-btn { margin-left: auto; }
+  .edit-btn {
+    min-height: 52px; padding: 0 20px; border-radius: 9999px; border: 1px solid var(--raw-dark-border);
+    background: transparent; color: var(--raw-dark-ink-subtle); font: inherit; font-size: 1rem;
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .add, .x, .editbar { display: none; }
+  body.edit .add { display: flex; }
+  body.edit .x { display: grid; }
+  body.edit .room-name .edit-btn { display: none; }
+  body.edit .editbar { display: flex; }
+  .x {
+    position: absolute; top: -12px; right: -12px; width: 44px; height: 44px; border-radius: 9999px;
+    place-items: center; background: var(--raw-dark-danger); color: #1b0f0d; border: 3px solid var(--raw-dark-bg);
+    z-index: 2;
+  }
+  body.edit .tile, body.edit .reading, body.edit .scene { position: relative; animation: none; }
+  body.edit .tile, body.edit .scene { outline: 1px dashed var(--raw-dark-border-control); outline-offset: 4px; }
+  body.edit .reading { outline: 1px dashed var(--raw-dark-border-control); outline-offset: 8px; border-radius: 12px; }
+  body.edit .reading .x { top: -22px; right: -26px; width: 36px; height: 36px; }
+  body.edit .tile .pill, body.edit .hint { visibility: hidden; }
+  .add {
+    align-items: center; justify-content: center; gap: 10px; border-radius: 28px;
+    border: 2px dashed var(--raw-dark-border-control); background: transparent;
+    color: var(--raw-dark-accent-text); font: inherit; font-size: 1.25rem; font-weight: 500; min-height: 52px;
+  }
+  .add.reading-add { border-radius: 16px; font-size: 1rem; padding: 0 18px; align-self: center; }
+  .add.scene-add { border-radius: 22px; min-height: 76px; }
+  body.edit .readings { grid-template-columns: repeat(3, auto) auto; }
+  .x svg { color: #1b0f0d !important; }
+  body.edit .kiosk { padding-bottom: 112px; }
+  .editbar {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    align-items: center; gap: 12px; padding: 10px 10px 10px 24px; border-radius: 9999px;
+    background: var(--raw-dark-surface-elevated); border: 1px solid var(--raw-dark-border);
+    box-shadow: var(--raw-dark-shadow-sheet); font-size: 1.125rem; color: var(--raw-dark-ink-muted); z-index: 3;
+  }
+  .editbar button { min-height: 52px; padding: 0 22px; border-radius: 9999px; font: inherit; font-size: 1.125rem; border: 1px solid var(--raw-dark-border-control); background: transparent; color: var(--raw-dark-ink); }
+  .editbar .done { background: var(--raw-dark-accent); color: var(--raw-dark-accent-ink); border-color: transparent; font-weight: 600; }
+
+  /* ---------- wallpaper screensaver ---------- */
+  .wallsaver { display: none; }
+  body.wall .kiosk { display: none; }
+  body.wall .wallsaver { display: block; position: fixed; inset: 0; overflow: hidden; }
+  .wallsaver .photo {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(60% 45% at 72% 30%, rgba(255, 214, 160, .55), transparent 70%),
+      linear-gradient(180deg, #f0b27a 0%, #d9825b 30%, #8c4f4a 55%, #3c2a35 75%, #1d1820 100%);
+  }
+  .wallsaver .ridge1 { position: absolute; left: -5%; right: -5%; bottom: 0; height: 46%; background: #2a2029; clip-path: polygon(0 40%, 14% 22%, 27% 36%, 41% 12%, 55% 30%, 68% 18%, 82% 34%, 100% 20%, 100% 100%, 0 100%); }
+  .wallsaver .ridge2 { position: absolute; left: -5%; right: -5%; bottom: 0; height: 30%; background: #17131a; clip-path: polygon(0 30%, 18% 46%, 33% 24%, 50% 42%, 64% 28%, 80% 48%, 100% 32%, 100% 100%, 0 100%); }
+  .wallsaver .scrim { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(10,8,8,.72) 0%, rgba(10,8,8,.15) 45%, transparent 70%); }
+  .wallsaver .corner { position: absolute; left: 56px; bottom: 48px; color: #fbf4ea; text-shadow: 0 2px 16px rgba(0,0,0,.45); }
+  .wallsaver .corner .t { font-size: 5.5rem; line-height: 1; font-weight: 500; letter-spacing: -0.03em; }
+  .wallsaver .corner .d { margin-top: 12px; font-size: 1.375rem; display: flex; gap: 24px; color: #f1e6d8; }
+  .wallsaver .dots { position: absolute; right: 56px; bottom: 60px; display: flex; gap: 10px; }
+  .wallsaver .dots i { width: 10px; height: 10px; border-radius: 9999px; background: rgba(251,244,234,.4); }
+  .wallsaver .dots i:first-child { background: #fbf4ea; width: 28px; }
+
+  /* ---------- night screensaver ---------- */
+  .saver { display: none; }
+  body.night .kiosk { display: none; }
+  body.night .saver {
+    display: grid; place-items: center; height: 100vh; background: #0b0908;
+  }
+  .saver-inner { text-align: center; color: #b07a4f; transform: translate(-46px, 22px); }
+  .saver .clock { font-size: 8rem; letter-spacing: -0.03em; color: #c98c5a; }
+  .saver .sub { margin-top: 18px; font-size: 1.375rem; color: #a67652; display: flex; gap: 28px; justify-content: center; }
+  .saver .sub span { display: inline-flex; align-items: center; gap: 8px; }
+</style>
+</head>
+<body>
+<main class="kiosk" aria-label="Bedroom-Yi Nuo 壁挂终端">
+  <section class="ambient">
+    <div class="room-name">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-8v7H3V5H1v15h2v-3h18v3h2v-9a4 4 0 0 0-4-4M7 13a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3"/></svg>
+      Bedroom-Yi Nuo
+      <button class="edit-btn"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20.71 7.04c.39-.39.39-1.04 0-1.41l-2.34-2.34c-.37-.39-1.02-.39-1.41 0l-1.84 1.83 3.75 3.75M3 17.25V21h3.75L17.81 9.93l-3.75-3.75z"/></svg>编辑</button>
+    </div>
+    <p class="date">12月3日 星期四</p>
+    <p class="clock">21:46</p>
+
+    <div class="readings">
+      <div class="reading"><p class="val">26.4<small>°C</small></p><p class="lbl">室内</p><span class="x" aria-label="移除"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span></div>
+      <div class="reading"><p class="val">58<small>%</small></p><p class="lbl">湿度</p><span class="x" aria-label="移除"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span></div>
+      <div class="reading"><p class="val good">12</p><p class="lbl">PM2.5 · 优</p><span class="x" aria-label="移除"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span></div>
+      <button class="add reading-add"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>读数</button>
+    </div>
+
+    <p class="next">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20a8 8 0 0 0 8-8 8 8 0 0 0-8-8 8 8 0 0 0-8 8 8 8 0 0 0 8 8m0-18a10 10 0 0 1 10 10 10 10 0 0 1-10 10C6.47 22 2 17.5 2 12A10 10 0 0 1 12 2m.5 5v5.25l4.5 2.67-.75 1.23L11 13V7z"/></svg>
+      <span><b>23:00</b> 自动运行「睡觉」</span>
+    </p>
+
+    <div class="scenes">
+      <button class="scene">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M23 12h-6v-2l3.39-4H17V4h6v2l-3.38 4H23zm-8 4h-4v-2l2.4-3H11V9h4v2l-2.4 3H15zm-6 4H5v-2l1.2-1.5L5 15v-1h4v2l-1.2 1.5L9 19z"/></svg>
+        睡觉
+        <span class="x" aria-label="移除"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+      </button>
+      <button class="scene">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 0 0-7-7M9 21a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9z"/></svg>
+        阅读
+        <span class="x" aria-label="移除"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+      </button>
+      <button class="add scene-add"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>添加场景</button>
+      <button class="scene off">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M16.56 5.44 15.11 6.89A6 6 0 0 1 18 12a6 6 0 0 1-6 6 6 6 0 0 1-6-6c0-2.17 1.16-4.06 2.88-5.12L7.44 5.44A7.96 7.96 0 0 0 4 12a8 8 0 0 0 8 8 8 8 0 0 0 8-8c0-2.72-1.36-5.12-3.44-6.56M13 3h-2v10h2"/></svg>
+        本房间全关
+      </button>
+    </div>
+  </section>
+
+  <section class="devices" aria-label="设备">
+    <button class="tile on" style="--tint:#ECA043; --glow:rgba(236,160,67,.22)">
+      <span class="icon"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 0 0-7-7M9 21a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-1H9z"/></svg></span>
+      <span class="pill">开</span><span class="x" aria-label="移除"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+      <span class="name">床头灯</span>
+      <span class="state">60% · 暖光 2700K</span>
+      <span class="bar"><i style="width:60%"></i></span>
+    </button>
+    <button class="tile on" style="--tint:#E2708F; --glow:rgba(226,112,143,.24)">
+      <span class="icon"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8m-5.5 9A1.5 1.5 0 0 1 5 10.5 1.5 1.5 0 0 1 6.5 9 1.5 1.5 0 0 1 8 10.5 1.5 1.5 0 0 1 6.5 12m3-4A1.5 1.5 0 0 1 8 6.5 1.5 1.5 0 0 1 9.5 5 1.5 1.5 0 0 1 11 6.5 1.5 1.5 0 0 1 9.5 8m5 0A1.5 1.5 0 0 1 13 6.5 1.5 1.5 0 0 1 14.5 5 1.5 1.5 0 0 1 16 6.5 1.5 1.5 0 0 1 14.5 8m3 4a1.5 1.5 0 0 1-1.5-1.5A1.5 1.5 0 0 1 17.5 9a1.5 1.5 0 0 1 1.5 1.5 1.5 1.5 0 0 1-1.5 1.5"/></svg></span>
+      <span class="pill">开</span><span class="x" aria-label="移除"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+      <span class="name">彩光灯</span>
+      <span class="state">35% · 玫瑰粉</span>
+      <span class="bar"><i style="width:35%"></i></span>
+    </button>
+    <button class="tile">
+      <span class="icon"><svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M12 11a1 1 0 0 0-1 1 1 1 0 0 0 1 1 1 1 0 0 0 1-1 1 1 0 0 0-1-1m.5-9C17 2 17.11 5.57 14.75 6.75c-.99.49-1.43 1.54-1.62 2.47.48.2.9.51 1.22.91 3.7-2 7.68-1.21 7.68 2.37C22 17 18.43 17.11 17.25 14.75c-.5-.99-1.56-1.43-2.49-1.62-.2.48-.51.89-.91 1.23C15.85 18.07 15.07 22 11.5 22 7 22 6.89 18.42 9.25 17.24c.98-.49 1.42-1.53 1.62-2.45-.49-.2-.92-.52-1.24-.92C5.92 15.87 2 15.08 2 11.5 2 7 5.56 6.89 6.74 9.25c.5.99 1.55 1.42 2.47 1.61.19-.48.51-.9.92-1.22C8.14 5.93 8.93 2 12.5 2"/></svg></span>
+      <span class="pill">关</span><span class="x" aria-label="移除"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+      <span class="name">塔扇</span>
+      <span class="state">已关闭</span>
+    </button>
+    <button class="add"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>添加设备</button>
+    <p class="hint"><span>轻触开关</span><span>长按调节亮度 / 风速</span></p>
+  </section>
+  <div class="editbar" role="toolbar" aria-label="编辑布局">
+    <span>编辑本房间终端</span>
+    <button>屏保与壁纸</button>
+    <button>恢复默认</button>
+    <button class="done">完成</button>
+  </div>
+</main>
+<div class="wallsaver" aria-hidden="true">
+  <div class="photo"></div><div class="ridge1"></div><div class="ridge2"></div><div class="scrim"></div>
+  <div class="corner"><p class="t">21:52</p><p class="d"><span>12月3日 星期四</span><span>26.4°C</span><span>58%</span></p></div>
+  <div class="dots"><i></i><i></i><i></i><i></i></div>
+</div>
+
+<div class="saver" aria-hidden="true">
+  <div class="saver-inner">
+    <p class="clock">23:42</p>
+    <p class="sub">
+      <span>12月3日 星期四</span>
+      <span>26.1°C</span>
+      <span>床头灯 已开</span>
+    </p>
+  </div>
+</div>
+<script>const h = location.hash.slice(1); if (h) document.body.classList.add(h);</script>
+</body>
+</html>
