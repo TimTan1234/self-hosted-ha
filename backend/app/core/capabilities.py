@@ -36,6 +36,32 @@ MEDIA_PAUSE, MEDIA_VOLUME_SET, MEDIA_PLAY = 1, 4, 16384
 COVER_MOVING_STALE_S = 60.0
 
 
+#: never allowed in scenes / schedules (an unattended start/stop/schedule of the charger is unsafe)
+FORBIDDEN_SCENE_ACTIONS = frozenset({("ev_charger", "start"), ("ev_charger", "stop"), ("ev_charger", "schedule")})
+
+#: parameter names each (type, action) accepts; anything else is rejected when saving scenes / schedules
+ACCEPTED_PARAMS: dict[tuple[str, str], frozenset[str]] = {
+    ("light", "turn_on"): frozenset({"brightness", "color_temp_k", "rgb"}),
+    ("light", "set_brightness"): frozenset({"brightness"}),
+    ("light", "set_color_temp"): frozenset({"color_temp_k"}),
+    ("climate", "set_mode"): frozenset({"mode"}),
+    ("climate", "set_fan_mode"): frozenset({"fan_mode"}),
+    ("climate", "set_target_temp"): frozenset({"temperature"}),
+    ("climate", "set_target_temp_range"): frozenset({"target_temp_low", "target_temp_high"}),
+    ("cover", "set_position"): frozenset({"position"}),
+    ("fan", "turn_on"): frozenset({"percentage", "preset_mode"}),
+    ("fan", "set_percentage"): frozenset({"percentage"}),
+    ("fan", "set_preset_mode"): frozenset({"preset_mode"}),
+    ("fan", "oscillate"): frozenset({"oscillating"}),
+    ("fan", "set_direction"): frozenset({"direction"}),
+    ("media_player", "set_volume"): frozenset({"volume"}),
+    ("ev_charger", "set_current"): frozenset({"current_a"}),
+    ("ev_charger", "schedule"): frozenset({"delay_minutes"}),
+    ("ev_charger", "set_duration_limit"): frozenset({"hours"}),
+    ("vehicle", "set_target_soc"): frozenset({"target_soc"}),
+}
+
+
 class ActionError(Exception):
     """Invalid action or parameters. ``code`` is machine readable."""
 

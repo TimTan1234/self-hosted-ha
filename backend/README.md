@@ -55,8 +55,38 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 * `PUT /api/devices/{alias}/name` (any authenticated user): body `{"name": "<1-64 chars after strip>"}` sets a
   user name, `{"name": null}` resets it. 404 unknown alias, 422 invalid name. Returns the full device state,
   broadcasts `device_update` and writes a `rename` activity entry. Overrides live in SQLite table `device_names`.
+* Scenes (any authenticated user). Stored in SQLite (`scenes`); `scenes.yaml` is imported **once** on the first start
+  (flag `scenes_seeded` in `meta`), after that the DB is the source of truth and later `scenes.yaml` edits are ignored
+  unless the DB is reset or you run `python -m app.tools.scenes import-yaml [--replace]` (adds missing ids, or replaces
+  all; invalid scenes are reported and skipped, `--replace` refuses to drop a scene a schedule uses; restart the backend
+  afterwards). `scenes.yaml` is only read (and validated like a user-saved scene) while the DB is unseeded, so a broken file
+  cannot block later starts. Shape: `{id, name, icon|null, actions:[{device, action, params}], order}`.
+  `GET /api/scenes` (ordered), `POST /api/scenes` (201; `id` optional, else a slug `[a-z0-9_]{1,40}`),
+  `PUT /api/scenes/{id}` (full replace of name/icon/actions/order), `DELETE /api/scenes/{id}` (204; 409
+  `{"message","schedules":[ids]}` while a schedule uses it), `POST /api/scenes/reorder` `{"ids":[...]}` (every id once;
+  returns the ordered list), `POST /api/scenes/{id}/run`. Validation errors are 422 with one message per bad part
+  (`actions[2]: ...`): name 1-40 chars, 1-50 actions, device alias exists, action supported now (capability
+  `actions_for`), params accepted by `build_call` and no unknown params. **Safety:** `ev_charger` `start`, `stop` and
+  `schedule` are rejected when saving scenes/schedules and again at run time (`forbidden`, 403 code) for scene and schedule
+  runs; rule code calling the device directly is unaffected. Params are checked against a per-action accepted-keys table
+  (`ACCEPTED_PARAMS` in `app/core/capabilities.py`). Each change writes a `scene_edit` activity entry
+  (`source` `user:<name>`). Rules using `ctx.scenes.run(id)` see the live list.
+* Weekly schedules (any authenticated user, table `schedules`). Shape: `{id, name, enabled, days:[1-7] (ISO, 1=Mon),
+  at:"HH:MM", then:{scene:id} | {device, action, params}, until:null | {at:"HH:MM", then:{...}}, next_run, last_run,
+  last_result ("ok"|"error"), last_error}`. `until` earlier than `at` fires on the next day (crosses midnight);
+  `until.at` must differ from `at`. `next_run` (ISO, local timezone) is the soonest of the two, null when disabled.
+  `GET /api/schedules`, `POST /api/schedules` (201), `PUT /api/schedules/{id}` (full replace; edits reschedule at once),
+  `DELETE /api/schedules/{id}` (204), `POST /api/schedules/{id}/run` (runs `then` now; 200, or 502 with `error`).
+  Same validation as scene actions; scene and schedule edits share one lock; a scene target must exist. Cron jobs run in `TIMEZONE` on a separate
+  APScheduler instance (`app/core/schedules.py`); disabled schedules have no jobs. Runs missed while the backend is
+  down are **not** replayed (jobs are in memory; a job is also dropped when it is more than 60 s late). A failing
+  target records `last_error` and never stops the scheduler; each run is bounded to 30 s. Origin of everything a run
+  does is `schedule:<id>` (matches `ignore_origins={"schedule:*"}`); activity kind `schedule` (`source` `schedule:<id>`,
+  or `user:<name>` for a manual run). Schedules use wall-clock cron in `TIMEZONE` (no DST handling; the default
+  Asia/Kuala_Lumpur has none). The WS `snapshot` also carries `scenes` and `schedules`.
 * `WS /ws` (token via `Authorization: Bearer` or `?token=`): `snapshot`, `device_update`,
-  `connection`, `activity`, `action_result`; client sends `{"type":"action","request_id","alias","action","params"}`.
+  `connection`, `activity`, `scenes` (`{"type":"scenes","scenes":[...]}` after every scene change),
+  `schedules` (`{"type":"schedules","schedules":[...]}` after changes and after each run), `action_result`; client sends `{"type":"action","request_id","alias","action","params"}`.
 
 `/health` returns HTTP 200 always (the docker healthcheck means backend liveness). Its body has
 `status` (`"ok"`, or `"degraded"` while HA is disconnected), `ha_connected` and `ha_auth_failed`
@@ -112,7 +142,7 @@ EV example rules (start at 22:00 off-peak, peak-start notice, target SoC reached
 `config/automations_examples/ev_charger.py` (not loaded by default; copy into `AUTOMATIONS_DIR`).
 
 Bus `state_changed` events (for automations) carry `origin`: `user:<name>`, `scene:<id>`,
-`rule:<name>` or `None` (physical / external). See `app/core/origins.py`.
+`rule:<name>`, `schedule:<id>` or `None` (physical / external). See `app/core/origins.py`.
 
 Action errors use codes: `unknown_device`/`unknown_scene` (404), `unknown_action`/`invalid_params`
 (400), `ha_unavailable` (503), `ha_error` (502), `timeout` (504), and for Feyree devices `rate_limited` (429; the charger's

@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.capabilities import ActionError, get_capability
+from app.core.capabilities import FORBIDDEN_SCENE_ACTIONS, ActionError, get_capability
 from app.core.db import Database, log_activity_bounded
 from app.core.event_bus import EventBus
 from app.core.ha_client import HACommandError, HAConnectionError, HAError, HATimeoutError
@@ -25,6 +25,7 @@ HTTP_STATUS = {
     "unknown_device": 404,
     "unknown_scene": 404,
     "unknown_action": 400,
+    "forbidden": 403,
     "invalid_params": 400,
     "ha_unavailable": 503,
     "ha_error": 502,
@@ -123,6 +124,16 @@ class ActionService:
                 if not q_fut.done():
                     q_fut.set_result(ActionResult(False, alias, action, "ha_error", "cancelled"))
 
+    async def execute_guarded(
+        self, alias: str, action: str, params: dict[str, Any] | None = None, *, source: str
+    ) -> ActionResult:
+        """``execute`` for scenes and schedules: refuses the actions in ``FORBIDDEN_SCENE_ACTIONS``."""
+        cfg = self.mapper.get(alias)
+        if cfg is not None and (cfg.type, action) in FORBIDDEN_SCENE_ACTIONS:
+            msg = f"{cfg.type} '{action}' is not allowed in scenes or schedules (safety)"
+            return await self._finish(ActionResult(False, alias, action, "forbidden", msg), source, params or {}, 0.0)
+        return await self.execute(alias, action, params, source=source)
+
     async def _do(self, alias: str, action: str, params: dict[str, Any], source: str) -> ActionResult:
         cfg = self.mapper.get(alias)
         assert cfg is not None
@@ -187,7 +198,7 @@ class ActionService:
         resulting state changes are attributed to (a rule passes ``rule:<name>`` for loop protection)."""
         scene_source = origin or f"scene:{scene.id}"
         results = await asyncio.gather(
-            *(self.execute(a.device, a.action, a.params, source=scene_source) for a in scene.actions)
+            *(self.execute_guarded(a.device, a.action, a.params, source=scene_source) for a in scene.actions)
         )
         if self.db is not None:
             try:

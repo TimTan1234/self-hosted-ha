@@ -47,6 +47,29 @@ CREATE TABLE IF NOT EXISTS device_names (
     name TEXT NOT NULL,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+CREATE TABLE IF NOT EXISTS scenes (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    icon TEXT,
+    actions TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    days TEXT NOT NULL,
+    at TEXT NOT NULL,
+    then_json TEXT NOT NULL,
+    until_json TEXT,
+    last_run TEXT,
+    last_result TEXT,
+    last_error TEXT
+);
 """
 
 KEEP_ROWS = 20000
@@ -214,6 +237,108 @@ class Database:
                 " ON CONFLICT(alias) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
                 (alias, name, datetime.now(timezone.utc).isoformat()),
             )
+        await self._c().commit()
+
+    # ---- meta / scenes / schedules --------------------------------------------------
+    async def get_meta(self, key: str) -> str | None:
+        async with self._c().execute("SELECT value FROM meta WHERE key = ?", (key,)) as cur:
+            row = await cur.fetchone()
+        return row["value"] if row else None
+
+    async def set_meta(self, key: str, value: str) -> None:
+        await self._c().execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        await self._c().commit()
+
+    async def load_scenes(self) -> list[dict[str, Any]]:
+        async with self._c().execute("SELECT * FROM scenes ORDER BY position, rowid") as cur:
+            return [
+                {"id": r["id"], "name": r["name"], "icon": r["icon"], "actions": json.loads(r["actions"]), "order": r["position"]}
+                for r in await cur.fetchall()
+            ]
+
+    async def save_scene(self, scene: dict[str, Any]) -> None:
+        await self._upsert_scene(scene)
+        await self._c().commit()
+
+    async def _upsert_scene(self, scene: dict[str, Any]) -> None:
+        await self._c().execute(
+            "INSERT INTO scenes (id, name, icon, actions, position) VALUES (?,?,?,?,?)"
+            " ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon,"
+            " actions = excluded.actions, position = excluded.position",
+            (scene["id"], scene["name"], scene["icon"], json.dumps(scene["actions"], ensure_ascii=False), scene["order"]),
+        )
+
+    async def save_scenes(self, scenes: list[dict[str, Any]], *, replace: bool = False) -> None:
+        """Upsert several scenes in one transaction; ``replace`` drops all others first."""
+        try:
+            if replace:
+                await self._c().execute("DELETE FROM scenes")
+            for scene in scenes:
+                await self._upsert_scene(scene)
+            await self._c().commit()
+        except BaseException:
+            await self._c().rollback()
+            raise
+
+    async def delete_scene(self, scene_id: str) -> None:
+        await self._c().execute("DELETE FROM scenes WHERE id = ?", (scene_id,))
+        await self._c().commit()
+
+    async def set_scene_positions(self, ids: list[str]) -> None:
+        try:
+            for pos, scene_id in enumerate(ids):
+                await self._c().execute("UPDATE scenes SET position = ? WHERE id = ?", (pos, scene_id))
+            await self._c().commit()
+        except BaseException:
+            await self._c().rollback()
+            raise
+
+    async def load_schedules(self) -> list[dict[str, Any]]:
+        async with self._c().execute("SELECT * FROM schedules ORDER BY rowid") as cur:
+            return [
+                {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "enabled": bool(r["enabled"]),
+                    "days": json.loads(r["days"]),
+                    "at": r["at"],
+                    "then": json.loads(r["then_json"]),
+                    "until": json.loads(r["until_json"]) if r["until_json"] else None,
+                    "last_run": r["last_run"],
+                    "last_result": r["last_result"],
+                    "last_error": r["last_error"],
+                }
+                for r in await cur.fetchall()
+            ]
+
+    async def save_schedule(self, sch: dict[str, Any]) -> None:
+        await self._c().execute(
+            "INSERT INTO schedules (id, name, enabled, days, at, then_json, until_json, last_run, last_result, last_error)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
+            " enabled = excluded.enabled, days = excluded.days, at = excluded.at, then_json = excluded.then_json,"
+            " until_json = excluded.until_json, last_run = excluded.last_run, last_result = excluded.last_result,"
+            " last_error = excluded.last_error",
+            (
+                sch["id"], sch["name"], 1 if sch["enabled"] else 0, json.dumps(sch["days"]), sch["at"],
+                json.dumps(sch["then"], ensure_ascii=False),
+                json.dumps(sch["until"], ensure_ascii=False) if sch["until"] else None,
+                sch["last_run"], sch["last_result"], sch["last_error"],
+            ),
+        )
+        await self._c().commit()
+
+    async def update_schedule_run(self, schedule_id: str, last_run: str, result: str, error: str | None) -> None:
+        await self._c().execute(
+            "UPDATE schedules SET last_run = ?, last_result = ?, last_error = ? WHERE id = ?",
+            (last_run, result, error, schedule_id),
+        )
+        await self._c().commit()
+
+    async def delete_schedule(self, schedule_id: str) -> None:
+        await self._c().execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
         await self._c().commit()
 
     async def recent_activity(self, limit: int = 50) -> list[dict[str, Any]]:

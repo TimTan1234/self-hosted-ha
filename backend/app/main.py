@@ -9,6 +9,7 @@ different client (it receives ``(settings, store, entity_ids)``).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -24,6 +25,8 @@ from app.core.db import Database
 from app.core.event_bus import EventBus
 from app.core.ha_client import HAClient
 from app.core.mapper import DeviceMapper, load_scenes
+from app.core.scenes import SceneService, db_is_seeded
+from app.core.schedules import ScheduleService
 from app.core.state_store import StateStore
 from app.drivers import DriverRouter, HADriver
 from app.drivers.feyree import FeyreeDriver
@@ -55,7 +58,9 @@ def default_ha_client_factory(settings: Settings, store: StateStore, entity_ids:
 def build_services(settings: Settings, ha_client_factory: HAClientFactory | None = None) -> Services:
     bus = EventBus()
     mapper = DeviceMapper.from_file(settings.devices_path)
-    scenes = load_scenes(settings.scenes_path, mapper)
+    scenes: list[Any] = []  # filled from the DB at startup
+    # scenes.yaml is read (and validated, failing fast) only while the DB has never been seeded
+    seed = [] if db_is_seeded(settings.db_path) else load_scenes(settings.scenes_path, mapper)
     store = StateStore(mapper, bus)
     rules = discover_rules(settings.automations_dir) if settings.automations_enabled else []
     # sun.sun is subscribed internally (sun triggers / darkness checks) even if not in devices.yaml
@@ -93,6 +98,15 @@ def build_services(settings: Settings, ha_client_factory: HAClientFactory | None
         ),
         scenes=scenes,
     )
+    edit_lock = asyncio.Lock()  # one lock for scene/schedule edits: reference checks stay consistent
+    services.scene_service = SceneService(
+        db, mapper, store, bus, scenes, lock=edit_lock,
+        seed=lambda: seed,
+    )
+    services.schedules = ScheduleService(
+        db, mapper, store, services.actions, bus, scenes, timezone=settings.timezone, lock=edit_lock
+    )
+    services.scene_service.schedules = services.schedules
     services.hub = ws.WSHub(services)
     if settings.automations_enabled:
         services.automations = AutomationEngine(
@@ -126,24 +140,32 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         s = services
-        await s.db.connect()
-        s.mapper.set_name_overrides(await s.db.load_device_names())
-        for alias in s.mapper.aliases:
-            s.store.refresh_alias(alias)
-        s.hub.attach()
-        if s.automations is not None:
-            await s.automations.start()
-        if start_ha:
-            await s.client.start()
-        log.info("backend started: %d devices, HA at %s", len(s.mapper.aliases), settings.ha_url)
+        ha_started = engine_started = hub_attached = False
         try:
+            await s.db.connect()
+            s.mapper.set_name_overrides(await s.db.load_device_names())
+            for alias in s.mapper.aliases:
+                s.store.refresh_alias(alias)
+            await s.scene_service.load()  # seeds from scenes.yaml once; DB is the source afterwards
+            s.hub.attach()
+            hub_attached = True
+            if s.automations is not None:
+                await s.automations.start()
+                engine_started = True
+            if start_ha:
+                await s.client.start()
+                ha_started = True
+            await s.schedules.start()  # cron fires only once drivers are up
+            log.info("backend started: %d devices, HA at %s", len(s.mapper.aliases), settings.ha_url)
             yield
         finally:
-            if start_ha:
+            await s.schedules.stop()  # before the drivers close; waits (bounded) for running schedules
+            if ha_started:
                 await s.client.stop()
-            if s.automations is not None:
+            if engine_started:
                 await s.automations.stop()
-            s.hub.detach()
+            if hub_attached:
+                s.hub.detach()
             await s.bus.aclose()
             await s.db.close()
 

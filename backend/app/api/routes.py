@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from app.api.auth import Principal, issue_device_token, require_admin, require_auth
 from app.core.actions import ActionResult
 from app.core.db import log_activity_bounded
+from app.core.scenes import Conflict, InvalidInput, NotFound, SceneBody
+from app.core.schedules import ScheduleBody
 from app.core.ha_client import HAError
 from app.services import Services
 
@@ -218,6 +220,54 @@ async def list_scenes(request: Request) -> list[dict[str, Any]]:
     return [sc.model_dump() for sc in svc(request).scenes]
 
 
+class ReorderBody(BaseModel):
+    ids: list[str]
+
+
+def _edit_errors(exc: Exception) -> HTTPException:
+    if isinstance(exc, InvalidInput):
+        return HTTPException(422, detail=str(exc))
+    if isinstance(exc, Conflict):
+        return HTTPException(409, detail=exc.detail)
+    return HTTPException(404, detail=f"not found: {exc.args[0]}")
+
+
+@router.post("/scenes", status_code=201)
+async def create_scene(body: SceneBody, request: Request, principal: Principal = Depends(require_auth)) -> dict[str, Any]:
+    try:
+        return await svc(request).scene_service.create(body, principal.name)
+    except (InvalidInput, Conflict) as exc:
+        raise _edit_errors(exc) from exc
+
+
+# declared before /scenes/{scene_id}/... routes; the literal path never collides with an id + suffix
+@router.post("/scenes/reorder")
+async def reorder_scenes(body: ReorderBody, request: Request, principal: Principal = Depends(require_auth)) -> list[dict[str, Any]]:
+    try:
+        return await svc(request).scene_service.reorder(body.ids, principal.name)
+    except InvalidInput as exc:
+        raise _edit_errors(exc) from exc
+
+
+@router.put("/scenes/{scene_id}")
+async def update_scene(
+    scene_id: str, body: SceneBody, request: Request, principal: Principal = Depends(require_auth)
+) -> dict[str, Any]:
+    try:
+        return await svc(request).scene_service.update(scene_id, body, principal.name)
+    except (InvalidInput, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+
+
+@router.delete("/scenes/{scene_id}", status_code=204)
+async def delete_scene(scene_id: str, request: Request, principal: Principal = Depends(require_auth)) -> Response:
+    try:
+        await svc(request).scene_service.delete(scene_id, principal.name)
+    except (Conflict, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+    return Response(status_code=204)
+
+
 @router.post("/scenes/{scene_id}/run")
 async def run_scene(scene_id: str, request: Request, principal: Principal = Depends(require_auth)) -> JSONResponse:
     s = svc(request)
@@ -227,6 +277,45 @@ async def run_scene(scene_id: str, request: Request, principal: Principal = Depe
     results = await s.actions.run_scene(scene, source=f"user:{principal.name}")
     ok = all(r.ok for r in results)
     return JSONResponse({"ok": ok, "scene": scene_id, "results": [r.to_dict() for r in results]}, status_code=200 if ok else 502)
+
+
+# ---------------------------------------------------------------------------- schedules
+@router.get("/schedules")
+async def list_schedules(request: Request) -> list[dict[str, Any]]:
+    return svc(request).schedules.list()
+
+
+@router.post("/schedules", status_code=201)
+async def create_schedule(body: ScheduleBody, request: Request) -> dict[str, Any]:
+    try:
+        return await svc(request).schedules.create(body)
+    except (InvalidInput, Conflict) as exc:
+        raise _edit_errors(exc) from exc
+
+
+@router.put("/schedules/{schedule_id}")
+async def update_schedule(schedule_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
+    try:
+        return await svc(request).schedules.update(schedule_id, body)
+    except (InvalidInput, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+
+
+@router.delete("/schedules/{schedule_id}", status_code=204)
+async def delete_schedule(schedule_id: str, request: Request) -> Response:
+    try:
+        await svc(request).schedules.delete(schedule_id)
+    except NotFound as exc:
+        raise _edit_errors(exc) from exc
+    return Response(status_code=204)
+
+
+@router.post("/schedules/{schedule_id}/run")
+async def run_schedule(schedule_id: str, request: Request, principal: Principal = Depends(require_auth)) -> JSONResponse:
+    result = await svc(request).schedules.fire(schedule_id, "at", user=principal.name)
+    if result is None:
+        raise HTTPException(404, f"unknown schedule '{schedule_id}'")
+    return JSONResponse(result, status_code=200 if result["ok"] else 502)
 
 
 # ---------------------------------------------------------------------------- activity

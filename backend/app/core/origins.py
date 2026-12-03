@@ -6,7 +6,7 @@ diff arrives.
 
 Design (hold, then release): every ``call_service`` registers itself here *before* it is sent
 (``begin``), naming the entities it targets and who is calling (``user:<name>``,
-``scene:<id>``, ``rule:<name>`` ...). When the result arrives the context id is mapped to the
+``scene:<id>``, ``rule:<name>``, ``schedule:<id>`` ...). When the result arrives the context id is mapped to the
 origin (``resolve``) and the call is finished (``finish``, always, via ``finally``).
 
 The :class:`~app.core.state_store.StateStore` asks :meth:`should_hold` for every incoming

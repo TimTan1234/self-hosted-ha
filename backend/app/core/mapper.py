@@ -67,6 +67,7 @@ class SceneConfig(BaseModel):
     name: str
     icon: str | None = None
     actions: list[SceneActionConfig] = Field(default_factory=list)
+    order: int = 0
 
 
 class DeviceMapper:
@@ -185,6 +186,7 @@ class DeviceMapper:
 
 
 def load_scenes(path: Path | str, mapper: DeviceMapper | None = None) -> list[SceneConfig]:
+    """Parse scenes.yaml; with a ``mapper`` every action is also checked like a user-saved scene."""
     path = Path(path)
     if not path.is_file():
         log.warning("scenes file %s not found; no scenes", path)
@@ -207,4 +209,10 @@ def load_scenes(path: Path | str, mapper: DeviceMapper | None = None) -> list[Sc
                     raise ConfigError(
                         f"scene '{scene.id}': device '{act.device}' ({cfg.type}) has no action '{act.action}'"
                     )
+        from app.core.scenes import validate_scene  # lazy: scenes imports this module
+
+        for scene in scenes:
+            err = validate_scene(mapper, None, scene)
+            if err:
+                raise ConfigError(f"scene '{scene.id}': {err}")
     return scenes

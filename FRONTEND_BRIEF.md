@@ -493,3 +493,31 @@ export interface VehicleDevice extends DeviceBase {
 - 接口：`PUT /api/devices/{alias}/name`，请求体 `{"name": "新名字"}`（去掉首尾空格后 1–64 字符），或 `{"name": null}` 恢复默认。任何已登录用户都可以改。返回完整设备对象；其他客户端通过 WS `device_update` 同步。错误：404 设备不存在，400/422 名字无效。
 - UI：设备详情页标题旁的“编辑”按钮，用对话框或行内输入；保存前校验长度；`name_overridden` 为 true 时显示“恢复默认（<default_name>）”。列表卡片不需要改名入口。
 - 验收：改名后另一个浏览器 1 秒内同步；恢复默认后显示 HA 名字；超长或空白名字被拒绝并提示。
+
+### 13.7 新建/编辑场景 与 每周定时（2026-12-03 新增，替换现有“模拟”卡片）
+完整字段与错误码见 `backend/README.md` 的 Scenes / Weekly schedules 段落；以下是前端需要的要点。
+
+**场景**（任何已登录用户）
+- 对象：`{id, name, icon: string|null, actions: [{device: alias, action, params}], order}`。
+- `GET /api/scenes`（已按 order 排序）；`POST /api/scenes`（201，`id` 可省略，后端生成）；`PUT /api/scenes/{id}`（整体替换 name/icon/actions/order）；`DELETE /api/scenes/{id}`（204；被定时引用时 409，`detail = {message, schedules: [ids]}`，UI 要提示“先删除/修改这些定时”）；`POST /api/scenes/reorder` `{"ids": [...]}`（每个 id 恰好一次，返回排序后的列表）；`POST /api/scenes/{id}/run` 不变。
+- 校验：名字去空格后 1–40 字符；1–50 个动作；设备、动作、参数必须是该设备支持的（动作列表用设备对象的能力/actions 字段生成，不要硬编码）。422 的 `detail` 是一条字符串，形如 `actions[2]: ...`，直接显示在表单上。
+- 安全：充电桩的 `start` / `stop` / `schedule` 不能放进场景或定时（422；运行时 403 `forbidden`）。编辑器里这些动作不要提供。
+- 同步：任何改动后 WS 推送 `{"type":"scenes","scenes":[...]}`（整表替换）；`snapshot` 也带 `scenes`。
+
+**每周定时**（任何已登录用户）
+- 对象：`{id, name, enabled, days: [1-7]（ISO，1=周一，7=周日）, at: "HH:MM", then: {scene: id} | {device, action, params}, until: null | {at: "HH:MM", then: {...}}, next_run, last_run, last_result: "ok"|"error"|null, last_error}`。
+- `until.at` 早于 `at` 表示跨午夜（第二天执行）；不能等于 `at`。UI 的“08:00–22:00 开/关”就是 `at` + `then: 开` + `until: {at, then: 关}`。
+- `GET/POST(201) /api/schedules`，`PUT/DELETE(204) /api/schedules/{id}`，`POST /api/schedules/{id}/run`（立即执行 `then`；200 或 502 带 `error`，需确认对话框）。
+- 时间按后端 `TIMEZONE`（Asia/Kuala_Lumpur）。后端停机期间错过的定时不补跑。显示 `next_run`、`last_run` 与失败时的 `last_error`。
+- 同步：改动后和每次执行后 WS 推送 `{"type":"schedules","schedules":[...]}`；`snapshot` 也带 `schedules`。
+
+**UI**
+- 场景页：“新建场景”打开编辑器（名字、图标、动作列表：选设备 → 选动作 → 参数控件），可编辑、删除、拖动排序。
+- 每周定时卡片：去掉“模拟数据”标记，接真实接口；新建/编辑定时：选星期、开始时间、目标（场景或设备动作）、可选结束时间与结束动作、启用开关。
+- 验收：新建场景后另一个浏览器 1 秒内出现；删除被引用的场景时给出明确提示；定时到点执行后卡片的“上次执行”更新；Vitest 覆盖编辑器校验，Playwright 冒烟加“新建场景并运行”。
+
+### 13.8 清理剩余“模拟 / 后端待扩”标记（2026-12-03 新增）
+1. **首页“房间概览”**（`HomeView.vue` 约 236 行）：房间卡片已经是真实数据，“氛围底图”只是前端装饰色。只删除 `氛围底图 · 后端待扩` 标签，卡片和配色保留。
+2. **首页“本周全屋能耗”卡片**（`HomeView.vue` 约 258–279 行）与 `EnergyDetailSheet.vue`：数值和柱状图都是写死的假数据，而家里没有全屋电表，后端也不会提供全屋能耗。删除这张卡片、`EnergyDetailSheet` 组件及其相关状态（`energyOpen`、`weekBars`、`weekLabels` 等）和测试/截图引用。以后接入总电表时再按真实接口重做。
+3. **设置页“夜间生理柔光时段”**（`SettingsView.vue` 约 196 行）：功能本身就是浏览器本地设置，不需要后端。删除 `本地预览 · 后端待扩` 标签，功能保留。
+- 验收：`grep -rn "后端待扩\|模拟数据" frontend/src` 除 §13.7 尚未完成的部分外无结果；完成 §13.7 后应全部清零。更新受影响的截图与 Vitest 测试。

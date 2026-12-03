@@ -1,6 +1,6 @@
 """Frontend WebSocket ``/ws`` (PLAN.md 7.2).
 
-server -> client: snapshot (first message), device_update, connection, activity, action_result
+server -> client: snapshot (first message), device_update, connection, activity, scenes, schedules, action_result
 client -> server: action {request_id, alias, action, params}, ping
 Auth: ``Authorization: Bearer`` header or ``?token=``; unauthenticated connections are
 rejected before the handshake completes (HTTP 403).
@@ -39,6 +39,8 @@ class WSHub:
             bus.subscribe("device_update", lambda p: self.broadcast({"type": "device_update", "alias": p["alias"], "state": p["state"]})),
             bus.subscribe("connection", lambda p: self.broadcast({"type": "connection", "ha_connected": p["ha_connected"]})),
             bus.subscribe("activity", lambda p: self.broadcast({"type": "activity", "item": p["item"]})),
+            bus.subscribe("scenes", lambda p: self.broadcast({"type": "scenes", "scenes": p["scenes"]})),
+            bus.subscribe("schedules", lambda p: self.broadcast({"type": "schedules", "schedules": p["schedules"]})),
             bus.subscribe("automation", lambda p: self.broadcast({"type": "automation", **p})),
         ]
 
@@ -53,6 +55,8 @@ class WSHub:
             "devices": self.s.store.device_states(),
             "rooms": self.s.mapper.rooms_list(),
             "ha_connected": bool(self.s.store.ha_connected),
+            "scenes": [sc.model_dump() for sc in self.s.scenes],
+            "schedules": self.s.schedules.list() if self.s.schedules is not None else [],
         }
 
     def add(self) -> asyncio.Queue[dict[str, Any]]:

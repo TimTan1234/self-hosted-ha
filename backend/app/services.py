@@ -28,4 +28,6 @@ class Services:
     scenes: list[SceneConfig] = field(default_factory=list)
     hub: Any = None  # api.ws.WSHub
     automations: Any = None  # AutomationEngine | None (None when disabled)
+    scene_service: Any = None  # core.scenes.SceneService
+    schedules: Any = None  # core.schedules.ScheduleService
     started_at: float = field(default_factory=time.time)
