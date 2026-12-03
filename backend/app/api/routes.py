@@ -16,6 +16,7 @@ from app.core.db import log_activity_bounded
 from app.core.scenes import Conflict, InvalidInput, NotFound, SceneBody
 from app.core.schedules import ScheduleBody
 from app.core.ha_client import HAError
+from app.core.mapper import DISPLAY_AS
 from app.services import Services
 
 public_router = APIRouter()
@@ -134,6 +135,68 @@ async def rename_device(
         action="rename",
         params={"name": name},
         message=f"renamed to '{state['name']}'" if name else f"name reset to '{state['name']}'",
+    )
+    if item is not None:
+        s.bus.publish("activity", {"item": item})
+    return state
+
+
+class RoomBody(BaseModel):
+    room: str | None
+
+
+@router.put("/devices/{alias}/room")
+async def move_device_room(
+    alias: str, body: RoomBody, request: Request, principal: Principal = Depends(require_auth)
+) -> dict[str, Any]:
+    """Move a device to another room (alias unchanged); ``{"room": null}`` restores the devices.yaml room."""
+    s = svc(request)
+    if s.mapper.get(alias) is None:
+        raise HTTPException(404, f"unknown device '{alias}'")
+    if body.room is not None and not s.mapper.has_room(body.room):
+        raise HTTPException(422, f"unknown room '{body.room}'")
+    await s.db.set_device_room(alias, body.room)
+    s.mapper.set_room_override(alias, body.room)
+    state = s.store.refresh_alias(alias)
+    item = await log_activity_bounded(
+        s.db,
+        kind="move_room",
+        source=f"user:{principal.name}",
+        alias=alias,
+        action="move_room",
+        params={"room": state["room"]},
+        message=f"moved to room '{state['room']}'" if state["room"] else "moved out of any room",
+    )
+    if item is not None:
+        s.bus.publish("activity", {"item": item})
+    return state
+
+
+class DisplayBody(BaseModel):
+    display_as: str | None
+
+
+@router.put("/devices/{alias}/display")
+async def set_device_display(
+    alias: str, body: DisplayBody, request: Request, principal: Principal = Depends(require_auth)
+) -> dict[str, Any]:
+    """Choose how a device is displayed (display only); ``{"display_as": null}`` restores the default."""
+    s = svc(request)
+    if s.mapper.get(alias) is None:
+        raise HTTPException(404, f"unknown device '{alias}'")
+    if body.display_as is not None and body.display_as not in DISPLAY_AS:
+        raise HTTPException(422, f"display_as must be one of: {', '.join(DISPLAY_AS)} (or null)")
+    await s.db.set_device_display(alias, body.display_as)
+    s.mapper.set_display_override(alias, body.display_as)
+    state = s.store.refresh_alias(alias)
+    item = await log_activity_bounded(
+        s.db,
+        kind="display",
+        source=f"user:{principal.name}",
+        alias=alias,
+        action="display",
+        params={"display_as": body.display_as},
+        message=f"displayed as '{state['display_as']}'" if state["display_as"] else "display reset to type default",
     )
     if item is not None:
         s.bus.publish("activity", {"item": item})

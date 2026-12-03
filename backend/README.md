@@ -71,6 +71,21 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
   runs; rule code calling the device directly is unaffected. Params are checked against a per-action accepted-keys table
   (`ACCEPTED_PARAMS` in `app/core/capabilities.py`). Each change writes a `scene_edit` activity entry
   (`source` `user:<name>`). Rules using `ctx.scenes.run(id)` see the live list.
+* `PUT /api/devices/{alias}/room` (any authenticated user): body `{"room": "<room id from devices.yaml>"}` moves the
+  device, `{"room": null}` restores the devices.yaml room. 404 unknown alias, 422 unknown room. Returns the full device
+  state. The alias never changes (scenes, schedules, rules and history keep working). The device dict has `room` (effective),
+  `default_room` and `room_overridden`. Overrides live in SQLite table `device_rooms`; at startup an override whose
+  room is no longer in devices.yaml is ignored with a warning. Rooms payloads (`GET /api/rooms`, snapshot `rooms`) carry no
+  device lists, clients group by `device.room`, so a move only broadcasts `device_update` for that device (plus the usual
+  `activity` entry of kind `move_room`, source `user:<name>`).
+* `PUT /api/devices/{alias}/display` (any authenticated user): body `{"display_as": "<value>"}` or `{"display_as": null}`
+  (restore default). Values (`DISPLAY_AS` in `app/core/mapper.py`): `light, fan, plug, switch, purifier, heater, tv, speaker`;
+  422 otherwise, 404 unknown alias. Display only: type, actions and alias never change (e.g. a `light.*` Matter switch that
+  powers a fan can show as `fan`). The device dict has `display_as` (effective: user override, else the optional
+  `display_as:` field in devices.yaml, else `null` = frontend uses `type`), `default_display_as` and `display_overridden`.
+  An invalid `display_as` in devices.yaml is a `ConfigError`. Overrides live in SQLite table `device_display`; stale or
+  invalid stored values are ignored at startup with a warning. Returns the full device, broadcasts `device_update` and
+  writes a `display` activity entry (`user:<name>`).
 * Weekly schedules (any authenticated user, table `schedules`). Shape: `{id, name, enabled, days:[1-7] (ISO, 1=Mon),
   at:"HH:MM", then:{scene:id} | {device, action, params}, until:null | {at:"HH:MM", then:{...}}, next_run, last_run,
   last_result ("ok"|"error"), last_error}`. `until` earlier than `at` fires on the next day (crosses midnight);

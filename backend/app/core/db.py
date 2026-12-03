@@ -70,6 +70,16 @@ CREATE TABLE IF NOT EXISTS schedules (
     last_result TEXT,
     last_error TEXT
 );
+CREATE TABLE IF NOT EXISTS device_display (
+    alias TEXT PRIMARY KEY,
+    display_as TEXT NOT NULL,
+    updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS device_rooms (
+    alias TEXT PRIMARY KEY,
+    room TEXT NOT NULL,
+    updated_at TEXT
+);
 """
 
 KEEP_ROWS = 20000
@@ -339,6 +349,36 @@ class Database:
 
     async def delete_schedule(self, schedule_id: str) -> None:
         await self._c().execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
+        await self._c().commit()
+
+    async def load_device_display(self) -> dict[str, str]:
+        async with self._c().execute("SELECT alias, display_as FROM device_display") as cur:
+            return {r["alias"]: r["display_as"] for r in await cur.fetchall()}
+
+    async def set_device_display(self, alias: str, display_as: str | None) -> None:
+        if display_as is None:
+            await self._c().execute("DELETE FROM device_display WHERE alias = ?", (alias,))
+        else:
+            await self._c().execute(
+                "INSERT INTO device_display (alias, display_as, updated_at) VALUES (?, ?, ?)"
+                " ON CONFLICT(alias) DO UPDATE SET display_as = excluded.display_as, updated_at = excluded.updated_at",
+                (alias, display_as, datetime.now(timezone.utc).isoformat()),
+            )
+        await self._c().commit()
+
+    async def load_device_rooms(self) -> dict[str, str]:
+        async with self._c().execute("SELECT alias, room FROM device_rooms") as cur:
+            return {r["alias"]: r["room"] for r in await cur.fetchall()}
+
+    async def set_device_room(self, alias: str, room: str | None) -> None:
+        if room is None:
+            await self._c().execute("DELETE FROM device_rooms WHERE alias = ?", (alias,))
+        else:
+            await self._c().execute(
+                "INSERT INTO device_rooms (alias, room, updated_at) VALUES (?, ?, ?)"
+                " ON CONFLICT(alias) DO UPDATE SET room = excluded.room, updated_at = excluded.updated_at",
+                (alias, room, datetime.now(timezone.utc).isoformat()),
+            )
         await self._c().commit()
 
     async def recent_activity(self, limit: int = 50) -> list[dict[str, Any]]:

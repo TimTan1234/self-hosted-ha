@@ -20,6 +20,9 @@ log = logging.getLogger(__name__)
 
 FEYREE_TYPES = frozenset({"ev_charger", "vehicle"})
 
+#: values a device can be *displayed as* (display only: type/actions never change)
+DISPLAY_AS = ("light", "fan", "plug", "switch", "purifier", "heater", "tv", "speaker")
+
 
 class ConfigError(ValueError):
     """Invalid devices.yaml / scenes.yaml."""
@@ -40,6 +43,14 @@ class DeviceConfig(BaseModel):
     favorite: bool = False
     source: Literal["ha", "feyree"] = "ha"  # which driver owns the entity (app/drivers)
     options: dict[str, Any] = Field(default_factory=dict)
+    display_as: str | None = None  # optional display override (one of DISPLAY_AS)
+
+    @field_validator("display_as")
+    @classmethod
+    def _known_display(cls, v: str | None) -> str | None:
+        if v is not None and v not in DISPLAY_AS:
+            raise ValueError(f"unknown display_as '{v}' (known: {', '.join(DISPLAY_AS)})")
+        return v
 
     @field_validator("type")
     @classmethod
@@ -75,6 +86,8 @@ class DeviceMapper:
         self._rooms = list(rooms or [])
         self._devices = dict(devices or {})
         self._name_overrides: dict[str, str] = {}  # user renames (persisted by the db layer)
+        self._display_overrides: dict[str, str] = {}  # user "display as" choices (persisted by the db layer)
+        self._room_overrides: dict[str, str] = {}  # user room moves (persisted by the db layer)
         room_ids = {r.id for r in self._rooms}
         if len(room_ids) != len(self._rooms):
             raise ConfigError("duplicate room ids in devices.yaml")
@@ -152,6 +165,47 @@ class DeviceMapper:
         else:
             self._name_overrides[alias] = name
 
+    def display_of(self, alias: str) -> str | None:
+        return self._display_overrides.get(alias, self._devices[alias].display_as)
+
+    def set_display_overrides(self, overrides: dict[str, str]) -> None:
+        good: dict[str, str] = {}
+        for alias, value in overrides.items():
+            if alias in self._devices and value in DISPLAY_AS:
+                good[alias] = value
+            else:
+                log.warning("ignoring display override %s -> '%s' (unknown device or value)", alias, value)
+        self._display_overrides = good
+
+    def set_display_override(self, alias: str, value: str | None) -> None:
+        if value is None:
+            self._display_overrides.pop(alias, None)
+        else:
+            self._display_overrides[alias] = value
+
+    def has_room(self, room_id: str) -> bool:
+        return any(r.id == room_id for r in self._rooms)
+
+    def room_of(self, alias: str) -> str | None:
+        """Effective room: user override, else devices.yaml."""
+        return self._room_overrides.get(alias, self._devices[alias].room)
+
+    def set_room_overrides(self, overrides: dict[str, str]) -> None:
+        """Ignore (with a warning) overrides for unknown devices or rooms that no longer exist."""
+        good: dict[str, str] = {}
+        for alias, room in overrides.items():
+            if alias in self._devices and self.has_room(room):
+                good[alias] = room
+            else:
+                log.warning("ignoring room override %s -> '%s' (unknown device or room)", alias, room)
+        self._room_overrides = good
+
+    def set_room_override(self, alias: str, room: str | None) -> None:
+        if room is None:
+            self._room_overrides.pop(alias, None)
+        else:
+            self._room_overrides[alias] = room
+
     def default_name(self, alias: str, raw: "EntityState | None") -> str:
         """devices.yaml name > HA friendly_name (not for feyree) > alias."""
         cfg = self._devices[alias]
@@ -175,7 +229,12 @@ class DeviceMapper:
             "name": self._name_overrides.get(alias, default_name),
             "default_name": default_name,
             "name_overridden": alias in self._name_overrides,
-            "room": cfg.room,
+            "room": self.room_of(alias),
+            "default_room": cfg.room,
+            "room_overridden": alias in self._room_overrides,
+            "display_as": self.display_of(alias),
+            "default_display_as": cfg.display_as,
+            "display_overridden": alias in self._display_overrides,
             "type": cfg.type,
             "favorite": cfg.favorite,
             "icon": icon,

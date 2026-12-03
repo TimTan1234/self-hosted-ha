@@ -144,6 +144,8 @@ def create_app(
         try:
             await s.db.connect()
             s.mapper.set_name_overrides(await s.db.load_device_names())
+            s.mapper.set_display_overrides(await s.db.load_device_display())
+            s.mapper.set_room_overrides(await s.db.load_device_rooms())
             for alias in s.mapper.aliases:
                 s.store.refresh_alias(alias)
             await s.scene_service.load()  # seeds from scenes.yaml once; DB is the source afterwards

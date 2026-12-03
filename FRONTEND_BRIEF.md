@@ -521,3 +521,21 @@ export interface VehicleDevice extends DeviceBase {
 2. **首页“本周全屋能耗”卡片**（`HomeView.vue` 约 258–279 行）与 `EnergyDetailSheet.vue`：数值和柱状图都是写死的假数据，而家里没有全屋电表，后端也不会提供全屋能耗。删除这张卡片、`EnergyDetailSheet` 组件及其相关状态（`energyOpen`、`weekBars`、`weekLabels` 等）和测试/截图引用。以后接入总电表时再按真实接口重做。
 3. **设置页“夜间生理柔光时段”**（`SettingsView.vue` 约 196 行）：功能本身就是浏览器本地设置，不需要后端。删除 `本地预览 · 后端待扩` 标签，功能保留。
 - 验收：`grep -rn "后端待扩\|模拟数据" frontend/src` 除 §13.7 尚未完成的部分外无结果；完成 §13.7 后应全部清零。更新受影响的截图与 Vitest 测试。
+
+### 13.9 修改设备所在房间（2026-12-03 新增）
+- 设备对象新增字段：`default_room: string`（devices.yaml 里的房间）、`room_overridden: boolean`。`room` 是当前生效的房间，前端所有按房间分组的地方（首页房间概览摘要、房间页、设备列表）都以 `device.room` 为准。
+- 接口：`PUT /api/devices/{alias}/room`，请求体 `{"room": "<房间 id>"}`，或 `{"room": null}` 恢复默认房间。房间必须是 `GET /api/rooms` 里已有的 id。任何已登录用户都可以改。返回完整设备对象。错误：404 设备不存在，422 房间无效。
+- **`alias` 不会变**（例如 `gaming_room.moes_light_1` 移到卧室后 alias 仍然一样），不要从 alias 推断房间。
+- 同步：其他客户端通过 WS `device_update` 收到新 `room`，需把设备从旧房间分组移到新房间；不会有单独的 rooms 消息。
+- UI：设备详情页在改名入口旁加“房间”选择（下拉/单选列表，列出所有房间）；`room_overridden` 为 true 时显示“恢复默认（<默认房间名>）”。
+- 验收：移动后另一个浏览器 1 秒内在新房间看到该设备、旧房间消失；恢复默认有效；Vitest 覆盖分组按 `device.room` 而非 alias。
+
+### 13.10 “显示为”设置（2026-12-03 新增）
+- 用途：HA 里是 `light.*` 的 MOES 开关实际接的是风扇，用户希望它显示成风扇。**只改显示**：`type`、可用动作、`alias` 都不变，控制仍按设备能力（例如只有开/关）。
+- 设备对象新增：`display_as: string | null`（生效值；null 表示按 `type` 显示）、`default_display_as: string | null`（devices.yaml 的默认值）、`display_overridden: boolean`。
+- 取值：`light | fan | plug | switch | purifier | heater | tv | speaker`。
+- 接口：`PUT /api/devices/{alias}/display`，请求体 `{"display_as": "fan"}`，或 `{"display_as": null}` 恢复默认。任何已登录用户。返回完整设备对象；其他客户端通过 WS `device_update` 同步。错误：404 设备不存在，422 取值无效。
+- 前端渲染：卡片图标、详情页画面（Stage）、列表分组图标等都按 `display_as ?? type` 选择视觉；**控制控件仍按 `type` 和能力生成**（例如显示为风扇的灯：风扇画面 + 开关按钮，不出现风速/亮度以外不存在的控件；若该灯本身有亮度，可保留亮度控件）。
+- 灯具样式（吸顶灯/灯带/挂灯…，§ lightFixture）只在 `display_as ?? type` 为 `light` 时出现。
+- UI：设备详情页在改名、房间旁边加“显示为”选择；`display_overridden` 为 true 时显示“恢复默认”。
+- 验收：把 MOES 灯设为风扇后，所有浏览器 1 秒内显示风扇画面且开关可用；恢复默认后回到灯；Vitest 覆盖“视觉按 display_as、控件按 type”。
