@@ -1,6 +1,6 @@
 # NAS 部署指南
 
-架构：`web`（nginx，对外 `WEB_PORT`，默认 8080）提供前端 PWA，并把 `/api`、`/health`、`/ws` 反向代理到 `backend:8000`。`backend` 默认只绑定 `127.0.0.1:8000`，不对局域网开放。
+架构：`web`（nginx，对外 `WEB_PORT`，默认 8080）提供前端 PWA，并把 `/api`、`/health`、`/ws` 反向代理到 `backend:8000`。`backend` 默认只绑定 NAS 本机的 `127.0.0.1:8007`（容器内仍是 8000），不对局域网开放。
 
 ## 1. 前置条件
 - NAS 已装 Docker 与 Docker Compose v2（`docker compose version`）、git。
@@ -28,13 +28,13 @@ python3 -c "import secrets;print(secrets.token_urlsafe(32))"   # 生成管理员
 - 注意：`FEYREE_TOKEN` 非空只对自带的 `ev` profile 是必须的；自带充电桩不要与现有服务同时连接同一设备。
 
 ## 4. 设备配置 `config/devices.yaml`
-仓库自带的是 demo 实体，需要换成真实家庭的。用工具从真实 HA 生成草稿（后端环境见 `backend/README.md`）：
+仓库自带的是 demo 实体，需要换成真实家庭的。先完成第 3 步的 `.env`，然后直接用后端镜像从真实 HA 生成草稿（不需要在 NAS 上装 Python 环境）：
 ```bash
-cd backend && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-HA_URL=http://192.168.3.34:8123 HA_TOKEN=<令牌> \
-  .venv/bin/python -m app.tools.gen_devices --include-unassigned > ../config/devices.draft.yaml
-cd ..
+docker compose build backend
+docker compose run --rm --no-deps -T backend \
+  python -m app.tools.gen_devices --include-unassigned > config/devices.draft.yaml
 ```
+（工具读取 `.env` 里的 `HA_URL` / `HA_TOKEN`。不要在 NAS 上 `pip install -e ".[dev]"`：`[dev]` 只是测试依赖，部署用不到。）
 然后编辑草稿：调整 `rooms`、设备别名 `name`、`room`、`favorite`，确认后覆盖 `config/devices.yaml`（`--include-diagnostic` 可保留诊断类实体）。
 
 充电桩条目：先在 `rooms:` 加 `garage`，再取消 `config/devices.yaml` 末尾 `garage.charger` / `garage.car`（`source: feyree`）的注释。
@@ -48,7 +48,7 @@ docker compose --profile ev up -d --build     # 同时启动自带充电桩（�
 
 ## 6. 验证
 ```bash
-curl http://127.0.0.1:8000/health          # 在 NAS 上直接查后端
+curl http://127.0.0.1:8007/health          # 在 NAS 上直接查后端
 curl http://<NAS-IP>:8080/health           # 经 web 代理
 docker compose ps
 ```
