@@ -8,7 +8,6 @@ scenes:
       - {device: gaming_room.bulb_1, action: turn_off}
       - {device: gaming_room.bulb_2, action: turn_off}
       - {device: gaming_room.bulb_3, action: turn_off}
-      - {device: gaming_room.desk_lamp, action: turn_off}
       - {device: gaming_room.moes_light_1, action: turn_off}
       - {device: gaming_room.moes_light_2, action: turn_off}
       - {device: gaming_room.moes_light_3, action: turn_off}
@@ -36,7 +35,6 @@ scenes:
       - {device: gaming_room.bulb_1, action: turn_off}
       - {device: gaming_room.bulb_2, action: turn_off}
       - {device: gaming_room.bulb_3, action: turn_off}
-      - {device: gaming_room.desk_lamp, action: turn_off}
       - {device: gaming_room.moes_light_1, action: turn_off}
       - {device: gaming_room.moes_light_2, action: turn_off}
       - {device: gaming_room.moes_light_3, action: turn_off}
@@ -50,7 +48,6 @@ scenes:
       - {device: gaming_room.bulb_1, action: turn_off}
       - {device: gaming_room.bulb_2, action: turn_off}
       - {device: gaming_room.bulb_3, action: turn_off}
-      - {device: gaming_room.desk_lamp, action: turn_off}
       - {device: gaming_room.moes_light_1, action: turn_off}
       - {device: gaming_room.moes_light_2, action: turn_off}
       - {device: gaming_room.moes_light_3, action: turn_off}

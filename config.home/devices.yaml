@@ -56,16 +56,11 @@ devices:
     name: 灯泡 3
     room: gaming_room
     type: light
-  gaming_room.desk_lamp:
-    entity: light.yeelink_cn_874727667_lamp22_s_2
-    name: 台灯
-    room: gaming_room
-    type: light
   gaming_room.monitor_light:
-    entity: switch.smart_plug
+    entity: light.yeelink_cn_874727667_lamp22_s_2
     name: 显示屏挂灯
     room: gaming_room
-    type: switch
+    type: light
     favorite: true
   gaming_room.pc_socket:
     entity: switch.dian_nao_socket_1
@@ -94,7 +89,7 @@ devices:
     room: gaming_room
     type: media_player
   gaming_room.camera:
-    entity: camera.gaming_room
+    entity: camera.192_168_3_50
     name: 摄像头
     room: gaming_room
     type: camera
