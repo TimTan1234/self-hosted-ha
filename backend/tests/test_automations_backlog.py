@@ -24,7 +24,7 @@ from app.core.state_store import EntityState
 from app.tools.gen_types import check_rule_aliases
 from fake_ha import FakeHA
 from support import make_settings, wait_until
-from test_automations import BED, BED_ENT, HVAC, HVAC_ENT, MOTION, MOTION_ENT, R, TIMEOUT, build_stack
+from test_automations import BED, BED_ENT, HVAC, HVAC_ENT, MOTION, MOTION_ENT, R, START, TIMEOUT, build_stack
 
 BACKEND = Path(__file__).resolve().parents[1]
 DEVICES = BACKEND.parent / "config" / "devices.yaml"
@@ -48,6 +48,15 @@ async def lights_off(s) -> None:
     """The fake seeds the kitchen and ceiling lights on; reload tests assert on them from off."""
     await s.physical(KITCHEN_ENT, "off")
     await s.physical(CEILING_ENT, "off")
+
+
+async def pin_motion_before_start(fake: FakeHA) -> None:
+    """FakeHA stamps last_changed with real time, but build_stack's ManualClock starts at the fixed START.
+    A real-time stamp later than START - 300 s makes the shipped backyard_motion_light_off hold arm at
+    startup, so the pending count then depends on today's date. Stamp the sensor an hour before START."""
+    past = START.timestamp() - 3600
+    await fake.set_state(MOTION_ENT, "on", last_changed=past)
+    await fake.set_state(MOTION_ENT, "off", last_changed=past)
 
 
 def wait_listeners(s) -> list:
@@ -326,10 +335,14 @@ async def test_reload_drops_pending_for_timers_of_the_old_module(fake_ha: FakeHA
                          f'await ctx.devices["{alias}"].turn_on()\n')
 
     write_rule(path, cooldown(CEILING))
+    await pin_motion_before_start(fake_ha)
     async with build_stack(fake_ha, rules=None, rules_dir=rules_dir) as s:
         await lights_off(s)
         await s.physical(HVAC_ENT, "cool", {"hvac_action": "cooling"})
-        await s.physical(HVAC_ENT, "off", {"hvac_action": "off"})  # starts the 300 s hold
+        # starts the 300 s hold; stamped before START like pin_motion_before_start, so reload's resume reads it as elapsed
+        await s.fake.set_state(HVAC_ENT, "off", {"hvac_action": "off"}, last_changed=START.timestamp() - 3600)
+        await wait_until(lambda: s.store.get_raw(HVAC_ENT).state == "off", timeout=TIMEOUT, message="hvac off")
+        await s.settle()
         assert s.clock.pending == 1
 
         write_rule(path, cooldown(KITCHEN))
@@ -380,6 +393,7 @@ async def test_reload_cancels_a_wait_in_progress(fake_ha: FakeHA, tmp_path: Path
                          f'await ctx.devices["{alias}"].turn_on()\n')
 
     write_rule(path, waiter(KITCHEN))
+    await pin_motion_before_start(fake_ha)
     async with build_stack(fake_ha, rules=None, rules_dir=rules_dir) as s:
         await lights_off(s)
         old_rt = s.rt("waiter")
