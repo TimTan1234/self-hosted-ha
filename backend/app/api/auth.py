@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+import unicodedata
 from dataclasses import dataclass
 from ipaddress import ip_address
 from typing import Any
@@ -19,7 +20,22 @@ from app.core.db import Database
 
 @dataclass(frozen=True)
 class Principal:
+    """``name``: token name, shown in origins and logs (not unique for device tokens). ``person``: display name behind a personal
+    device token, None = household; never authorization. ``key``: stable identity for conversations, busy guard, Live device
+    replacement and wake budgets (``dev:<id>``, ``static:<name>``, ``ts:<login>``, ``anonymous``)."""
+
     name: str
+    person: str | None = None
+    key: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.key:
+            object.__setattr__(self, "key", self.name)
+
+    @property
+    def label(self) -> str:
+        """What the assistant origin shows: ``ai:<label>``."""
+        return self.person or self.name
 
 
 def token_digest(token: str) -> bytes:
@@ -33,10 +49,27 @@ def device_token_name(name: str) -> str:
     return name
 
 
-async def issue_device_token(db: Database, name: str) -> dict[str, Any]:
+def _person_char_ok(ch: str) -> bool:
+    return ch in " -_." or unicodedata.category(ch)[0] in "LN"
+
+
+def clean_person(value: str) -> str:
+    """The person label reduced to letters, digits (any script, CJK included), space, ``-``, ``_`` and ``.``; at most 32 chars."""
+    return "".join(ch for ch in value if _person_char_ok(ch)).strip()[:32]
+
+
+def person_name(value: str) -> str:
+    value = value.strip()
+    if not 1 <= len(value) <= 32 or not all(_person_char_ok(ch) for ch in value):
+        raise ValueError("person must be 1–32 characters: letters, digits, spaces, - _ .")
+    return value
+
+
+async def issue_device_token(db: Database, name: str, person: str | None = None) -> dict[str, Any]:
     name = device_token_name(name)
+    person = None if person is None else person_name(person)
     token = secrets.token_urlsafe(32)
-    metadata = await db.create_device_token(name, token_digest(token))
+    metadata = await db.create_device_token(name, token_digest(token), person)
     return {**metadata, "token": token}
 
 
@@ -65,11 +98,11 @@ class Authenticator:
         found = None
         for known, name in self._tokens.items():
             if hmac.compare_digest(known, digest):
-                found = Principal(name)
+                found = Principal(name, None, f"static:{name}")
         return found
 
     def verify(self, token: str | None) -> Principal | None:
-        return self.verify_admin(token) if self.enabled else Principal("anonymous")
+        return self.verify_admin(token) if self.enabled else Principal("anonymous", None, "anonymous")
 
     def authenticate(self, conn: HTTPConnection) -> Principal | None:
         # The existing WebSocket endpoint reads the result of asynchronous handshake auth here.
@@ -87,9 +120,9 @@ class Authenticator:
                 if hmac.compare_digest(known, digest):
                     match = token_id
             if match is not None:
-                name = await self._db.use_device_token(match)
-                if name is not None:
-                    return Principal(name)
+                used = await self._db.use_device_token(match)
+                if used is not None:
+                    return Principal(used[0], used[1], f"dev:{match}")
             return None
         if not token and self._trusted_proxies and conn.client is not None:
             try:
@@ -100,7 +133,7 @@ class Authenticator:
             if peer in self._trusted_proxies and len(logins) == 1:
                 login = logins[0].strip()
                 if login and login.isprintable():
-                    return Principal(login)
+                    return Principal(login, None, f"ts:{login}")
         return None
 
 

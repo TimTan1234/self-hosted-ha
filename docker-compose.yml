@@ -44,8 +44,9 @@ services:
     build: ./backend
     container_name: hub-backend
     restart: unless-stopped
-    # Preserve the immediate client address for optional Tailscale identity checks.
-    command: ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    # Preserve the immediate client address for optional Tailscale identity checks. WebSocket limits are explicit here
+    # (the largest client message is a 64 KB audio frame); uvicorn defaults are 16 MiB per message and 32 queued messages.
+    command: ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--ws-max-size", "262144", "--ws-max-queue", "8"]
     env_file: .env
     environment:
       TZ: ${TZ:-Asia/Kuala_Lumpur}
@@ -128,3 +129,18 @@ services:
     volumes:
       - ./data/ev-charger:/app/data
       - ../feyree-ev-charger/config:/app/config:ro
+
+  # openWakeWord server (Wyoming protocol). Optional: `docker compose --profile wakeword up -d`, then set
+  # WAKEWORD_URI=tcp://wakeword:10400 in .env. Internal network only (no published ports): the backend forwards
+  # the wall tablets' mic audio to it. Audio is processed in memory and not stored.
+  wakeword:
+    profiles: ["wakeword"]
+    image: rhasspy/wyoming-openwakeword:latest
+    container_name: hub-wakeword
+    restart: unless-stopped
+    # The image listens on tcp://0.0.0.0:10400 by itself; the model is chosen by the backend (WAKEWORD_NAMES).
+    command: ["--threshold", "${WAKEWORD_THRESHOLD:-0.5}", "--trigger-level", "${WAKEWORD_TRIGGER_LEVEL:-2}", "--refractory-seconds", "2"]
+    expose:
+      - "10400"
+    environment:
+      TZ: ${TZ:-Asia/Kuala_Lumpur}

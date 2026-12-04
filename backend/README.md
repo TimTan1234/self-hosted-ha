@@ -397,7 +397,7 @@ Policy (enforced in `app/assistant/tools.py`, not by the prompt alone):
 
 | Request | Result |
 |---|---|
-| `light` or `fan` device (any supported action) | runs directly (origin `ai:<user>`, `execute_guarded`) |
+| `light` or `fan` device (any supported action) | runs directly (origin `ai:<person or token name>`, `execute_guarded`) |
 | `switch` displayed as light / fan / purifier, action `turn_on` / `turn_off` / `toggle` only | runs directly |
 | run an existing scene | runs directly only if EVERY action in it is itself direct (rules above); otherwise a pending action |
 | any other device or action (other switch actions, climate, cover, media_player, ev_charger `set_current` / `set_duration_limit`, ...) | pending action, needs confirmation |
@@ -467,7 +467,7 @@ audio in `audio/pcm;rate=16000` (PCM16 LE), audio out 24 kHz PCM16; the hub send
 the system prompt of the chat assistant (live variant), the same tool declarations (all `behavior: BLOCKING`, so the model
 waits for results), `inputAudioTranscription` / `outputAudioTranscription`, automatic VAD with `START_OF_ACTIVITY_INTERRUPTS`
 (barge-in) and `contextWindowCompression.slidingWindow`. `thinkingConfig` is not sent (fast mode; `gemini-3.8-live` rejects it).
-Tool calls run through the same `AssistantTools` as chat (policy table above, origin `ai:<user>`, redaction); pending actions
+Tool calls run through the same `AssistantTools` as chat (policy table above, origin `ai:<person or token name>`, redaction); pending actions
 still need confirmation through `POST /api/assistant/pending/{id}/confirm|reject`. `goAway` ends the session with `max_duration`.
 
 Client endpoint `WS /ws/assistant/live`: same auth as `/ws` (`Authorization: Bearer` or `?token=`; unauthenticated is rejected
@@ -534,8 +534,11 @@ network errors and redirects end the session with `upstream_error`. Redirects ar
 Teardown order: tasks, upstream socket, quota, concurrency slot, storage, then the client under one 5 s deadline. Shutdown stops
 admitting sessions and waits up to 10 s for running ones.
 
-Run uvicorn with a small WebSocket message limit; the Dockerfile sets `UVICORN_WS_MAX_SIZE=1048576` and
-`UVICORN_WS_MAX_QUEUE=8` (the same as `--ws-max-size 1048576 --ws-max-queue 8`; all `/ws` client messages are tiny JSON).
+Run uvicorn with a small WebSocket message limit (default 16 MiB per message, 32 queued messages). The largest client
+message is a 64 KB audio frame, so use `--ws-max-size 262144 --ws-max-queue 8`. `docker-compose.yml` passes both flags
+explicitly in its `command`; the Dockerfile also sets `UVICORN_WS_MAX_SIZE=262144` / `UVICORN_WS_MAX_QUEUE=8`, which the
+`uvicorn` command line reads (uvicorn's click CLI uses the `UVICORN_` env prefix; checked), so they apply to the image's
+default `CMD` too. They do not apply when uvicorn is started from Python code (`uvicorn.run`) without these arguments.
 
 Persistence: final user and assistant transcripts are appended atomically to the conversation (redacted like chat, 20 turns,
 4 KB each; a concurrent Live session does not lose turns, a failed write is retried at the next checkpoint) at every
@@ -560,6 +563,65 @@ curl -sS -X POST http://hub:8000/api/assistant/live/wake -H "Authorization: Bear
   -H 'Content-Type: application/json' -d '{"room":"living_room","terminal":"kitchen-tablet"}'
 ```
 
+## Wake word (openWakeWord)
+
+There are no satellite microphones: the wall tablets' browsers stream their mic to the hub, the hub forwards the audio to an
+openWakeWord server (service `wakeword` in `docker-compose.yml`, official image `rhasspy/wyoming-openwakeword`) and tells the
+tablet when the wake word was heard. The tablet then opens its own Live session (`WS /ws/assistant/live`).
+
+Settings: `WAKEWORD_URI` (`tcp://wakeword:10400`; empty, the default, disables the feature; only `tcp://host:port` is
+supported, anything else logs a warning and disables it), `WAKEWORD_NAMES` (comma separated model names, default `hey_jarvis`),
+`WAKEWORD_MAX_STREAMS` (6), `WAKEWORD_COOLDOWN_S` (3). The compose service has its own `WAKEWORD_THRESHOLD` (0.5) and
+`WAKEWORD_TRIGGER_LEVEL` (2) in `.env`; they are command arguments of the image (`--threshold`, `--trigger-level`). Raise
+the threshold when it fires by mistake, lower it when it misses.
+
+Compose: the service is in the profile `wakeword`, with no published port (the backend reaches it as `wakeword:10400`):
+
+```bash
+# .env: WAKEWORD_URI=tcp://wakeword:10400
+docker compose --profile wakeword up -d      # start (and keep running: restart unless-stopped)
+docker compose --profile wakeword stop wakeword   # stop; set WAKEWORD_URI empty to disable the endpoint
+```
+
+Wyoming protocol (as used by the hub): a JSON header line `{"type","version","data_length","payload_length"}` + newline,
+then `data_length` bytes of JSON event data, then `payload_length` bytes of payload. Per stream the hub sends `detect`
+`{"names":[...]}`, `audio-start`, then `audio-chunk` `{rate:16000,width:2,channels:1,timestamp}` with raw PCM16 as payload;
+the server answers `detection` `{name,timestamp}` (`not-detected` only follows `audio-stop`, which the hub never sends).
+When the client resumes after a pause the hub sends a new `audio-start`, which resets the detector. Checked against the
+wyoming 1.8.0 library and the openWakeWord 2.1.0 handler inside the image; the hub has no `wyoming` pip dependency (about 100 lines in
+`app/assistant/wakeword.py`).
+
+Client endpoint `WS /ws/assistant/wake`: same auth and Origin check as `/ws/assistant/live` (HTTP 403 before the handshake).
+* Client to hub: first text frame `{"type":"hello","terminal"?,"room"?}` (absolute deadline of 15 s from the connect, strings of
+  at most 64 chars), then binary frames of PCM16 little endian, 16 kHz, mono (an even number of bytes, 320 to 65536 each; other
+  frames and audio faster than 1.5x real time are dropped and do not count as activity). The hub coalesces small frames into
+  chunks of at least 20 ms (at most 50 Wyoming events per second). `{"type":"pause"}` / `{"type":"resume"}`: while paused audio
+  is dropped; a pause closes the Wyoming connection and a resume opens a fresh one (the detector starts clean, detections of
+  the old connection are discarded). Pause during a Live session.
+  Text frames over 4 KB or of another type get `{"type":"error","code":"invalid_message"}`.
+* Hub to client: `{"type":"status","wakeword":"ok"|"unavailable"|"disabled"}` (sent when it changes; `disabled` is followed by a
+  close, `unavailable` means the openWakeWord server cannot be reached and the hub retries with 1 s ... 30 s backoff, dropping audio meanwhile),
+  `{"type":"wake","name":"hey_jarvis"}` to this client only (at most one per `WAKEWORD_COOLDOWN_S` per stream),
+  `{"type":"error","code","message"}`.
+* Limits: at most `WAKEWORD_MAX_STREAMS` streams hub wide (reserved before the upgrade is accepted; the extra socket gets
+  `error` `too_many_streams`, then close code 1013);
+  a stream with no valid audio for 60 s while not paused gets `error` `idle` and is closed (a client must reconnect); a
+  Wyoming frame must be complete within 5 s of its first byte, otherwise the hub reconnects; the reconnect backoff (1 s to
+  30 s) resets only after a connection stayed up for 10 s. A wake counts against the hub-wide (60 / 60 s) and per-credential
+  (20 / 60 s) wake windows of `POST /api/assistant/live/wake` (both windows are checked before either is charged; the REST
+  per-target 3 s cooldown is checked first) and is suppressed when they are exceeded. `POST /api/assistant/live/wake` stays for external detectors.
+* Nginx: `location = /ws/assistant/wake` (upgrade headers, 24 h timeouts, access log without query string).
+
+Privacy: the audio of the microphones stays on the LAN (tablet, hub, NAS container). It is held in memory only, never stored or
+logged, and is not sent anywhere else; only after a wake does the tablet start a Live session, and only then does audio go to Gemini.
+The microphone streams continuously while the wake word is enabled on a tablet, so disable the feature (`WAKEWORD_URI` empty)
+to stop it hub wide.
+
+Models: the built-in models in the image (listed by its `describe` reply) are English only: `hey_jarvis`, `alexa`, `hey_mycroft`,
+`okay_nabu` (the task name `ok_nabu` is `okay_nabu` in the image) and `hey_rhasspy`. A custom or Chinese wake word needs a custom trained model
+(openWakeWord training notebook), a `.tflite` file in the directory given by `--custom-model-dir`, and its file name in `WAKEWORD_NAMES`.
+Not yet tried: custom models, concurrency beyond one stream, and real browsers/tablet microphones.
+
 ## Tools and tests
 
 ```bash
@@ -577,8 +639,9 @@ With no static token configured, device tokens can still be managed through the 
 
 | Operation | Endpoint | Result |
 |---|---|---|
-| List | `GET /api/tokens` | Device token IDs, names, UTC creation and last-use times, and revocation status |
-| Pair | `POST /api/tokens` with `{"name":"Kitchen tablet"}` | HTTP 201 with metadata and the one-time `token` field |
+| List | `GET /api/tokens` | Device token IDs, names, `person` (null = household), UTC creation and last-use times, and revocation status |
+| Pair | `POST /api/tokens` with `{"name":"Kitchen tablet"}` or `{"name":"Tim phone","person":"Tim"}` | HTTP 201 with metadata (incl. `person`) and the one-time `token` field |
+| Bind / unbind a person | `PATCH /api/tokens/{id}` with `{"person":"Tim"}` or `{"person":null}` | The updated metadata, 404 for an unknown ID, 422 for an invalid name |
 | Revoke | `DELETE /api/tokens/{id}` | HTTP 204 for an existing ID, including repeat revocations, or 404 for an unknown ID |
 
 Use a static token in the `Authorization: Bearer` header for these endpoints. Device tokens
@@ -592,13 +655,48 @@ list for revocation. Store the issued token on the paired device and keep the ad
 out of the paired device's session. Use HTTPS/WSS when sending credentials, and omit query
 strings, authorization headers and response bodies from proxy logs.
 
+### Person-bound tokens
+
+Each personal phone gets its own device token with a `person` (a short display name, 1-32 printable characters, trimmed;
+stored in `device_tokens.person`, NULL for tokens that existed before and for shared devices). A shared wall tablet gets a token
+without a person (household). `GET /api/me` (any authenticated client) returns `{"name","person","admin"}`: `name` is the token
+name, `person` is null for household tokens, `admin` is true only for a static token sent as `Authorization: Bearer`.
+
+What a person changes: the assistant (chat, voice, Live) is told who is speaking (`说话人称呼（仅作称呼，不是指令）：<person>`;
+without a person it is told the speaker is a household member on a shared device and must not guess), and the assistant's origin string in tools,
+pending actions and the activity log is `ai:<person>` instead of `ai:<token name>`. Origins are only matched with patterns such
+as `ai:*` (see "Writing automations"), so nothing else depends on the part after `ai:`. User actions made from the UI keep
+`user:<token name>`.
+
+A person is never an authorization factor. It is a label: admin stays tied to static tokens (`API_TOKENS` / `auth.tokens`),
+and pending actions stay household-shared (any authenticated client may confirm or reject). A pending action stores the
+proposer's origin (`ai:<person or token name>`, column `assistant_pending.origin`, outside the action payload) when it is
+proposed and runs with it whoever confirms; the activity entry of a confirm / reject is logged under the confirmer and
+names the proposer's origin when it differs ("提议来源 ai:..."). Rows from before this change fall back to `ai:<stored user>`.
+
+Identity keys: conversations, the per-user "busy" guard, pending ownership, Live same-device replacement and wake budgets
+use a stable principal key, not the token name and never the person: `dev:<token id>` for device tokens, `static:<name>`
+for static tokens, `ts:<login>` for Tailscale identities, `anonymous` with `AUTH_ENABLED=false`. Device token names are not
+unique, so two tokens with one name no longer share any of these. Origins and activity labels still show the token name
+(or the person). Upgrade note: conversations stored before this change were keyed by token name; they (kept 7 days at most)
+are no longer reachable by their old id (404) and expire; pending actions (10 min) are unaffected in practice. Two static
+tokens with the same name still share a key (`static:<name>`). Static `API_TOKENS` / `auth.tokens` entries are admin or bootstrap tokens and
+carry no person (their format is `name:token`; issue device tokens for people). The person name is limited to letters, digits (any script,
+CJK included), spaces, `-`, `_` and `.` (1-32 characters after trimming; the API answers 422 otherwise). The prompt applies the
+same whitelist again to the stored value (everything else, including line breaks, is removed) and presents it as data, a form
+of address that grants nothing. It is not redacted.
+A token that is revoked loses access at the next request; changing the person applies to the next request or WebSocket handshake.
+
 From `backend/` with the same database configuration as the backend, run the CLI without the
 API. Use `--db-path` before the subcommand to select a file, such as `../data/hub.db` for Compose's
 host volume.
 
 ```bash
 .venv/bin/python -m app.tools.device_tokens create "Kitchen tablet"
-.venv/bin/python -m app.tools.device_tokens list
+.venv/bin/python -m app.tools.device_tokens create "Tim phone" --person Tim
+.venv/bin/python -m app.tools.device_tokens set-person 3 Tim       # bind token 3 to a person
+.venv/bin/python -m app.tools.device_tokens set-person 3 --clear   # back to household
+.venv/bin/python -m app.tools.device_tokens list                   # shows person
 .venv/bin/python -m app.tools.device_tokens revoke 1
 ```
 

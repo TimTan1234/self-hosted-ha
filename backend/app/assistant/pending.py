@@ -133,17 +133,20 @@ class PendingService:
             return f"删除定时「{sch['name'] if sch else payload['id']}」"
         return kind
 
-    async def create(self, user: str, kind: str, payload: dict[str, Any], conversation_id: str | None) -> dict[str, Any]:
+    async def create(
+        self, user: str, kind: str, payload: dict[str, Any], conversation_id: str | None, label: str | None = None
+    ) -> dict[str, Any]:
         now = time.time()
         summary = self.describe(kind, payload)
         base = self._base(kind, payload)
         if base is not None:
             payload = {**payload, "_base": base}
         p = {"id": secrets.token_hex(6), "user": user, "kind": kind, "payload": payload, "created_at": now,
-             "expires_at": now + TTL_S, "status": "pending", "conversation_id": conversation_id, "summary": summary}
+             "expires_at": now + TTL_S, "status": "pending", "conversation_id": conversation_id, "summary": summary,
+             "origin": f"ai:{label or user}"}  # server-owned: the proposer's origin, never changed by who confirms
         self._items[p["id"]] = p
         await self.store.save_pending(p)
-        await self._log(user, f"AI 提议待确认：{p['summary']}", action="propose")
+        await self._log(label or user, f"AI 提议待确认：{p['summary']}", action="propose")
         self._publish("created", p)
         return self.view(p)
 
@@ -167,7 +170,7 @@ class PendingService:
             raise AssistantError("assistant_pending_not_found", f"no pending action '{pid}' (resolved or expired)", 404)
         return p
 
-    async def reject(self, pid: str, user: str) -> dict[str, Any]:
+    async def reject(self, pid: str, user: str, label: str | None = None) -> dict[str, Any]:
         async with self._lock:
             p = self._get(pid)
             if not await self.store.transition_pending(pid, "rejected"):
@@ -176,10 +179,10 @@ class PendingService:
             p["status"] = "rejected"
             self._items.pop(pid, None)
             self._publish("rejected", p)
-        await self._log(user, f"已拒绝：{p['summary']}", action="reject")
+        await self._log(label or user, f"已拒绝：{p['summary']}" + self._asked_by(p, label or user), action="reject")
         return self.view(p)
 
-    async def confirm(self, pid: str, user: str) -> dict[str, Any]:
+    async def confirm(self, pid: str, user: str, label: str | None = None) -> dict[str, Any]:
         async with self._lock:
             p = self._get(pid)
             if not await self.store.transition_pending(pid, "executing", expired=False):  # the atomic claim
@@ -192,7 +195,7 @@ class PendingService:
             del self._items[pid]  # claimed: a second confirm gets 404 even while this one runs
             p["status"] = "executing"
         try:
-            result = await self._execute(p["kind"], dict(p["payload"]), user)
+            result = await self._execute(p["kind"], dict(p["payload"]), label or user, p.get("origin") or f"ai:{p['user']}")
         except (InvalidInput, Conflict, NotFound, ValidationError, AssistantError) as exc:
             await self._finish(p, "failed")
             if isinstance(exc, AssistantError):
@@ -205,7 +208,7 @@ class PendingService:
             await self._finish(p, "failed")
             raise
         await self._finish(p, "confirmed")
-        await self._log(user, f"已确认并执行：{p['summary']}", action="confirm")
+        await self._log(label or user, f"已确认并执行：{p['summary']}" + self._asked_by(p, label or user), action="confirm")
         return {"ok": True, "pending": self.view(p), "result": result}
 
     async def _finish(self, p: dict[str, Any], status: str) -> None:
@@ -216,11 +219,11 @@ class PendingService:
             log.exception("could not save pending status")
         self._publish(status, p)
 
-    async def _execute(self, kind: str, payload: dict[str, Any], user: str) -> Any:
+    async def _execute(self, kind: str, payload: dict[str, Any], user: str, origin: str) -> Any:
         s = self.svc
         base = payload.pop("_base", None)
         if kind == "control":
-            res = await s.actions.execute_guarded(payload["alias"], payload["action"], payload.get("params") or {}, source=f"ai:{user}")
+            res = await s.actions.execute_guarded(payload["alias"], payload["action"], payload.get("params") or {}, source=origin)
             if not res.ok:
                 raise AssistantError("assistant_action_failed", res.message or res.error or "failed", res.http_status)
             return res.to_dict()
@@ -229,7 +232,7 @@ class PendingService:
                 if s.scene_service.fingerprint(payload["id"]) != base:
                     raise Conflict("stale: the scene changed after it was proposed")
                 scene = next(sc for sc in s.scenes if sc.id == payload["id"])
-            results = await s.actions.run_scene(scene, source=f"ai:{user}", origin=f"ai:{user}")
+            results = await s.actions.run_scene(scene, source=origin, origin=origin)
             bad = [r for r in results if not r.ok]
             return {"ok": not bad, "failed": [{"alias": r.alias, "error": r.message or r.error} for r in bad]}
         if kind == "scene_create":
@@ -249,6 +252,12 @@ class PendingService:
                 await s.schedules.delete(payload["id"], expect=base)
             return {"deleted": payload["id"]}
         raise AssistantError("assistant_invalid", f"unknown pending kind '{kind}'", 500)
+
+    @staticmethod
+    def _asked_by(p: dict[str, Any], confirmer: str) -> str:
+        """The confirmer is the activity source; name the proposer's origin when it differs."""
+        origin = p.get("origin") or f"ai:{p['user']}"
+        return "" if origin == f"ai:{confirmer}" else f"（提议来源 {origin}）"
 
     async def _log(self, user: str, message: str, *, action: str) -> None:
         try:

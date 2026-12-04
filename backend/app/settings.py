@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     live_max_session_s: float = 300.0
     live_max_concurrent: int = 2
     live_daily_seconds: int = 3600  # live audio seconds per local day (reserved at start, unused part refunded at close)
+    wakeword_uri: str = ""  # Wyoming openWakeWord server, e.g. tcp://wakeword:10400; empty disables /ws/assistant/wake
+    wakeword_names: str = "hey_jarvis"  # comma separated model names asked from the server
+    wakeword_max_streams: int = 6  # concurrent /ws/assistant/wake audio streams hub wide
+    wakeword_cooldown_s: float = 3.0  # minimum seconds between two wake messages to the same stream
     allowed_origins: str = ""  # extra browser Origins allowed on the WebSockets, comma separated (e.g. http://localhost:5173)
     hub_public_url: str = ""  # e.g. http://192.168.1.10:8007; lets home speakers fetch assistant audio
 

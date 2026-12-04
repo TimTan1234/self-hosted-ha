@@ -42,7 +42,7 @@ VENV_PYTHON = BACKEND / ".venv" / "bin" / "python"
 
 ADMIN = {"Authorization": f"Bearer {PHONE_TOKEN}"}  # static API_TOKENS entry: administrator
 TS_LOGIN = {"Tailscale-User-Login": "alice@example.test"}
-DEVICE_KEYS = {"id", "name", "created_at", "last_used_at", "revoked"}
+DEVICE_KEYS = {"id", "name", "person", "created_at", "last_used_at", "revoked"}
 METRICS_KEYS = {"ha_disconnects", "calls_total", "calls_failed", "call_failure_rate", "rule_durations"}
 HEALTH_KEYS = {
     "status", "ha_connected", "ha_auth_failed", "ha_version", "last_ha_event", "ha_reconnects",

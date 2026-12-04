@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import time
 import uuid
 from typing import Any
@@ -16,7 +17,7 @@ CREATE TABLE IF NOT EXISTS assistant_conversations (
 );
 CREATE TABLE IF NOT EXISTS assistant_pending (
     id TEXT PRIMARY KEY, user TEXT NOT NULL, kind TEXT NOT NULL, summary TEXT NOT NULL, payload TEXT NOT NULL,
-    created_at REAL NOT NULL, expires_at REAL NOT NULL, status TEXT NOT NULL, conversation_id TEXT
+    created_at REAL NOT NULL, expires_at REAL NOT NULL, status TEXT NOT NULL, conversation_id TEXT, origin TEXT
 );
 CREATE TABLE IF NOT EXISTS assistant_stats (day TEXT PRIMARY KEY, stats TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS assistant_suggestions (
@@ -61,8 +62,16 @@ class AssistantStore:
 
     async def init(self) -> None:
         async with self._wl:
-            await self.db._c().executescript(SCHEMA)
-            await self.db._c().commit()
+            c = self.db._c()
+            await c.executescript(SCHEMA)
+            cols = {r[1] for r in await c.execute_fetchall("PRAGMA table_info(assistant_pending)")}
+            if "origin" not in cols:  # DB created before person-bound tokens; legacy rows fall back to ``ai:<user>``
+                try:
+                    await c.execute("ALTER TABLE assistant_pending ADD COLUMN origin TEXT")
+                except sqlite3.OperationalError as exc:
+                    if "duplicate column name" not in str(exc):
+                        raise
+            await c.commit()
         # a restart never replays what was mid-flight: its outcome is unknown
         await self._run("UPDATE assistant_pending SET status = 'interrupted' WHERE status = 'executing'")
         await self._run("UPDATE assistant_suggestions SET status = 'dismissed' WHERE status = 'accepting'")
@@ -103,10 +112,10 @@ class AssistantStore:
     # ---- pending -------------------------------------------------------------------
     async def save_pending(self, p: dict[str, Any]) -> None:
         await self._run(
-            "INSERT INTO assistant_pending (id, user, kind, summary, payload, created_at, expires_at, status, conversation_id)"
-            " VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status = excluded.status",
+            "INSERT INTO assistant_pending (id, user, kind, summary, payload, created_at, expires_at, status, conversation_id, origin)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status = excluded.status",
             (p["id"], p["user"], p["kind"], p["summary"], json.dumps(p["payload"], ensure_ascii=False),
-             p["created_at"], p["expires_at"], p["status"], p.get("conversation_id")),
+             p["created_at"], p["expires_at"], p["status"], p.get("conversation_id"), p.get("origin")),
         )
 
     async def transition_pending(self, pid: str, to: str, *, expired: bool | None = None) -> bool:

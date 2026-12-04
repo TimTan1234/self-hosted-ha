@@ -185,15 +185,17 @@ def key_state(state: dict[str, Any]) -> dict[str, Any]:
 class AssistantTools:
     """One instance per chat request: collects what was done / is waiting for confirmation."""
 
-    def __init__(self, svc: Any, pending: Any, user: str, conversation_id: str, *, voice: bool, live: bool = False) -> None:
+    def __init__(self, svc: Any, pending: Any, user: str, conversation_id: str, *, voice: bool, live: bool = False, person: str | None = None, label: str | None = None) -> None:
         self.svc, self.pending, self.user, self.conversation_id = svc, pending, user, conversation_id
+        self.person = person
         self.voice = voice
         self.live = live
         self.end_requested = False
         self.transcript: str | None = None
         self.actions_done: list[dict[str, Any]] = []
         self.pending_items: list[dict[str, Any]] = []
-        self.source = f"ai:{user}"
+        self.label = label or person or user
+        self.source = f"ai:{self.label}"
         self.tz = ZoneInfo(svc.settings.timezone)
 
     def declarations(self) -> list[dict[str, Any]]:
@@ -223,7 +225,7 @@ class AssistantTools:
         return datetime.fromtimestamp(ts, self.tz).strftime("%m-%d %H:%M")
 
     async def _pend(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
-        item = await self.pending.create(self.user, kind, payload, self.conversation_id)
+        item = await self.pending.create(self.user, kind, payload, self.conversation_id, self.label)
         self.pending_items.append(item)
         return {"status": "pending_confirmation", "pending_id": item["id"], "summary": item["summary"],
                 "message": "Submitted. It only takes effect after the user confirms it; tell the user it is waiting for confirmation."}

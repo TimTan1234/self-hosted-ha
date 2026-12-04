@@ -201,4 +201,15 @@ async def live_endpoint(ws: WebSocket) -> None:
         await ws.close(code=4401)  # before accept -> HTTP 403
         return
     await ws.accept()
-    await s.assistant.live.run(ws, principal.name)
+    await s.assistant.live.run(ws, principal.key, principal.person, principal.label)
+
+
+@router.websocket("/ws/assistant/wake")
+async def wake_endpoint(ws: WebSocket) -> None:
+    """Mic audio to the openWakeWord server, ``wake`` messages back (protocol: README, "Wake word (openWakeWord)")."""
+    s: Services = ws.app.state.services
+    principal = s.auth.authenticate(ws)
+    if principal is None or not origin_ok(ws, s):
+        await ws.close(code=4401)  # before accept -> HTTP 403
+        return
+    await s.assistant.wakeword.serve(ws, principal.key)  # reserves a slot before the upgrade is accepted

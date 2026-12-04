@@ -84,17 +84,6 @@ class _Fatal(Exception):
     """Setup failed for an endpoint-wide reason (auth, network, redirect, overload): a second model would fail the same way."""
 
 
-def _hit(window: deque[float], now: float, limit: tuple[int, float]) -> bool:
-    """Sliding-window check; records the hit and returns True when allowed."""
-    count, span = limit
-    while window and now - window[0] > span:
-        window.popleft()
-    if len(window) >= count:
-        return False
-    window.append(now)
-    return True
-
-
 class LiveManager:
     def __init__(self, assistant: Any) -> None:
         self.a = assistant
@@ -114,14 +103,14 @@ class LiveManager:
         t.add_done_callback(self.jobs.discard)
         return t
 
-    async def run(self, ws: WebSocket, user: str) -> None:
+    async def run(self, ws: WebSocket, user: str, person: str | None = None, label: str | None = None) -> None:
         if self.closing:
             await _refuse(ws, "unavailable")
             return
         if self.awaiting >= MAX_AWAITING_START:
             await _refuse(ws, "busy")
             return
-        await LiveSession(self, ws, user).run()
+        await LiveSession(self, ws, user, person, label).run()
 
     async def stop(self) -> None:
         """Stop admitting sessions, end the running ones and wait (bounded) for their teardown and for service-owned jobs."""
@@ -144,20 +133,32 @@ class LiveManager:
             if pending:
                 await asyncio.wait(pending, timeout=2)
 
-    def wake(self, credential: str, room: str | None, terminal: str | None) -> None:
+    def count_wake(self, credential: str) -> None:
+        """Count one wake against the hub-wide and per-credential windows; raises ``assistant_wake_rate_limited``.
+        Both windows are pruned and checked before either records the hit, so a credential over its own limit never
+        uses up the hub-wide budget."""
         now = time.monotonic()
-        if not _hit(self._wake_global, now, WAKE_GLOBAL):
-            raise AssistantError("assistant_wake_rate_limited", "too many wake requests (hub wide)", 429)
         cred = self._wake_cred.setdefault(credential, deque())
         if len(self._wake_cred) > 256:
-            for k in [k for k, w in self._wake_cred.items() if not w or now - w[-1] > WAKE_PER_CREDENTIAL[1]]:
+            for k in [k for k, w in self._wake_cred.items() if k != credential and (not w or now - w[-1] > WAKE_PER_CREDENTIAL[1])]:
                 del self._wake_cred[k]
-        if not _hit(cred, now, WAKE_PER_CREDENTIAL):
+        for window, (count, span) in ((self._wake_global, WAKE_GLOBAL), (cred, WAKE_PER_CREDENTIAL)):
+            while window and now - window[0] > span:
+                window.popleft()
+        if len(self._wake_global) >= WAKE_GLOBAL[0]:
+            raise AssistantError("assistant_wake_rate_limited", "too many wake requests (hub wide)", 429)
+        if len(cred) >= WAKE_PER_CREDENTIAL[0]:
             raise AssistantError("assistant_wake_rate_limited", "too many wake requests from this credential", 429)
+        self._wake_global.append(now)
+        cred.append(now)
+
+    def wake(self, credential: str, room: str | None, terminal: str | None) -> None:
+        now = time.monotonic()
         key = (room or "", terminal or "")
         last = self._wake.get(key)
-        if last is not None and now - last < WAKE_MIN_INTERVAL_S:
+        if last is not None and now - last < WAKE_MIN_INTERVAL_S:  # before charging the shared budget
             raise AssistantError("assistant_wake_rate_limited", f"wake for this target repeated within {WAKE_MIN_INTERVAL_S:.0f} s", 429)
+        self.count_wake(credential)
         self._wake[key] = now
         self._wake.move_to_end(key)
         while len(self._wake) > WAKE_MAX_TARGETS:
@@ -183,8 +184,10 @@ class _Call:
 
 
 class LiveSession:
-    def __init__(self, mgr: LiveManager, ws: WebSocket, user: str) -> None:
+    def __init__(self, mgr: LiveManager, ws: WebSocket, user: str, person: str | None = None, label: str | None = None) -> None:
         self.mgr, self.ws, self.user = mgr, ws, user
+        self.person = person
+        self.label = label or person or user
         self.a = mgr.a
         self.cfg = mgr.a.settings
         self.reason: str | None = None
@@ -384,7 +387,7 @@ class LiveSession:
             self.end("quota")
             return
         self.deadline = self.t0 + self.reserved
-        self.tools = AssistantTools(self.a.svc, self.a.pending, self.user, self.cid, voice=False, live=True)
+        self.tools = AssistantTools(self.a.svc, self.a.pending, self.user, self.cid, voice=False, live=True, person=self.person, label=self.label)
         self._tasks = [asyncio.create_task(self._guarded(self._client_loop()))]  # also honours "end" during setup
         if not await self._open(self._setup(room_name)):
             return
@@ -450,7 +453,7 @@ class LiveSession:
     # ---- upstream ------------------------------------------------------------------
     def _setup(self, room_name: str | None) -> dict[str, Any]:
         assert self.tools is not None
-        system = self.a.system_prompt(voice=False, live=True)
+        system = self.a.system_prompt(voice=False, live=True, person=self.person)
         if room_name:
             system += f"\n用户现在在「{room_name}」。"
         gen: dict[str, Any] = {"responseModalities": ["AUDIO"]}
@@ -847,7 +850,7 @@ class LiveSession:
         t = self.tools
         msg = f"实时语音对话 {seconds} 秒：执行 {len(t.actions_done) if t else 0} 项，待确认 {len(t.pending_items) if t else 0} 项"
         try:
-            item = await log_activity_bounded(self.a.svc.db, kind="assistant", source=f"ai:{self.user}", action="live", message=msg)
+            item = await log_activity_bounded(self.a.svc.db, kind="assistant", source=f"ai:{self.label}", action="live", message=msg)
             if item is not None:
                 self.a.svc.bus.publish("activity", {"item": item})
         except Exception:  # noqa: BLE001

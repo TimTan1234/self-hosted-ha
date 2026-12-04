@@ -49,7 +49,7 @@ async def live_wake(body: WakeBody, request: Request, principal: Principal = Dep
     """Wake-word entry: tells matching UIs (WS ``assistant.wake``) to open a Live session. The hub never opens a mic."""
     a = _a(request)
     a.require_enabled()
-    a.live.wake(principal.name, body.room, body.terminal)
+    a.live.wake(principal.key, body.room, body.terminal)
     return {"ok": True, "clients": request.app.state.services.hub.client_count}
 
 
@@ -63,7 +63,7 @@ async def chat(body: ChatBody, request: Request, principal: Principal = Depends(
     text = body.text.strip()
     if not text:
         raise AssistantError("assistant_bad_text", "text must not be empty", 422)
-    return await _a(request).chat(principal.name, text=text, conversation_id=body.conversation_id,
+    return await _a(request).chat(principal.key, person=principal.person, label=principal.label, text=text, conversation_id=body.conversation_id,
                                   speak=body.speak, target=body.target)
 
 
@@ -98,26 +98,26 @@ async def voice(
         a.voice_slots.release()
     if not buf:
         raise AssistantError("assistant_bad_audio", "empty audio body", 422)
-    return await a.chat(principal.name, audio=(ctype, bytes(buf)), conversation_id=conversation_id, speak=speak, target=target)
+    return await a.chat(principal.key, person=principal.person, label=principal.label, audio=(ctype, bytes(buf)), conversation_id=conversation_id, speak=speak, target=target)
 
 
 @router.post("/speak")
 async def speak(body: SpeakBody, request: Request, principal: Principal = Depends(require_auth)) -> dict[str, Any]:
-    return await _a(request).speak(principal.name, body.text, body.target)
+    return await _a(request).speak(principal.key, body.text, body.target, principal.label)
 
 
 @router.get("/conversations/{cid}")
 async def get_conversation(cid: str, request: Request, principal: Principal = Depends(require_auth)) -> dict[str, Any]:
     a = _a(request)
     a.require_enabled()
-    return await a.get_conversation(principal.name, cid)
+    return await a.get_conversation(principal.key, cid)
 
 
 @router.delete("/conversations/{cid}", status_code=204)
 async def delete_conversation(cid: str, request: Request, principal: Principal = Depends(require_auth)) -> Response:
     a = _a(request)
     a.require_enabled()
-    await a.delete_conversation(principal.name, cid)
+    await a.delete_conversation(principal.key, cid)
     return Response(status_code=204)
 
 
@@ -132,14 +132,14 @@ async def list_pending(request: Request) -> list[dict[str, Any]]:
 async def confirm_pending(pid: str, request: Request, principal: Principal = Depends(require_auth)) -> dict[str, Any]:
     a = _a(request)
     a.require_enabled()
-    return await a.pending.confirm(pid, principal.name)
+    return await a.pending.confirm(pid, principal.key, principal.label)
 
 
 @router.post("/pending/{pid}/reject")
 async def reject_pending(pid: str, request: Request, principal: Principal = Depends(require_auth)) -> dict[str, Any]:
     a = _a(request)
     a.require_enabled()
-    return {"ok": True, "pending": await a.pending.reject(pid, principal.name)}
+    return {"ok": True, "pending": await a.pending.reject(pid, principal.key, principal.label)}
 
 
 @router.get("/suggestions")

@@ -1,12 +1,14 @@
 # projectmem - self-hosted-ha
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-04_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
 - [OPEN] #0001 ha_client _request drops late subscribe_trigger answers: `not fut.done()` is false after wait_for timeout [backend/app/core/ha_client.py:524,528] (open)
+- [DONE] #0016 Prompt person sanitizer does not strip line breaks (service.py regex lacks \n, \r) [backend/app/assistant/service.py:236] (fixed)
+- [DONE] #0015 Household asker's pending action logged under confirmer origin (ai:<confirmer>) instead of ai:<token name> [backend/app/assistant/pending.py:144-145] (fixed)
 - [DONE] #0014 Live quota: LIVE_MAX_SESSION_S below 5 always gives quota because MIN_GRANT_S applies to the session cap (xfail test_session_cap_below_five_seconds_still_starts) [backend/app/assistant/store.py:147-148] (fixed)
 - [DONE] #0013 Live WS: binary frames sent between start and ready are forwarded upstream after ready; README says dropped (xfail test_mic_frames_sent_during_setup_are_dropped) [backend/app/assistant/live.py:170-198, 300-313] (fixed)
 - [DONE] #0012 Live WS: hub shutdown does not end session still waiting for start (xfail test_hub_shutdown_ends_a_session_waiting_for_start) [backend/app/assistant/live.py:51-57, 216-238] (fixed)
@@ -15,9 +17,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0009 Disabled assistant: GET /api/assistant/audio/{id} returns 404 not 503 assistant_disabled [backend/app/api/assistant_routes.py:get_audio] (fixed)
 - [DONE] #0008 Default kiosk readings take device_class from live HA state: unavailable temperature sensor drops out of top 3 slots [backend/app/core/kiosk.py:_default (store.get_raw)] (fixed)
 - [DONE] #0007 delete_wallpaper unlink failure after DB commit: DELETE 500, no WS kiosk broadcast, layout and wallpaper ids cache stale until restart [backend/app/core/kiosk.py (delete_wallpaper)] (fixed)
-- [DONE] #0006 BodyLimitMiddleware: chunked JSON POST over 1 MB returns 400 'error parsing the body', not 413 (FastAPI swallows _TooLarge) [backend/app/api/limits.py] (fixed)
-- [DONE] #0005 backend/README.md kiosk section contradicts itself on wallpaper Cache-Control (max-age=86400 vs private, no-cache) [backend/README.md:146-147 vs backend/README.md:152; app/api/kiosk_routes.py:118] (fixed)
-- ...and 3 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 5 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - M0 visual direction locked to Warm Timber, Acoustic Felt & Stoneware (seed:92b7268a261c9686) in frontend/DESIGN.md and tokens.css
@@ -46,6 +46,7 @@ Replace this placeholder with a concise description of what this project does, w
 - `backend/app/api/assistant_routes.py:ChatBody`
 - `backend/app/assistant/live.py:51-57, 216-238`
 - `backend/app/assistant/live.py:170-198, 300-313`
+- `backend/app/assistant/service.py`
 - `frontend/DESIGN.md`
 - `DESIGN.md`
 - `backend/app/api/ws.py`
@@ -55,9 +56,8 @@ Replace this placeholder with a concise description of what this project does, w
 - `vite.config.ts`
 - `frontend/vite.config.ts`
 - `frontend/src/components/tiles/SceneChip.vue`
-- `config.home/scenes.yaml`
 - `config.home/devices.yaml`
-- `config.home/settings.yaml`
+- `docker-compose.yml`
 
 ## Open questions
 - None logged yet.

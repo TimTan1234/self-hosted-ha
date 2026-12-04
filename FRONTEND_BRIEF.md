@@ -704,3 +704,41 @@ auto_status: null | {last_fired, last_result: "ok"|"error", last_error}   // 仅
   - `interrupted` 清空播放队列。
   - wake 匹配规则。
   - 各 `ended` 原因的提示。
+
+### 13.15 令牌绑定到人 与 平板唤醒词（2026-12-04 新增）
+完整接口见 `backend/README.md` 的 “Person-bound tokens” 与 “Wake word (openWakeWord)” 两段。
+
+**令牌绑定到人（设置 → 设备配对，仅管理员）**
+- `GET /api/tokens` 的每一行多了 `person` 字段（`null` 表示“家庭共用”）。
+- 配对时可以选填“使用者”：`POST /api/tokens {name, person?}`，长度 1–32 字。
+- 列表里每行显示使用者，可以修改或清空：`PATCH /api/tokens/{id} {person: string|null}`。
+- 说明文案：“使用者只用于 AI 称呼和操作记录，不代表任何权限。”
+- `GET /api/me` 返回 `{name, person, admin}`：
+  - AI 面板标题可以显示“你好，<person>”。
+  - 是否显示管理入口改用 `admin` 判断，替代原来“调一次 `GET /api/tokens`、403 就隐藏”的做法。
+- 活动记录里 `ai:<person>` 显示为“AI（<person>）”。
+
+**平板唤醒词（“Hey Jarvis”，在 NAS 上识别）**
+- 设置里新增开关“唤醒词（仅本机）”，默认关闭，状态保存在 localStorage。建议只在墙上平板上开启，手机上的开关旁要说明“需要页面保持在前台，耗电”。
+- 开启后连接 `WS /ws/assistant/wake?token=`：
+  - 先发 `{"type":"hello","terminal","room"}`。
+  - 然后持续发送麦克风音频：16 kHz、PCM16、单声道，每帧 20–100 ms，与实时对话复用同一个 AudioWorklet。
+- 收到 `{"type":"wake"}` 时：
+  1. 若在屏保或夜间模式，先唤醒屏幕。
+  2. 播放“我在听”提示音，开启实时对话。
+  3. 同时对唤醒连接发送 `{"type":"pause"}`；实时对话结束后发送 `{"type":"resume"}`。
+  - 麦克风只打开一次，两个连接共用，避免重复申请权限。
+- `status`：
+  - `ok`：显示一个小小的“正在聆听唤醒词”指示，带麦克风图标，满足隐私可见性。
+  - `unavailable`：显示“唤醒词服务暂不可用”。
+  - `disabled`：隐藏开关，并说明“后端未启用唤醒词”。
+- 连接断开（`idle`、网络中断）时，自动重连，间隔逐步加长，最长 30 秒。
+- `error` `too_many_streams`：提示“同时开启唤醒词的设备太多”。
+- 页面切到后台时暂停：发送 `pause` 并停止采集音频；回到前台时发送 `resume`。
+- 原来经 `/ws` 广播的 `assistant.wake`（外接检测器）继续支持。
+
+**验收**
+- 平板开启唤醒词后，说 “Hey Jarvis” 会自动开始实时对话，对话结束后恢复聆听。
+- 关闭开关后麦克风释放，浏览器的麦克风指示灯熄灭。
+- 后端未配置唤醒词时没有开关。
+- Vitest 覆盖以下状态切换：wake → pause，结束 → resume，后台 → pause，`status` 提示，以及重连退避。

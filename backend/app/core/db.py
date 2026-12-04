@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -108,7 +109,7 @@ async def log_activity_bounded(db: Any, **fields: Any) -> dict[str, Any] | None:
     except asyncio.TimeoutError:
         log.warning("activity log write timed out after %.0fs; skipped", ACTIVITY_WRITE_TIMEOUT_S)
         return None
-TOKEN_FIELDS = "id, name, created_at, last_used_at, revoked"
+TOKEN_FIELDS = "id, name, person, created_at, last_used_at, revoked"
 
 
 def _token_metadata(row: aiosqlite.Row) -> dict[str, Any]:
@@ -129,16 +130,37 @@ class Database:
         conn.row_factory = aiosqlite.Row
         if self.path != ":memory:":
             await conn.execute("PRAGMA journal_mode=WAL")
-        await conn.executescript(SCHEMA)
-        cols = {row[1] for row in await conn.execute_fetchall("PRAGMA table_info(scenes)")}
-        if "auto" not in cols:  # DB created before scene auto-run
-            await conn.execute("ALTER TABLE scenes ADD COLUMN auto TEXT")
-        if prune_activity:
-            await conn.execute(
-                "DELETE FROM activity WHERE id <= (SELECT COALESCE(MAX(id), 0) FROM activity) - ?", (KEEP_ROWS,)
-            )
-        await conn.commit()
+        try:
+            await conn.executescript(SCHEMA)
+            await self._migrate(conn)
+            if prune_activity:
+                await conn.execute(
+                    "DELETE FROM activity WHERE id <= (SELECT COALESCE(MAX(id), 0) FROM activity) - ?", (KEEP_ROWS,)
+                )
+            await conn.commit()
+        except BaseException:
+            await conn.close()
+            raise
         self._conn = conn
+
+    @staticmethod
+    async def _migrate(conn: aiosqlite.Connection) -> None:
+        """Add columns of newer versions. One write transaction, so a backend and the CLI starting together cannot both
+        see the column missing; a lost race ("duplicate column name") is harmless."""
+        await conn.execute("BEGIN IMMEDIATE")
+        try:
+            for table, column, ddl in (("scenes", "auto", "TEXT"), ("device_tokens", "person", "TEXT")):
+                cols = {row[1] for row in await conn.execute_fetchall(f"PRAGMA table_info({table})")}
+                if column not in cols:  # DB created before scene auto-run / person-bound tokens (existing rows: NULL)
+                    try:
+                        await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+                    except sqlite3.OperationalError as exc:
+                        if "duplicate column name" not in str(exc):
+                            raise
+            await conn.commit()
+        except BaseException:
+            await conn.rollback()
+            raise
 
     async def close(self) -> None:
         if self._conn is not None:
@@ -150,11 +172,11 @@ class Database:
             raise RuntimeError("database not connected")
         return self._conn
 
-    async def create_device_token(self, name: str, token_hash: bytes) -> dict[str, Any]:
+    async def create_device_token(self, name: str, token_hash: bytes, person: str | None = None) -> dict[str, Any]:
         rows = await self._c().execute_fetchall(
-            "INSERT INTO device_tokens (name, token_hash, created_at) VALUES (?, ?, ?)"
+            "INSERT INTO device_tokens (name, person, token_hash, created_at) VALUES (?, ?, ?, ?)"
             f" RETURNING {TOKEN_FIELDS}",
-            (name, token_hash, datetime.now(timezone.utc).isoformat()),
+            (name, person, token_hash, datetime.now(timezone.utc).isoformat()),
         )
         await self._c().commit()
         return _token_metadata(rows[0])
@@ -167,13 +189,21 @@ class Database:
         async with self._c().execute("SELECT id, token_hash FROM device_tokens WHERE revoked = 0") as cur:
             return [(row["id"], row["token_hash"]) for row in await cur.fetchall()]
 
-    async def use_device_token(self, token_id: int) -> str | None:
+    async def use_device_token(self, token_id: int) -> tuple[str, str | None] | None:
+        """Mark a token used; returns ``(name, person)`` or None when revoked / unknown."""
         rows = await self._c().execute_fetchall(
-            "UPDATE device_tokens SET last_used_at = ? WHERE id = ? AND revoked = 0 RETURNING name",
+            "UPDATE device_tokens SET last_used_at = ? WHERE id = ? AND revoked = 0 RETURNING name, person",
             (datetime.now(timezone.utc).isoformat(), token_id),
         )
         await self._c().commit()
-        return rows[0]["name"] if rows else None
+        return (rows[0]["name"], rows[0]["person"]) if rows else None
+
+    async def set_device_token_person(self, token_id: int, person: str | None) -> dict[str, Any] | None:
+        rows = await self._c().execute_fetchall(
+            f"UPDATE device_tokens SET person = ? WHERE id = ? RETURNING {TOKEN_FIELDS}", (person, token_id)
+        )
+        await self._c().commit()
+        return _token_metadata(rows[0]) if rows else None
 
     async def revoke_device_token(self, token_id: int) -> bool:
         async with self._c().execute(

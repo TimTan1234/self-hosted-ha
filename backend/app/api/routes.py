@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Reques
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.api.auth import Principal, issue_device_token, require_admin, require_auth
+from app.api.auth import Principal, bearer_token, issue_device_token, person_name, require_admin, require_auth
 from app.core.actions import ActionResult
 from app.core.db import log_activity_bounded
 from app.core.scenes import Conflict, InvalidInput, NotFound, SceneBody
@@ -30,6 +30,11 @@ def svc(request: Request) -> Services:
 
 class DeviceTokenCreate(BaseModel):
     name: str
+    person: str | None = None
+
+
+class DeviceTokenPatch(BaseModel):
+    person: str | None
 
 
 @token_router.get("")
@@ -42,11 +47,25 @@ async def create_device_token(
     request: Request, response: Response, body: DeviceTokenCreate
 ) -> dict[str, Any]:
     try:
-        issued = await issue_device_token(svc(request).db, body.name)
+        issued = await issue_device_token(svc(request).db, body.name, body.person)
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
     response.headers["Cache-Control"] = "no-store"
     return issued
+
+
+@token_router.patch("/{token_id}")
+async def patch_device_token(
+    request: Request, body: DeviceTokenPatch, token_id: int = Path(ge=1, le=2**63 - 1)
+) -> dict[str, Any]:
+    try:
+        person = None if body.person is None else person_name(body.person)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    row = await svc(request).db.set_device_token_person(token_id, person)
+    if row is None:
+        raise HTTPException(404, detail="device token not found")
+    return row
 
 
 @token_router.delete("/{token_id}", status_code=204)
@@ -91,6 +110,12 @@ async def health(request: Request) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------- rooms / devices
+@router.get("/me")
+async def me(request: Request, principal: Principal = Depends(require_auth)) -> dict[str, Any]:
+    admin = svc(request).auth.verify_admin(bearer_token(request)) is not None
+    return {"name": principal.name, "person": principal.person, "admin": admin}
+
+
 @router.get("/rooms")
 async def list_rooms(request: Request) -> list[dict[str, Any]]:
     return svc(request).mapper.rooms_list()
