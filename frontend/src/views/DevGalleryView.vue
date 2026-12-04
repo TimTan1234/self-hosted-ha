@@ -322,15 +322,21 @@ const themeLabel = computed(() => (ui.theme === 'light' ? '浅色主题' : '深�
 
 .gallery-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
 .theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 16px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border-control);
   background: var(--color-surface);
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .gallery-section h2 {

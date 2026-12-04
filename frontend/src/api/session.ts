@@ -2,6 +2,7 @@ import { clearToken, notifyUnauthorized } from './auth';
 import type { WsServerMessage } from './types';
 import { HomeWsClient } from './ws';
 import { useActivityStore } from '@/stores/activity';
+import { useAssistantStore } from '@/stores/assistant';
 import { useAutomationsStore } from '@/stores/automations';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
@@ -58,6 +59,7 @@ function handleWsMessage(message: WsServerMessage): void {
   const scenes = useScenesStore();
   const schedules = useSchedulesStore();
   const activity = useActivityStore();
+  const assistant = useAssistantStore();
   const automations = useAutomationsStore();
   const kiosk = useKioskStore();
 
@@ -82,6 +84,11 @@ function handleWsMessage(message: WsServerMessage): void {
       }
       if (automations.loaded && !automations.loading) {
         void automations.fetchAutomations().catch(() => {});
+      }
+      if (assistant.enabled) {
+        void assistant.fetchPending().catch(() => {});
+      } else if (!assistant.statusLoaded && !assistant.statusLoading) {
+        void assistant.fetchStatus().catch(() => {});
       }
       break;
     }
@@ -119,6 +126,18 @@ function handleWsMessage(message: WsServerMessage): void {
       automations.applyWsEvent(message);
       break;
     }
+    case 'assistant_pending': {
+      assistant.applyPendingWsEvent(message);
+      break;
+    }
+    case 'assistant_suggestions': {
+      assistant.applySuggestionsWsEvent();
+      break;
+    }
+    case 'assistant.wake': {
+      void assistant.handleWakeEvent(message);
+      break;
+    }
     case 'action_result': {
       devices.handleActionResult(message);
       break;
@@ -154,6 +173,7 @@ export function startSession(token: string): void {
   const devices = useDevicesStore();
   const scenes = useScenesStore();
   const activity = useActivityStore();
+  const assistant = useAssistantStore();
   const ui = useUiStore();
 
   hydrateOfflineSnapshot();
@@ -184,6 +204,9 @@ export function startSession(token: string): void {
     if (!scenes.loaded && !scenes.loading && scenes.scenes.length === 0) {
       void scenes.fetchScenes().catch(() => {});
     }
+    if (!assistant.statusLoaded && !assistant.statusLoading) {
+      void assistant.fetchStatus().catch(() => {});
+    }
   }, 50);
   activityFetchTimer = setTimeout(() => {
     activityFetchTimer = null;
@@ -210,6 +233,7 @@ export function stopSession(options: { keepSnapshotCache?: boolean } = {}): void
   const scenes = useScenesStore();
   const schedules = useSchedulesStore();
   const activity = useActivityStore();
+  const assistant = useAssistantStore();
   const automations = useAutomationsStore();
   const kiosk = useKioskStore();
 
@@ -219,6 +243,7 @@ export function stopSession(options: { keepSnapshotCache?: boolean } = {}): void
   scenes.reset();
   schedules.reset();
   activity.reset();
+  assistant.reset();
   automations.reset();
   kiosk.reset();
   connection.reset();

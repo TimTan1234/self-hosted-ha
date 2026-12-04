@@ -112,7 +112,12 @@ async function runAndClose(): Promise<void> {
   background: transparent;
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
   white-space: nowrap;
+}
+
+.scene-chip-run > span:not(.scene-chip-auto) {
+  text-box: trim-both cap alphabetic;
 }
 
 .scene-chip-run.no-details {
@@ -143,11 +148,16 @@ async function runAndClose(): Promise<void> {
 }
 
 .scene-chip-auto {
-  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 </style>

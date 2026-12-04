@@ -182,6 +182,11 @@ function variantIcon(variant: string): string {
   background: transparent;
   color: var(--color-ink-muted);
   font-size: var(--text-sm);
+  line-height: 1.2;
+}
+
+.toast-action-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .toast-action-btn:hover,
@@ -203,6 +208,7 @@ function variantIcon(variant: string): string {
 
 .toast-details li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }

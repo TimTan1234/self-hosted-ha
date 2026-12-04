@@ -32,15 +32,21 @@ const pillMeta = computed(() => {
 .conn-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 10px;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
+}
+
+.conn-pill > span:last-child {
+  text-box: trim-both cap alphabetic;
 }
 
 .conn-dot {

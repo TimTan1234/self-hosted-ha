@@ -293,7 +293,10 @@ async def test_tailscale_trusted_peer_gets_regular_access_only(fake_ha, config_d
         dup = [("Tailscale-User-Login", "a@example.test"), ("Tailscale-User-Login", "b@example.test")]
         assert (await env.http.get("/api/devices", headers=dup)).status_code == 401
     async with serve(make_app(fake_ha, config_dir, tmp_path / "ws.db", **overrides)) as live:
-        assert (await ws_first_message(live.ws, TS_LOGIN))["type"] == "snapshot"
+        # a browser Origin must match the request host (origin check); the trusted peer keeps its regular access
+        port = int(live.ws.split(":")[2].split("/")[0])
+        same_host = {**TS_LOGIN, "Origin": f"http://127.0.0.1:{port}"}
+        assert (await ws_first_message(live.ws, same_host))["type"] == "snapshot"
 
 
 async def test_tailscale_untrusted_peer_is_rejected(fake_ha, config_dir, tmp_path):

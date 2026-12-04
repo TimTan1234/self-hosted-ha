@@ -164,7 +164,7 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
 .tile-top {
   position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
@@ -174,7 +174,7 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 11px;
+  border-radius: var(--radius-sm);
   background: var(--color-bg-subtle);
   color: var(--color-ink-muted);
   flex-shrink: 0;
@@ -208,11 +208,14 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
 .state-badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 7px;
+  justify-content: center;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
+  text-box: trim-both cap alphabetic;
 }
 
 .state-badge[data-kind='pending'] {

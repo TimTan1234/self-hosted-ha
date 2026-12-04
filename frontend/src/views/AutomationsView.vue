@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { mdiAlertOutline, mdiPlayOutline, mdiRefresh } from '@mdi/js';
 import {
   Dialog,
@@ -9,27 +10,55 @@ import {
   DialogTitle,
 } from '@ui-sdk/vue/dialog';
 import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
-import type { AutomationRule } from '@/api/types';
+import type {
+  AssistantAcceptSuggestionResponse,
+  AutomationRule,
+  Scene,
+  WeeklySchedule,
+} from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
 import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
+import { useMinBusy } from '@/composables/useMinBusy';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
+import { useAssistantStore } from '@/stores/assistant';
 import { useAutomationsStore } from '@/stores/automations';
 import { useSchedulesStore } from '@/stores/schedules';
 
+const AssistantSuggestionsSection = defineAsyncComponent(
+  () => import('@/components/assistant/AssistantSuggestionsSection.vue'),
+);
+
+const router = useRouter();
+const assistantStore = useAssistantStore();
 const automationsStore = useAutomationsStore();
+const refreshBusy = useMinBusy(() => automationsStore.loading);
 const schedulesStore = useSchedulesStore();
+const weeklyScheduleRef = ref<{ openEdit: (item: WeeklySchedule) => void } | null>(null);
 const pendingRunRule = ref<AutomationRule | null>(null);
 
 async function refresh(): Promise<void> {
   try {
-    await Promise.all([
+    const tasks: Promise<unknown>[] = [
       automationsStore.fetchAutomations(),
       schedulesStore.fetchSchedules(),
-    ]);
+    ];
+    if (assistantStore.enabled) {
+      tasks.push(assistantStore.fetchSuggestions());
+    }
+    await Promise.all(tasks);
   } catch {
     // Error message stored in store
   }
+}
+
+function handleSuggestionAccepted(res: AssistantAcceptSuggestionResponse): void {
+  if (res.kind === 'schedule') {
+    weeklyScheduleRef.value?.openEdit(res.created as WeeklySchedule);
+    return;
+  }
+  const created = res.created as Scene;
+  void router.push({ name: 'scenes', query: { edit: created.id } });
 }
 
 function handleVisibilityChange(): void {
@@ -109,17 +138,23 @@ onUnmounted(() => {
         <button
           type="button"
           class="refresh-btn"
-          :disabled="automationsStore.loading"
+          :disabled="refreshBusy"
+          :aria-busy="refreshBusy"
           aria-label="刷新自动化规则"
           @click="refresh"
         >
-          <MdiIcon :path="mdiRefresh" :size="18" />
-          <span>{{ automationsStore.loading ? '刷新中…' : '刷新' }}</span>
+          <span class="refresh-icon" :data-busy="refreshBusy"><MdiIcon :path="mdiRefresh" :size="18" /></span>
+          <span>刷新</span>
         </button>
       </div>
     </header>
 
-    <WeeklyScheduleCard />
+    <AssistantSuggestionsSection
+      v-if="assistantStore.enabled"
+      @accepted="handleSuggestionAccepted"
+    />
+
+    <WeeklyScheduleCard ref="weeklyScheduleRef" />
 
     <section class="rules-section" aria-labelledby="automation-rules-heading">
       <h2 id="automation-rules-heading" class="rules-heading">自动规则</h2>
@@ -281,9 +316,14 @@ onUnmounted(() => {
   gap: var(--space-2);
 }
 
+.head-right :deep(.conn-pill) {
+  min-height: var(--touch-min);
+}
+
 .refresh-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: var(--touch-min);
   padding: 0 14px;
@@ -291,6 +331,11 @@ onUnmounted(() => {
   border: 1px solid var(--color-border-control);
   background: var(--color-surface);
   font-size: var(--text-sm);
+  line-height: 1.2;
+}
+
+.refresh-btn > span:last-child {
+  text-box: trim-both cap alphabetic;
 }
 
 .refresh-btn:disabled {
@@ -367,17 +412,23 @@ onUnmounted(() => {
   margin-top: var(--space-2);
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
 .trigger-pill {
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border);
-  font-size: 11px;
+  font-size: var(--text-xs);
+  line-height: 1.2;
   color: var(--color-ink-muted);
   overflow-wrap: anywhere;
+  text-box: trim-both cap alphabetic;
 }
 
 .rule-actions :deep([data-slot='switch']) {
@@ -457,12 +508,17 @@ onUnmounted(() => {
 }
 
 .result-badge {
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
   background: var(--color-bg-subtle);
   color: var(--color-ink-muted);
+  text-box: trim-both cap alphabetic;
 }
 
 .result-badge[data-tone='ok'] {
@@ -478,6 +534,7 @@ onUnmounted(() => {
 .run-now-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: var(--touch-min);
   padding: 0 14px;
@@ -487,7 +544,12 @@ onUnmounted(() => {
   color: var(--color-ink);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
+}
+
+.run-now-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .run-now-btn:hover:not(:disabled) {
@@ -540,6 +602,8 @@ onUnmounted(() => {
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .primary-confirm-btn {
@@ -590,6 +654,7 @@ onUnmounted(() => {
 .confirm-actions {
   margin-top: var(--space-5);
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }

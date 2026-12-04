@@ -214,6 +214,7 @@ function goBack(): void {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-1);
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
@@ -222,6 +223,11 @@ function goBack(): void {
   background: var(--color-surface);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+}
+
+.back-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .detail-titles {
@@ -249,6 +255,7 @@ function goBack(): void {
   flex-shrink: 0;
   min-width: var(--touch-min);
   min-height: var(--touch-min);
+  margin: -8px 0 -8px -4px;
   border: none;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -264,16 +271,21 @@ function goBack(): void {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: 2px;
+  margin-top: 4px;
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
 }
 
 .status-pill {
-  padding: 1px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .status-pill[data-kind='pending'] {
@@ -338,6 +350,7 @@ function goBack(): void {
 .empty-home-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
@@ -345,5 +358,7 @@ function goBack(): void {
   color: var(--color-accent-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 </style>

@@ -352,13 +352,17 @@ const subStatus = computed(() => {
 }
 
 .step-circle {
+  display: inline-grid;
+  place-items: center;
   width: var(--touch-min);
   height: var(--touch-min);
+  padding: 0;
   border-radius: 50%;
   border: 1px solid var(--color-border-control);
   background: var(--color-bg-subtle);
-  font-size: 1.25rem;
+  font-size: var(--text-lg);
   font-weight: 600;
+  line-height: 1;
 }
 
 .step-circle:disabled {
@@ -411,10 +415,14 @@ const subStatus = computed(() => {
 .seg-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
 .seg-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -422,6 +430,8 @@ const subStatus = computed(() => {
   border: 1px solid var(--color-border);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .seg-pill[aria-pressed='true'] {

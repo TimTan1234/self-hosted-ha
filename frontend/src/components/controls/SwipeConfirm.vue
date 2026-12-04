@@ -259,9 +259,11 @@ onUnmounted(() => {
   z-index: 1;
   width: 100%;
   text-align: center;
-  padding-inline: 52px 16px;
+  padding-inline: 52px;
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
   color: var(--color-ink);
   pointer-events: none;
 }
@@ -269,7 +271,9 @@ onUnmounted(() => {
 .swipe-thumb {
   position: absolute;
   left: 4px;
-  top: 3px;
+  top: 0;
+  bottom: 0;
+  margin-block: auto;
   z-index: 2;
   display: grid;
   place-items: center;
@@ -278,7 +282,7 @@ onUnmounted(() => {
   border-radius: 50%;
   background: var(--color-accent);
   color: var(--color-accent-ink);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-control);
 }
 
 .swipe-wrap[data-tone='ok'] .swipe-thumb {
@@ -301,7 +305,7 @@ onUnmounted(() => {
 }
 
 .swipe-hint {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-ink-subtle);
   text-align: center;
 }

@@ -751,12 +751,18 @@ function parseNum(raw: string, fallback: number): number {
 .picker-control {
   width: 100%;
   min-height: var(--touch-min);
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
+  background-color: var(--color-surface);
   color: var(--color-ink);
-  font-size: max(1rem, 1em);
+  font-size: var(--text-base);
+  line-height: 1.25;
+}
+
+select.picker-control {
+  padding: 10px 36px 10px 12px;
+  line-height: 1.2;
 }
 
 .opt-param-item {

@@ -40,6 +40,16 @@
     margin: 0;
   }
 
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
   ul,
   ol {
     padding: 0;
@@ -52,6 +62,26 @@
   textarea {
     font: inherit;
     color: inherit;
+  }
+
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    line-height: 1.2;
+    vertical-align: middle;
+    padding-block: 10px;
+    padding-inline: 12px 36px;
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px 16px;
+    text-overflow: ellipsis;
+    text-box: trim-both cap alphabetic;
+  }
+
+  select option {
+    background-color: var(--color-surface-elevated);
+    color: var(--color-ink);
   }
 
   button {
@@ -85,9 +115,30 @@
     border: 0;
   }
 
+  /* Refresh buttons keep a fixed label; the icon turns while busy (no width jump). */
+  .refresh-icon {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .refresh-icon[data-busy='true'] {
+    animation: refresh-spin 0.9s linear infinite;
+  }
+
+  @keyframes refresh-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
+    }
+
+    .refresh-icon[data-busy='true'] {
+      animation: none;
+      opacity: 0.5;
     }
   }
 }

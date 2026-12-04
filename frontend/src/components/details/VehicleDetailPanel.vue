@@ -314,10 +314,14 @@ function handleTargetSend(val: number | [number, number]): void {
 .seg-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
 .seg-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -325,6 +329,8 @@ function handleTargetSend(val: number | [number, number]): void {
   border: 1px solid var(--color-border);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .seg-pill[aria-pressed='true'] {

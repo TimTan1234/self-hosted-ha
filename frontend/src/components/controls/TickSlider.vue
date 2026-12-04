@@ -288,7 +288,7 @@ onUnmounted(() => {
 }
 
 .warm-slider[data-variant='color-temp'] .warm-slider-track {
-  background: linear-gradient(to right, #f29d38, #f7ebd7, #9bd3e6);
+  background: linear-gradient(to right, var(--raw-dark-warm), var(--raw-dark-ink), var(--raw-dark-cool));
 }
 
 .warm-slider-indicator {
@@ -311,15 +311,16 @@ onUnmounted(() => {
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   border: 3px solid var(--color-surface-active);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-control);
 }
 
 .tick-bounds {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   margin-top: 2px;
   padding: 0 14px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-ink-subtle);
 }
 

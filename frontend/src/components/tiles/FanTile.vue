@@ -255,7 +255,7 @@ const statusText = computed(() => {
 .fan-meter {
   margin-top: 10px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--color-bg-subtle);
   overflow: hidden;
 }
@@ -263,7 +263,7 @@ const statusText = computed(() => {
 .fan-meter-fill {
   width: 100%;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--color-accent);
   transform-origin: left center;
 }

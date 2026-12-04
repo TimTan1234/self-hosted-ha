@@ -126,6 +126,7 @@ SUPPORTED_SERVICES = frozenset(
         ("fan", "set_preset_mode"),
         ("fan", "oscillate"),
         ("fan", "set_direction"),
+        ("media_player", "play_media"),
     }
 )
 
@@ -626,6 +627,8 @@ def _apply_one(domain: str, service: str, state: str, attrs: dict[str, Any], dat
         return ("open" if position > 0 else "closed"), attrs
     if key == ("cover", "stop_cover"):
         return state, attrs  # HA: stop leaves the position where it is (the demo cover then stays "moving")
+    if key == ("media_player", "play_media"):
+        return state, attrs  # speaker playback: the state is not modelled
     if domain == "fan":
         return _apply_fan(service, state, attrs, data)
     raise _ServiceError("not_found", f"Service {domain}.{service} not found.")

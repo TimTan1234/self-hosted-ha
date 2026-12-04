@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, onUnmounted, ref } from 'vue';
+import { defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import {
   mdiChevronDown,
   mdiDeleteOutline,
@@ -29,6 +30,8 @@ const SceneEditorSheet = defineAsyncComponent(
   () => import('@/components/controls/SceneEditorSheet.vue'),
 );
 
+const route = useRoute();
+const router = useRouter();
 const scenesStore = useScenesStore();
 const schedulesStore = useSchedulesStore();
 const devicesStore = useDevicesStore();
@@ -36,6 +39,29 @@ const devicesStore = useDevicesStore();
 const editorOpen = ref(false);
 const editingScene = ref<Scene | null>(null);
 const expandedFailures = ref<Record<string, boolean>>({});
+
+watch(
+  [() => route.query.edit, () => scenesStore.scenes],
+  async ([rawEdit, scenes]) => {
+    const editId = Array.isArray(rawEdit) ? rawEdit[0] : rawEdit;
+    if (typeof editId !== 'string' || !editId) return;
+    let found = scenes.find((s) => s.id === editId);
+    if (!found && !scenesStore.loaded && !scenesStore.loading) {
+      try {
+        const fetched = await scenesStore.fetchScenes();
+        found = fetched.find((s) => s.id === editId);
+      } catch {
+        return;
+      }
+    }
+    if (found) {
+      editingScene.value = found;
+      editorOpen.value = true;
+      void router.replace({ name: 'scenes', query: {} });
+    }
+  },
+  { immediate: true },
+);
 
 const deletingScene = ref<Scene | null>(null);
 const deletingBusy = ref(false);
@@ -678,9 +704,14 @@ onUnmounted(() => {
   gap: var(--space-2);
 }
 
+.head-right :deep(.conn-pill) {
+  min-height: var(--touch-min);
+}
+
 .add-scene-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: var(--touch-min);
   padding: 0 14px;
@@ -689,6 +720,11 @@ onUnmounted(() => {
   background: var(--color-surface);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.add-scene-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .add-scene-btn:hover {
@@ -790,7 +826,7 @@ onUnmounted(() => {
   width: 38px;
   height: 38px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   background: var(--color-bg-subtle);
   color: var(--color-accent-text);
 }
@@ -816,12 +852,15 @@ onUnmounted(() => {
 .scene-auto-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  justify-content: center;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .scene-auto-badge[data-paused='true'] {
@@ -894,8 +933,10 @@ onUnmounted(() => {
   color: var(--color-accent-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
   flex-shrink: 0;
+  text-box: trim-both cap alphabetic;
 }
 
 .run-scene-btn:hover:not(:disabled) {
@@ -947,6 +988,8 @@ onUnmounted(() => {
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .danger-confirm-btn {
@@ -968,6 +1011,7 @@ onUnmounted(() => {
 .failure-toggle {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-1);
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
@@ -977,6 +1021,11 @@ onUnmounted(() => {
   color: var(--color-danger);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.failure-toggle > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .failure-list {
@@ -991,6 +1040,7 @@ onUnmounted(() => {
 .failure-list li {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   overflow-wrap: anywhere;
@@ -1071,6 +1121,7 @@ onUnmounted(() => {
 .confirm-actions {
   margin-top: var(--space-5);
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }

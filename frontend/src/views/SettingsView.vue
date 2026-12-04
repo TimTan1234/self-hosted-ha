@@ -25,8 +25,13 @@ import {
 import { stopSession } from '@/api/session';
 import type { AdminMetrics, DeviceTokenInfo, HealthResponse } from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
+import { mdiRefresh } from '@mdi/js';
+import MdiIcon from '@/components/MdiIcon.vue';
+import { useMinBusy } from '@/composables/useMinBusy';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
+import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
+import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { type ThemePreference, useUiStore } from '@/stores/ui';
 
@@ -36,12 +41,19 @@ const DevicePairingSection = defineAsyncComponent(
 
 const router = useRouter();
 const ui = useUiStore();
+const assistantStore = useAssistantStore();
 const connection = useConnectionStore();
+const devicesStore = useDevicesStore();
 const roomsStore = useRoomsStore();
+
+const mediaPlayers = computed(() =>
+  Object.values(devicesStore.byAlias).filter((d) => d.type === 'media_player'),
+);
 
 const health = ref<HealthResponse | null>(null);
 const healthError = ref('');
 const healthLoading = ref(false);
+const healthBusy = useMinBusy(healthLoading);
 const logoutDialogOpen = ref(false);
 const selectedRoom = ref(roomsStore.rooms[0]?.id ?? '');
 
@@ -50,6 +62,7 @@ const adminTokens = ref<DeviceTokenInfo[]>([]);
 const adminMetrics = ref<AdminMetrics | null>(null);
 const consoleUrlDraft = ref(ui.chargerConsoleUrl);
 const consoleUrlError = ref('');
+const terminalIdDraft = ref(assistantStore.terminalId);
 
 watch(
   () => roomsStore.rooms,
@@ -157,9 +170,28 @@ async function logout(): Promise<void> {
   await router.replace('/login');
 }
 
+function onAssistantSpeakerChange(event: Event): void {
+  const select = event.target as HTMLSelectElement;
+  assistantStore.setSpeakerTarget(select.value);
+}
+
+function saveTerminalId(): void {
+  const saved = assistantStore.setTerminalId(terminalIdDraft.value);
+  terminalIdDraft.value = saved;
+  ui.pushToast(saved ? `已保存本机终端标识：${saved}` : '已清除本机终端标识', 'success');
+}
+
+function clearTerminalId(): void {
+  terminalIdDraft.value = '';
+  saveTerminalId();
+}
+
 onMounted(() => {
   void refreshHealth();
   void refreshAdminAccess();
+  if (!assistantStore.statusLoaded && !assistantStore.statusLoading) {
+    void assistantStore.fetchStatus().catch(() => {});
+  }
 });
 </script>
 
@@ -213,8 +245,9 @@ onMounted(() => {
     <div class="settings-card">
       <div class="card-row">
         <h2>中枢诊断</h2>
-        <Button class="ghost-btn" :disabled="healthLoading" @click="refreshHealth">
-          {{ healthLoading ? '刷新中…' : '刷新' }}
+        <Button class="ghost-btn" :disabled="healthBusy" :aria-busy="healthBusy" @click="refreshHealth">
+          <span class="refresh-icon" :data-busy="healthBusy"><MdiIcon :path="mdiRefresh" :size="18" /></span>
+          <span>刷新</span>
         </Button>
       </div>
       <p v-if="healthError" class="error-text">{{ healthError }}</p>
@@ -320,6 +353,65 @@ onMounted(() => {
         <button type="button" class="ghost-btn" @click="copyKioskUrl">复制链接</button>
         <RouterLink :to="kioskPath" class="ghost-btn link-btn">打开 Kiosk 预览</RouterLink>
       </div>
+    </div>
+
+    <div class="settings-card">
+      <div class="card-row">
+        <h2>AI 管家</h2>
+        <span class="hint">
+          {{ assistantStore.enabled ? assistantStore.name : '未配置 Gemini' }}
+        </span>
+      </div>
+      <template v-if="assistantStore.enabled">
+        <p class="hint tabular-nums">
+          今日已用 {{ assistantStore.status?.requests_today ?? 0 }} /
+          {{ assistantStore.status?.daily_limit ?? 0 }} 次对话与分析额度
+        </p>
+        <div v-if="assistantStore.speakerPlayback" class="kiosk-row">
+          <label for="assistant-speaker-select">同时在音箱播放</label>
+          <select
+            id="assistant-speaker-select"
+            :value="assistantStore.speakerTarget"
+            class="room-select"
+            @change="onAssistantSpeakerChange"
+          >
+            <option value="">仅在本机播放</option>
+            <option v-for="player in mediaPlayers" :key="player.alias" :value="player.alias">
+              {{ player.name }}
+            </option>
+          </select>
+        </div>
+        <div class="terminal-id-block">
+          <label for="assistant-terminal-id" class="terminal-id-label">本机终端标识（唤醒词匹配）</label>
+          <form class="console-url-form" @submit.prevent="saveTerminalId">
+            <input
+              id="assistant-terminal-id"
+              v-model="terminalIdDraft"
+              type="text"
+              maxlength="64"
+              placeholder="例如：kitchen-tablet"
+              class="console-url-input"
+            />
+            <button type="submit" class="ghost-btn">保存</button>
+            <button
+              v-if="terminalIdDraft || assistantStore.terminalId"
+              type="button"
+              class="ghost-btn"
+              @click="clearTerminalId"
+            >
+              清空
+            </button>
+          </form>
+        </div>
+        <div class="kiosk-actions">
+          <button type="button" class="ghost-btn" @click="assistantStore.openPanel()">
+            打开对话
+          </button>
+        </div>
+      </template>
+      <p v-else class="hint">
+        未配置 Gemini，请在后端配置 GEMINI_API_KEY 并重启后启用语音与对话能力。
+      </p>
     </div>
 
     <div class="settings-card footer-card">
@@ -464,6 +556,7 @@ onMounted(() => {
 .kiosk-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
@@ -493,7 +586,7 @@ onMounted(() => {
   border-radius: var(--radius-xs);
   background: var(--color-surface-active);
   border: 1px solid var(--color-border);
-  box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-control);
   transition-property: transform;
   transition-duration: var(--duration-base);
   transition-timing-function: var(--ease-out);
@@ -516,13 +609,18 @@ onMounted(() => {
 }
 
 .settings-card :deep([data-slot='segmented-control-item']) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
   border: none;
   border-radius: var(--radius-xs);
   background: transparent;
   font-size: var(--text-sm);
+  line-height: 1.2;
   color: var(--color-ink-muted);
+  text-box: trim-both cap alphabetic;
 }
 
 .settings-card :deep([data-slot='segmented-control-item'][data-checked]) {
@@ -532,7 +630,7 @@ onMounted(() => {
 
 .diag-details {
   border-top: 1px solid var(--color-border);
-  padding-top: var(--space-2);
+  padding-top: var(--space-3);
 }
 
 .diag-summary {
@@ -574,10 +672,12 @@ onMounted(() => {
   max-width: 100%;
   min-width: 0;
   min-height: var(--touch-min);
-  padding: 0 var(--space-3);
+  padding: 10px 36px 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
+  background-color: var(--color-bg-subtle);
+  font-size: var(--text-sm);
+  line-height: 1.2;
 }
 
 .kiosk-url {
@@ -594,12 +694,19 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   min-height: var(--touch-min);
   padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border-control);
   background: var(--color-bg-subtle);
   font-size: var(--text-sm);
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
+}
+
+.ghost-btn > span:not(.refresh-icon) {
+  text-box: trim-both cap alphabetic;
 }
 
 .logout-btn {
@@ -647,6 +754,7 @@ onMounted(() => {
 .confirm-actions {
   margin-top: var(--space-5);
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }
@@ -654,18 +762,31 @@ onMounted(() => {
 .console-url-form {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+}
+
+.terminal-id-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.terminal-id-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .console-url-input {
   flex: 1 1 220px;
   min-width: 0;
   min-height: var(--touch-min);
-  padding: 0 var(--space-3);
+  padding: 10px var(--space-3);
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
   background: var(--color-bg-subtle);
   font-size: var(--text-sm);
+  line-height: 1.25;
 }
 
 .metrics-rules {
@@ -691,6 +812,7 @@ onMounted(() => {
 .metrics-rule-list li {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
 }

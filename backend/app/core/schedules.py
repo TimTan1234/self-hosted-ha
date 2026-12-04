@@ -19,7 +19,7 @@ from app.core.actions import ActionService
 from app.core.db import Database, log_activity_bounded
 from app.core.event_bus import EventBus
 from app.core.mapper import DeviceMapper
-from app.core.scenes import ID_RE, TIME_RE, ActionBody, Conflict, InvalidInput, NotFound, slugify, validate_action
+from app.core.scenes import ID_RE, fingerprint, TIME_RE, ActionBody, Conflict, InvalidInput, NotFound, slugify, validate_action
 
 log = logging.getLogger(__name__)
 
@@ -203,12 +203,18 @@ class ScheduleService:
         self._broadcast()
         return self._view(sch)
 
-    async def update(self, schedule_id: str, body: ScheduleBody) -> dict[str, Any]:
+    def fingerprint(self, schedule_id: str) -> str | None:
+        sch = self._items.get(schedule_id)
+        return None if sch is None else fingerprint({k: v for k, v in sch.items() if not k.startswith("last_")})
+
+    async def update(self, schedule_id: str, body: ScheduleBody, *, expect: str | None = None) -> dict[str, Any]:
         async with self._lock:
             data = self._check(body)
             old = self._items.get(schedule_id)
             if old is None:
                 raise NotFound(schedule_id)
+            if expect is not None and self.fingerprint(schedule_id) != expect:
+                raise Conflict("stale: the schedule changed after it was proposed")
             sch = {**old, **data}
             await self.db.save_schedule(sch)
             self._items[schedule_id] = sch
@@ -217,10 +223,12 @@ class ScheduleService:
         self._broadcast()
         return self._view(sch)
 
-    async def delete(self, schedule_id: str) -> None:
+    async def delete(self, schedule_id: str, *, expect: str | None = None) -> None:
         async with self._lock:
             if schedule_id not in self._items:
                 raise NotFound(schedule_id)
+            if expect is not None and self.fingerprint(schedule_id) != expect:
+                raise Conflict("stale: the schedule changed after it was proposed")
             await self.db.delete_schedule(schedule_id)
             del self._items[schedule_id]
             self._rev[schedule_id] = self._rev.get(schedule_id, 0) + 1

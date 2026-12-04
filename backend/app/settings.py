@@ -65,6 +65,29 @@ class Settings(BaseSettings):
     # --- wallpapers (kiosk screensaver) ---
     wallpaper_max_bytes: int = 10 * 1024 * 1024  # env WALLPAPER_MAX_BYTES
 
+    # --- AI assistant (Google Gemini); empty GEMINI_API_KEY = feature disabled. Never log these. ---
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com"
+    gemini_model: str = "gemini-4-hydrogen"  # model ids change often; stable fallback: gemini-3.5-flash-lite
+    gemini_tts_model: str = "gemini-3.8-flash-tts"  # fallback: gemini-3.8-flash-lite-tts
+    gemini_tts_voice: str = "Kore"
+    assistant_daily_request_limit: int = 500  # Gemini HTTP requests per local day
+    assistant_name: str = "管家"
+    assistant_language: str = "zh-CN"
+    assistant_voice_max_bytes: int = 5 * 1024 * 1024
+    # Gemini Live (real-time voice). gemini-4-live is in preview; stable fallback: gemini-3.8-live.
+    gemini_live_model: str = "gemini-4-live"
+    gemini_live_fallback_model: str = "gemini-3.8-live"
+    gemini_live_url: str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    gemini_live_voice: str = ""  # empty = model default voice
+    live_idle_timeout_s: float = 10.0  # silence after the model finished
+    live_first_speech_s: float = 8.0  # no user activity within this time after ready: end as idle
+    live_max_session_s: float = 300.0
+    live_max_concurrent: int = 2
+    live_daily_seconds: int = 3600  # live audio seconds per local day (reserved at start, unused part refunded at close)
+    allowed_origins: str = ""  # extra browser Origins allowed on the WebSockets, comma separated (e.g. http://localhost:5173)
+    hub_public_url: str = ""  # e.g. http://192.168.1.10:8007; lets home speakers fetch assistant audio
+
     # --- misc ---
     timezone: str = "Asia/Kuala_Lumpur"
     log_level: str = "INFO"
@@ -79,6 +102,11 @@ class Settings(BaseSettings):
     def wallpaper_dir(self) -> Path | None:
         """``<folder of DB_PATH>/wallpapers`` (None for an in-memory DB: the service then uses a temp folder)."""
         return None if self.db_path == ":memory:" else Path(self.db_path).parent / "wallpapers"
+
+    @property
+    def assistant_audio_dir(self) -> Path | None:
+        """``<folder of DB_PATH>/assistant_audio`` (None for an in-memory DB: the service then uses a temp folder)."""
+        return None if self.db_path == ":memory:" else Path(self.db_path).parent / "assistant_audio"
 
     @property
     def scenes_path(self) -> Path:

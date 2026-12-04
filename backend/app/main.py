@@ -15,12 +15,15 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
-from app.api import kiosk_routes, routes, ws
+from app.api import assistant_routes, kiosk_routes, routes, ws
 from app.api.limits import BodyLimitMiddleware
 from app.api.auth import Authenticator, WebSocketAuthMiddleware, metrics_router, protect_credential_logs
 from app.automations.engine import AutomationEngine, discover_rules, required_entities
+from app.assistant.errors import AssistantError
+from app.assistant.service import AssistantService
 from app.core.actions import ActionService
 from app.core.db import Database
 from app.core.event_bus import EventBus
@@ -57,7 +60,9 @@ def default_ha_client_factory(settings: Settings, store: StateStore, entity_ids:
     )
 
 
-def build_services(settings: Settings, ha_client_factory: HAClientFactory | None = None) -> Services:
+def build_services(
+    settings: Settings, ha_client_factory: HAClientFactory | None = None, gemini_transport: Any = None
+) -> Services:
     bus = EventBus()
     mapper = DeviceMapper.from_file(settings.devices_path)
     scenes: list[Any] = []  # filled from the DB at startup
@@ -113,6 +118,7 @@ def build_services(settings: Settings, ha_client_factory: HAClientFactory | None
         db, mapper, store, bus, scenes,
         wallpaper_dir=settings.wallpaper_dir, max_bytes=settings.wallpaper_max_bytes,
     )
+    services.assistant = AssistantService(services, transport=gemini_transport)
     services.hub = ws.WSHub(services)
     if settings.automations_enabled:
         services.automations = AutomationEngine(
@@ -137,12 +143,14 @@ def create_app(
     *,
     ha_client_factory: HAClientFactory | None = None,
     start_ha: bool = True,
+    gemini_transport: Any = None,
 ) -> FastAPI:
-    """Application factory. ``start_ha=False`` skips the HA connection task (API-only tests)."""
+    """Application factory. ``start_ha=False`` skips the HA connection task (API-only tests);
+    ``gemini_transport`` (an httpx transport, e.g. ``MockTransport``) replaces the network for the Gemini client."""
     settings = settings or Settings.load()
     configure_logging(settings.log_level, settings.log_json)
     protect_credential_logs()
-    services = build_services(settings, ha_client_factory)
+    services = build_services(settings, ha_client_factory, gemini_transport)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -166,9 +174,17 @@ def create_app(
                 await s.client.start()
                 ha_started = True
             await s.schedules.start()  # cron fires only once drivers are up
+            try:
+                await s.assistant.start()  # handles its own failures; this is only the last line of defence
+            except Exception:  # noqa: BLE001
+                log.exception("assistant start failed; the hub keeps running")
             log.info("backend started: %d devices, HA at %s", len(s.mapper.aliases), settings.ha_url)
             yield
         finally:
+            try:
+                await s.assistant.stop()  # scheduler + in-flight jobs first, before services close
+            except Exception:  # noqa: BLE001
+                log.exception("assistant stop failed")
             await s.kiosk.stop()
             await s.schedules.stop()  # before the drivers close; waits (bounded) for running schedules
             if ha_started:
@@ -182,12 +198,19 @@ def create_app(
 
     app = FastAPI(title="Smart Home Hub", version="0.1.0", lifespan=lifespan)
     app.state.services = services
+
+    @app.exception_handler(AssistantError)
+    async def _assistant_error(_: Request, exc: AssistantError) -> JSONResponse:
+        return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status)
+
     app.add_middleware(WebSocketAuthMiddleware, auth=services.auth)
     app.add_middleware(BodyLimitMiddleware)
     app.include_router(routes.public_router)
     app.include_router(routes.router)
     app.include_router(kiosk_routes.router)
     app.include_router(kiosk_routes.public_router)
+    app.include_router(assistant_routes.router)
+    app.include_router(assistant_routes.public_router)
     app.include_router(routes.token_router)
     app.include_router(metrics_router)
     app.include_router(ws.router)

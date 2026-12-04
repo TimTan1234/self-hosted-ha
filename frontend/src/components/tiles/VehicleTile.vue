@@ -100,14 +100,19 @@ const socScale = computed(() =>
 
 <style scoped>
 .vehicle-badge {
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
   background: var(--color-bg-subtle);
   color: var(--color-ink-muted);
   border: 1px solid var(--color-border);
   white-space: nowrap;
+  text-box: trim-both cap alphabetic;
 }
 
 .vehicle-badge[data-charging] {
@@ -138,7 +143,7 @@ const socScale = computed(() =>
   top: -2px;
   width: 2px;
   height: 9px;
-  border-radius: 1px;
+  border-radius: var(--radius-pill);
   background: var(--color-ink);
   transform: translateX(-50%);
 }

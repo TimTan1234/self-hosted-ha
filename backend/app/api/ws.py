@@ -14,9 +14,12 @@ import json
 import logging
 from typing import Any
 
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, WebSocket
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
+from app.api.auth import extract_token
 from app.services import Services
 
 log = logging.getLogger(__name__)
@@ -43,6 +46,9 @@ class WSHub:
             bus.subscribe("scenes", lambda p: self.broadcast({"type": "scenes", "scenes": p["scenes"]})),
             bus.subscribe("schedules", lambda p: self.broadcast({"type": "schedules", "schedules": p["schedules"]})),
             bus.subscribe("automation", lambda p: self.broadcast({"type": "automation", **p})),
+            bus.subscribe("assistant_wake", lambda p: self.broadcast({"type": "assistant.wake", **p})),
+            bus.subscribe("assistant_pending", lambda p: self.broadcast({"type": "assistant_pending", **p})),
+            bus.subscribe("assistant_suggestions", lambda p: self.broadcast({"type": "assistant_suggestions", **p})),
         ]
 
     def detach(self) -> None:
@@ -92,6 +98,27 @@ class WSHub:
             self._put(q, message)
 
 
+def origin_ok(ws: WebSocket, s: Services) -> bool:
+    """Cross-site WebSocket hijacking guard. A browser Origin must be this hub's own host (Host / X-Forwarded-Host, which
+    nginx sets to the client-visible host:port) or listed in ALLOWED_ORIGINS. Without an Origin header (non-browser client)
+    an explicit token (Authorization header or ?token=) is required, so an ambient identity (Tailscale) alone is not enough;
+    the only exception is a hub running with AUTH_ENABLED=false."""
+    origin = ws.headers.get("origin")
+    if origin is None:
+        return bool(extract_token(ws)) or not s.auth.enabled
+    try:
+        o = urlsplit(origin)
+    except ValueError:
+        return False
+    if not o.scheme or not o.netloc:
+        return False
+    allowed = {x.strip().rstrip("/").lower() for x in s.settings.allowed_origins.split(",") if x.strip()}
+    if f"{o.scheme}://{o.netloc}".lower() in allowed:
+        return True
+    hosts = {h.split(",")[0].strip().lower() for h in (ws.headers.get("host"), ws.headers.get("x-forwarded-host")) if h}
+    return o.netloc.lower() in hosts
+
+
 async def _sender(ws: WebSocket, q: asyncio.Queue[dict[str, Any]]) -> None:
     try:
         while True:
@@ -105,7 +132,7 @@ async def _sender(ws: WebSocket, q: asyncio.Queue[dict[str, Any]]) -> None:
 async def ws_endpoint(ws: WebSocket) -> None:
     s: Services = ws.app.state.services
     principal = s.auth.authenticate(ws)
-    if principal is None:
+    if principal is None or not origin_ok(ws, s):
         await ws.close(code=4401)  # before accept -> HTTP 403
         return
     await ws.accept()
@@ -163,3 +190,15 @@ async def ws_endpoint(ws: WebSocket) -> None:
         if ws.client_state == WebSocketState.CONNECTED:
             with contextlib.suppress(Exception):
                 await ws.close()
+
+
+@router.websocket("/ws/assistant/live")
+async def live_endpoint(ws: WebSocket) -> None:
+    """Real-time voice proxy to Gemini Live (protocol: README, "Live voice")."""
+    s: Services = ws.app.state.services
+    principal = s.auth.authenticate(ws)
+    if principal is None or not origin_ok(ws, s):
+        await ws.close(code=4401)  # before accept -> HTTP 403
+        return
+    await ws.accept()
+    await s.assistant.live.run(ws, principal.name)

@@ -26,3 +26,10 @@ withDefaults(
     <path :d="path" />
   </svg>
 </template>
+
+<style scoped>
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+</style>

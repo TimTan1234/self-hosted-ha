@@ -15,12 +15,14 @@ import type {
 } from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
+import AssistantPendingCard from '@/components/assistant/AssistantPendingCard.vue';
 import DeviceTile from '@/components/tiles/DeviceTile.vue';
 import SceneChip from '@/components/tiles/SceneChip.vue';
 
 const SceneEditorSheet = defineAsyncComponent(
   () => import('@/components/controls/SceneEditorSheet.vue'),
 );
+import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
@@ -34,6 +36,7 @@ import {
 } from '@/utils/deviceMeta';
 
 const router = useRouter();
+const assistantStore = useAssistantStore();
 const connection = useConnectionStore();
 const roomsStore = useRoomsStore();
 const devicesStore = useDevicesStore();
@@ -185,6 +188,25 @@ const roomSummaries = computed<Record<string, string>>(() => {
       <ConnectionPill />
     </header>
 
+    <section
+      v-if="assistantStore.enabled && assistantStore.openPending.length"
+      class="pending-section"
+      aria-labelledby="home-pending-title"
+    >
+      <div class="section-head">
+        <h2 id="home-pending-title" class="section-title">待确认操作</h2>
+        <span class="section-hint">由 AI 管家提交，确认后立即执行</span>
+      </div>
+      <div class="pending-grid">
+        <AssistantPendingCard
+          v-for="item in assistantStore.openPending"
+          :key="item.id"
+          :pending="item"
+          compact
+        />
+      </div>
+    </section>
+
     <section aria-labelledby="home-scenes-title">
       <div class="section-head">
         <h2 id="home-scenes-title" class="section-title">常用场景</h2>
@@ -289,6 +311,11 @@ const roomSummaries = computed<Record<string, string>>(() => {
   gap: var(--space-1);
 }
 
+.env-chip span {
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
+}
+
 .section-head {
   display: flex;
   align-items: center;
@@ -298,18 +325,21 @@ const roomSummaries = computed<Record<string, string>>(() => {
 }
 
 .section-title {
-  font-size: 1.0625rem;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
 .section-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 var(--space-2);
   font-size: var(--text-xs);
+  line-height: 1.2;
   color: var(--color-accent-text);
   font-weight: 600;
+  text-box: trim-both cap alphabetic;
 }
 
 .section-hint {
@@ -319,6 +349,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
 
 .scene-row {
   display: flex;
+  align-items: center;
   gap: 10px;
   min-height: 48px;
   overflow-x: auto;
@@ -327,8 +358,8 @@ const roomSummaries = computed<Record<string, string>>(() => {
 
 @media (max-width: 639px) {
   .scene-row {
-    mask-image: linear-gradient(to right, #000 88%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, var(--color-ink) 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, var(--color-ink) 88%, transparent 100%);
     padding-right: 20px;
   }
 }
@@ -336,6 +367,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
 .scene-add-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: var(--touch-min);
   padding: 0 14px;
@@ -344,8 +376,14 @@ const roomSummaries = computed<Record<string, string>>(() => {
   background: var(--color-surface);
   color: var(--color-ink-muted);
   font-size: var(--text-sm);
+  line-height: 1.2;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.scene-add-chip span {
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .home-columns {
@@ -461,5 +499,11 @@ const roomSummaries = computed<Record<string, string>>(() => {
 .room-summary {
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
+}
+
+.pending-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-3);
 }
 </style>

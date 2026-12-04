@@ -162,8 +162,8 @@ async function restoreDefaultDisplay(): Promise<void> {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  padding: 10px 14px;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -181,6 +181,8 @@ async function restoreDefaultDisplay(): Promise<void> {
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--color-ink-muted);
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
   white-space: nowrap;
 }
 
@@ -188,19 +190,21 @@ async function restoreDefaultDisplay(): Promise<void> {
   max-width: 100%;
   min-width: 0;
   min-height: var(--touch-min);
-  padding: 0 12px;
+  padding: 10px 36px 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
+  background-color: var(--color-bg-subtle);
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
   cursor: pointer;
 }
 
 .meta-reset-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 12px;
   border-radius: var(--radius-pill);
@@ -209,6 +213,8 @@ async function restoreDefaultDisplay(): Promise<void> {
   color: var(--color-ink);
   font-size: var(--text-xs);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
   white-space: nowrap;
 }
 

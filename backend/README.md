@@ -46,6 +46,19 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 | `AUTOMATIONS_DIR` | (none) | extra folder with rule `*.py` files |
 | `AUTOMATIONS_RELOAD` | `false` | poll rule files for changes in development |
 | `AUTOMATIONS_TIMEOUT` | `30` | seconds per rule run |
+| `GEMINI_API_KEY` | (empty) | Google Gemini key; empty disables the assistant (all `/api/assistant/*` except `status` and `audio` answer 503 `assistant_disabled`); never logged |
+| `GEMINI_MODEL`, `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE` | `gemini-4-hydrogen`, `gemini-3.8-flash-tts`, `Kore` | model ids change often; update them if Google retires one |
+| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com` | tests point it at a fake |
+| `ASSISTANT_DAILY_REQUEST_LIMIT` | `500` | Gemini HTTP requests per local day (see AI assistant) |
+| `GEMINI_LIVE_MODEL`, `GEMINI_LIVE_FALLBACK_MODEL` | `gemini-4-live` (preview), `gemini-3.8-live` (stable) | Live voice models; the fallback is tried only when setup of the first fails |
+| `GEMINI_LIVE_URL` | `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent` | upstream Live endpoint; tests point it at a fake |
+| `GEMINI_LIVE_VOICE` | (empty) | optional prebuilt voice name (empty = model default) |
+| `LIVE_IDLE_TIMEOUT_S`, `LIVE_FIRST_SPEECH_S`, `LIVE_MAX_SESSION_S`, `LIVE_MAX_CONCURRENT` | `10`, `8`, `300`, `2` | idle end after the model finished, first-speech window after `ready`, session cap, concurrent sessions |
+| `ALLOWED_ORIGINS` | (empty) | extra browser Origins allowed on `/ws` and `/ws/assistant/live`, comma separated (e.g. `http://localhost:5173` for a dev server); see Live voice |
+| `LIVE_DAILY_SECONDS` | `3600` | live audio seconds per local day (see Live voice) |
+| `ASSISTANT_NAME`, `ASSISTANT_LANGUAGE` | `管家`, `zh-CN` | persona name, reply language |
+| `ASSISTANT_VOICE_MAX_BYTES` | `5242880` | cap of one voice upload |
+| `HUB_PUBLIC_URL` | (empty) | address home speakers use to reach this hub, e.g. `http://192.168.1.10:8007` |
 | `LOG_LEVEL`, `LOG_JSON` | `INFO`, `true` | logging |
 
 ## API
@@ -370,6 +383,182 @@ API: `GET /api/automations`, `POST /api/automations/{name}/enable|disable` (pers
 per run, and `{"type":"automation","change":"enabled","rule","enabled"}` on every enable/disable call (also when the state is unchanged).
 Disable everything with `AUTOMATIONS_ENABLED=false`. For tests, inject `clock=ManualClock(...)` into
 `AutomationEngine` and use `engine.fire_trigger(name)`, `engine.run_manual(name)`, `await engine.wait_idle()`.
+
+## AI assistant (Gemini)
+
+Setup: create a key at <https://aistudio.google.com/apikey>, put `GEMINI_API_KEY=...` in `.env`, restart. For playback on
+home speakers also set `HUB_PUBLIC_URL` to an address Home Assistant can reach (the speaker fetches a signed WAV url from
+it). The value must be `http(s)://host[:port][/prefix]` without credentials, query or fragment, otherwise a warning is logged
+at startup and speaker playback is disabled. Default models: `GEMINI_MODEL=gemini-4-hydrogen`, `GEMINI_TTS_MODEL=gemini-3.8-flash-tts`
+(voice `Kore`). Stable fallbacks: `gemini-3.5-flash-lite` for chat, `gemini-3.8-flash-lite-tts` for TTS
+(`gemini-2.5-flash-preview-tts` shuts down 2026-12-18). Model ids change often; update them when Google retires one.
+
+Policy (enforced in `app/assistant/tools.py`, not by the prompt alone):
+
+| Request | Result |
+|---|---|
+| `light` or `fan` device (any supported action) | runs directly (origin `ai:<user>`, `execute_guarded`) |
+| `switch` displayed as light / fan / purifier, action `turn_on` / `turn_off` / `toggle` only | runs directly |
+| run an existing scene | runs directly only if EVERY action in it is itself direct (rules above); otherwise a pending action |
+| any other device or action (other switch actions, climate, cover, media_player, ev_charger `set_current` / `set_duration_limit`, ...) | pending action, needs confirmation |
+| create / change / delete scene, schedule, scene auto-run | pending action, needs confirmation |
+| ev_charger `start` / `stop` / `schedule` | refused, also inside scenes and schedules |
+
+`display_as` alone never grants direct control: the real device type decides (cover, climate, media_player, ev_charger and
+unknown types are never direct). Tool results are returned to the model as untrusted data (typed field allowlists, URLs / IP
+addresses / MAC addresses / long token-like strings redacted recursively, activity results without chat excerpts or raw error
+text) and the system prompt states that only the user's own request authorises actions.
+
+Pending actions show the effective change (scene update: actions before -> after, auto-trigger diff or "保留现有自动触发"
+when the proposal omits `auto`, schedules referencing the scene). Edits are bound to a fingerprint of the target scene /
+schedule taken at proposal time; confirming runs under the scene/schedule edit lock and answers 409 `assistant_stale` if the
+target changed since. Confirm claims the action atomically in SQLite (`pending -> executing`), so it runs at most once;
+`executing` rows found after a restart become `interrupted` and are never replayed.
+
+Ownership (owner decision): pending actions are household-shared. Any authenticated user can confirm or reject any pending
+action, whoever caused it; conversations stay per user.
+
+Pending actions live 10 minutes (memory + SQLite) and are validated when proposed and again when confirmed.
+
+API (all need normal auth; errors are `{"code","message"}`: `assistant_disabled` 503, `assistant_quota` 429,
+`assistant_busy` 409 while the same user has a request running (the guard also covers TTS and speaker playback),
+`assistant_stale` 409 / `assistant_pending_expired` 410 on confirm, `assistant_auth` / `assistant_upstream` / `assistant_timeout` 502/504):
+
+- `GET /api/assistant/status` -> `{enabled, name, requests_today, daily_limit, speaker_playback}`
+- `POST /api/assistant/chat` `{conversation_id?, text, speak?, target?}` -> `{conversation_id, reply_text, actions_done[], pending[], audio_url?, played_on?, audio_error?, error?}`.
+  If a later Gemini call fails after actions already ran, the answer is still 200: `reply_text` is a short hub-generated
+  message, `actions_done` / `pending` are filled and `error: {code, message}` says what failed (executed actions are stored in
+  the conversation before every provider call). Function calls are dispatched only when Gemini finished normally.
+- `POST /api/assistant/voice?conversation_id=&speak=&target=` raw body, `Content-Type: audio/webm|ogg|wav|mp4`, max 5 MB (2 concurrent uploads, else 429; 30 s read deadline, else 408; nginx: `client_max_body_size 6m` on this exact location) -> same plus `transcript`
+  (Gemini reports it through a `report_transcript` tool call that is only offered for voice requests). Gemini officially
+  lists wav/ogg/mp3/flac; if it rejects the browser's webm, record as wav/ogg.
+- `POST /api/assistant/speak` `{text, target?}` -> `{audio_url, played_on?}`; `target` is a `media_player` alias (needs `HUB_PUBLIC_URL`, else 400 `assistant_no_public_url`)
+- `GET /api/assistant/audio/{id}?exp=&sig=` WAV (24 kHz mono), signed url (1 h) or normal auth; files older than 1 h and beyond 200 or 100 MB total are deleted (oldest first); a malformed `exp` / `sig` is 401
+- `GET|DELETE /api/assistant/conversations/{id}` (last 20 turns of at most 4 KB each, kept 7 days, per user; URLs / IPs / tokens are redacted before storing)
+- `GET /api/assistant/pending`, `POST /api/assistant/pending/{id}/confirm|reject` (WS `{"type":"assistant_pending","event":"created|confirmed|rejected|expired|failed","pending":{...}}`)
+- `GET /api/assistant/suggestions`, `POST .../suggestions/refresh`, `POST .../suggestions/{id}/accept|dismiss` (WS `{"type":"assistant_suggestions","count"}`).
+  A daily snapshot of local usage statistics is stored at 03:30 (`assistant_stats`, 90 days); suggestions are generated on refresh and every Sunday 04:00.
+
+Privacy: Gemini receives the user's text or audio, device aliases, names, rooms, types and key states, scenes, schedules,
+activity-log entries and sensor history that the model asks for, and (for suggestions) the aggregated usage statistics.
+Hub-supplied data never includes tokens, URLs, IPs, HA entity ids or options, or camera images (string values from devices,
+media titles, sensors and the activity log are redacted; see policy above). What the user types or says is sent as-is;
+stored conversation turns are redacted, but the reply returned to the client is the model's raw text. The API key is sent in the
+`x-goog-api-key` header only. Voice audio is sent to Gemini and not stored.
+
+Suggestions: accepting claims the row atomically (`new -> accepting`), so a double accept creates one item; refresh replaces
+only `new` rows in one transaction; accepted / dismissed rows are pruned after 30 days.
+
+Isolation: a failing assistant start (e.g. audio folder) is logged and disables the assistant only; maintenance steps run
+independently; shutdown stops the assistant scheduler and cancels in-flight jobs before services close. Playback errors have URLs
+and signatures stripped before logging, activity and API responses.
+
+Cost and quota: one unit is reserved atomically in SQLite before every outbound Gemini HTTP attempt (each tool round, retry,
+TTS call and suggestion refresh); when the reservation fails the request is refused with 429 `assistant_quota`. One chat with tools usually costs 2-4 requests.
+
+## Live voice (Gemini Live)
+
+Real-time voice conversation as an additional mode; push-to-talk REST voice and speaker TTS are unchanged. The hub proxies a
+client WebSocket to the Gemini Live WebSocket (server to server; the key is sent in the `x-goog-api-key` header and never
+reaches the browser). Live audio plays only on the device that started the session; speakers stay for announcements.
+
+Upstream (docs read 2026-12-03): endpoint `GEMINI_LIVE_URL`; first message `{"setup": {"model": "models/<id>", ...}}`;
+audio in `audio/pcm;rate=16000` (PCM16 LE), audio out 24 kHz PCM16; the hub sends setup with `responseModalities: ["AUDIO"]`,
+the system prompt of the chat assistant (live variant), the same tool declarations (all `behavior: BLOCKING`, so the model
+waits for results), `inputAudioTranscription` / `outputAudioTranscription`, automatic VAD with `START_OF_ACTIVITY_INTERRUPTS`
+(barge-in) and `contextWindowCompression.slidingWindow`. `thinkingConfig` is not sent (fast mode; `gemini-3.8-live` rejects it).
+Tool calls run through the same `AssistantTools` as chat (policy table above, origin `ai:<user>`, redaction); pending actions
+still need confirmation through `POST /api/assistant/pending/{id}/confirm|reject`. `goAway` ends the session with `max_duration`.
+
+Client endpoint `WS /ws/assistant/live`: same auth as `/ws` (`Authorization: Bearer` or `?token=`; unauthenticated is rejected
+before the handshake, HTTP 403). Nginx has its own `location = /ws/assistant/live` (upgrade headers, 15 min timeouts).
+
+Origin check (both `/ws` and `/ws/assistant/live`, before the handshake, HTTP 403 when it fails): a browser `Origin` must have
+the same host:port as the request `Host` or `X-Forwarded-Host` (nginx sets the latter to the client-visible host:port), or be
+listed in `ALLOWED_ORIGINS`. A request without `Origin` (non-browser client) must carry an explicit token (header or `?token=`);
+an ambient Tailscale identity alone is rejected. Exception: `AUTH_ENABLED=false`. A dev server on another port (Vite) must be
+listed in `ALLOWED_ORIGINS`.
+
+Client to hub:
+* first, text frame `{"type":"start","conversation_id"?,"room"?,"client_id"?}` (within 15 s, else `ended` `idle`; at most 8 sockets hub wide may wait
+  for `start`, more get `ended` `busy`). `client_id` (8-64 chars of `[A-Za-z0-9_-]`, ignored when invalid) names the device: a new session with the same authenticated user
+  AND the same `client_id` as a running one ends the old one with `ended` `replaced`, frees its slot first and then starts (it does not
+  count against `busy`; a different user or a missing `client_id` never replaces anything). `conversation_id` continues a stored conversation of this user (unknown id: `error` `assistant_conversation_not_found`, then `ended` `client`);
+  `room` is a room id and only adds "the user is in room X" to the prompt.
+* after `ready`: binary frames = raw PCM16 little endian, 16 kHz, mono mic audio (1 to 65536 bytes each, about 20-100 ms is
+  right; larger frames are dropped; audio faster than 1.5x real time is dropped). Use echo cancellation or a headset: the model hears what the speaker plays.
+* text frame `{"type":"text","text"}` (at most 4000 chars, at most 1 per second, else `error` `rate_limited`) sends typed input;
+  `{"type":"end"}` ends the session (also during setup). Text control frames over 16 KB are rejected (`error` `invalid_message`).
+  Binary frames before `ready` are dropped; typed text before `ready` is answered with `error` `not_ready`.
+
+Hub to client (text frames are JSON):
+* `{"type":"ready","model","conversation_id"}`: upstream is set up (`model` is the one actually used).
+* binary frame: model audio, raw PCM16 little endian, 24 kHz, mono.
+* `{"type":"transcript","role":"user"|"assistant","text","final"}`: `final:false` is an incremental piece to append to the
+  utterance in progress; `final:true` carries the complete text of the utterance and replaces the pieces (it is also what is stored).
+* `{"type":"interrupted"}`: the user barged in; flush queued playback now.
+* `{"type":"turn_complete"}`: the model finished its answer.
+* `{"type":"action","action":{...}}`: an executed device action, same shape as an `actions_done` item of `/chat`.
+* `{"type":"pending","pending":{...}}`: a pending action to confirm on screen, same shape as `/chat` `pending[]` items.
+* `{"type":"warning","code":"max_duration"|"quota","seconds_left"}`: sent once when 30 s are left, only for sessions longer than 60 s
+  (`quota` when the daily quota cut the session short). UI only: nothing is said to the model.
+* `{"type":"error","code","message"}`: not necessarily fatal; fatal ones are followed by `ended`.
+* `{"type":"ended","reason"}`, always the last message, then the hub closes the socket. Reasons: `idle` (no user activity (`voiceActivity`, input transcription, typed text) within `LIVE_FIRST_SPEECH_S` after `ready`, or no activity for
+  `LIVE_IDLE_TIMEOUT_S` while the model is silent and no tool runs), `farewell` (the model called the Live-only tool `end_session` because the user
+  clearly said goodbye; the session ends at the next `turn_complete`, at the latest 8 s after the tool response), `replaced` (same device started a new session), `max_duration` (`LIVE_MAX_SESSION_S` or upstream `goAway`),
+  `quota` (daily live seconds used up, or fewer than 5 s left), `client` (client left / `end` / bad conversation),
+  `upstream_error` (cannot reach or lost Gemini; the fallback model failed too), `unavailable` (assistant disabled
+  (empty `GEMINI_API_KEY`) or failed to start, or hub shutdown), `busy` (`LIVE_MAX_CONCURRENT` sessions already running).
+
+Conversation continuation: `conversation_id` continues the stored conversation (new turns are appended), but the stored history
+is NOT sent to Gemini: `setup.historyConfig.initialHistoryInClientContent` is documented in the API reference only, without a
+per-model support statement, so a resumed Live session starts without the earlier context. Revisit when Google documents it.
+
+Goodbye: the live prompt tells the model to say the goodbye first, call `end_session`, then say nothing; the tool response is
+`{"ok":true,"note":"会话即将结束，不要再说话。"}`. Model output after the call is not filtered (it passes to the client and is
+stored); the prompt and the tool note prevent repeated goodbyes. The session ends at the next `turn_complete` or 8 s after the response.
+
+Utterance boundaries: a user utterance is finalized (`final:true`, stored) when Gemini reports `voiceActivity` `ACTIVITY_START`
+of the next one, at `turn_complete`, before a typed text, or at the end of the session; never because the model started to answer.
+The idle timer counts user transcription, `voiceActivity`, tool calls and model output; "model is speaking" stops suppressing it
+after 10 s without model output.
+
+Robustness: tool calls run in hub-owned tasks. Once dispatched they run to completion (origin `ai:`, persistence, audit)
+even after a barge-in, `toolCallCancellation` or a disconnect; only calls not yet started are cancelled, and the response
+of a cancelled id is not sent. Every other id gets exactly one response (calls with a missing, oversized or duplicate id are
+dropped; at most 8 calls per message and 60 per session, the rest answered with an error). One absolute deadline (reservation
+time plus granted seconds) covers setup, fallback, `ready` and streaming. The fallback model is used only when the model id is
+the problem (HTTP 400/404 on the handshake, a setup error message, close or timeout after the handshake); 401/403/429/5xx,
+network errors and redirects end the session with `upstream_error`. Redirects are never followed (the key goes to
+`GEMINI_LIVE_URL` only). The quota is reserved by a hub-owned task under the session id and settled by that id at teardown.
+Teardown order: tasks, upstream socket, quota, concurrency slot, storage, then the client under one 5 s deadline. Shutdown stops
+admitting sessions and waits up to 10 s for running ones.
+
+Run uvicorn with a small WebSocket message limit; the Dockerfile sets `UVICORN_WS_MAX_SIZE=1048576` and
+`UVICORN_WS_MAX_QUEUE=8` (the same as `--ws-max-size 1048576 --ws-max-queue 8`; all `/ws` client messages are tiny JSON).
+
+Persistence: final user and assistant transcripts are appended atomically to the conversation (redacted like chat, 20 turns,
+4 KB each; a concurrent Live session does not lose turns, a failed write is retried at the next checkpoint) at every
+`turn_complete` and at the end; an activity entry (kind `assistant`, action `live`) is written when the session ends.
+
+Quota: at `start` the hub atomically reserves `min(LIVE_MAX_SESSION_S, seconds left today)` of `LIVE_DAILY_SECONDS` in SQLite
+(`assistant_live_usage`); the session cannot outlast the reservation (`quota` when it was cut short); at close the unused part
+is refunded. Counted from reservation to close, in whole seconds, per local day. This is separate from the request quota: when live seconds are used up (`ended` `quota`) push-to-talk REST voice and chat keep working under their own request quota (`ASSISTANT_DAILY_REQUEST_LIMIT`).
+
+Wake word: a separate detector (not part of the hub) calls `POST /api/assistant/live/wake` with `{"room"?: str, "terminal"?: str}`
+(each at most 64 chars; same normal auth; 503 `assistant_disabled` when the assistant is off; 429 `assistant_wake_rate_limited`
+when the same room+terminal woke less than 3 s ago, when one credential (token name) sent 20 wakes in 60 s, or when the hub got
+60 wakes in 60 s; the recent-target memory is capped at 256 entries, oldest dropped first) and gets `{"ok":true,"clients":<connected UIs>}`. The hub broadcasts
+`{"type":"assistant.wake","room","terminal"}` on `/ws`; a UI whose room / terminal matches opens its own Live session (the
+hub never opens a microphone). Use a per-device token for the detector (not an admin token): issue it with
+`.venv/bin/python -m app.tools.device_tokens create wakeword-kitchen` (or `POST /api/tokens` with an admin token, see "Device pairing")
+and revoke it by id if the device is lost. Decision (single household): any authenticated token may wake any room or terminal;
+tokens are not bound to targets. A wake is only a hint broadcast to the UIs; each UI decides whether to open a session.
+
+```bash
+curl -sS -X POST http://hub:8000/api/assistant/live/wake -H "Authorization: Bearer $WAKE_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"room":"living_room","terminal":"kitchen-tablet"}'
+```
 
 ## Tools and tests
 

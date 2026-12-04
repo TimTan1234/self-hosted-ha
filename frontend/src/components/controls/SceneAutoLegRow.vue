@@ -322,12 +322,18 @@ const currentForMinutes = computed(() =>
 .leg-input {
   width: 100%;
   min-height: max(44px, var(--touch-min));
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
+  background-color: var(--color-surface);
   color: var(--color-ink);
-  font-size: max(1rem, 0.9375em);
+  font-size: var(--text-base);
+  line-height: 1.25;
+}
+
+.leg-select {
+  padding: 10px 36px 10px 12px;
+  line-height: 1.2;
 }
 
 .auto-leg[data-invalid='true'] .leg-select,

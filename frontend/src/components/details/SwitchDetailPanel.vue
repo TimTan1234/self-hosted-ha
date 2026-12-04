@@ -152,7 +152,7 @@ const toggleLabel = computed(() =>
   place-items: center;
   width: 60px;
   height: 60px;
-  border-radius: 16px;
+  border-radius: var(--radius-md);
   background: var(--color-bg-subtle);
   color: var(--color-ink-muted);
 }
@@ -188,6 +188,11 @@ const toggleLabel = computed(() =>
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.primary-toggle > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .hero-power-btn {

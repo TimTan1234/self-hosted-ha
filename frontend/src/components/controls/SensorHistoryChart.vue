@@ -248,6 +248,9 @@ onUnmounted(() => {
 }
 
 .retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
@@ -255,6 +258,8 @@ onUnmounted(() => {
   background: var(--color-surface);
   color: var(--color-ink);
   font-size: var(--text-sm);
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .chart-host {

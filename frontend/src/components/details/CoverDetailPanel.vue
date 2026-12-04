@@ -170,7 +170,7 @@ function handlePosSend(val: number | [number, number]): void {
 
 .hero-readout {
   text-align: center;
-  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-size: clamp(1.5rem, 1rem + 2.5vw, 2.25rem);
   font-weight: 600;
   line-height: 1.1;
 }
@@ -188,6 +188,9 @@ function handlePosSend(val: number | [number, number]): void {
 }
 
 .preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
@@ -195,6 +198,8 @@ function handlePosSend(val: number | [number, number]): void {
   border: 1px solid var(--color-border);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .preset-btn[aria-pressed='true'] {
@@ -212,12 +217,17 @@ function handlePosSend(val: number | [number, number]): void {
 }
 
 .cover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: max(48px, var(--touch-min));
   border-radius: var(--radius-sm);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border-control);
   font-size: var(--text-base);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .cover-btn[aria-pressed='true'] {

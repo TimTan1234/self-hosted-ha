@@ -102,14 +102,19 @@ const sessionSummary = computed(() => {
 
 <style scoped>
 .charger-pill {
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
   background: var(--color-bg-subtle);
   color: var(--color-ink-muted);
   border: 1px solid var(--color-border);
   white-space: nowrap;
+  text-box: trim-both cap alphabetic;
 }
 
 .charger-pill[data-charging] {
@@ -126,7 +131,7 @@ const sessionSummary = computed(() => {
 
 .charger-sub {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-ink-subtle);
 }
 </style>

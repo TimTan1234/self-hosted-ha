@@ -269,7 +269,8 @@ async function restoreDefault(): Promise<void> {
   border: 1px solid var(--color-border-control);
   background: var(--color-bg-subtle);
   color: var(--color-ink);
-  font-size: max(1rem, 1em);
+  font-size: var(--text-base);
+  line-height: 1.25;
 }
 
 .field-input[aria-invalid='true'] {
@@ -290,6 +291,9 @@ async function restoreDefault(): Promise<void> {
 }
 
 .restore-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 8px 14px;
   border-radius: var(--radius-sm);
@@ -298,12 +302,15 @@ async function restoreDefault(): Promise<void> {
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
   text-align: center;
+  text-box: trim-both cap alphabetic;
   overflow-wrap: anywhere;
 }
 
 .primary-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }
@@ -318,6 +325,8 @@ async function restoreDefault(): Promise<void> {
   border-radius: var(--radius-pill);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .ghost-btn {

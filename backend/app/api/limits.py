@@ -1,4 +1,4 @@
-"""Request body cap for JSON API routes (everything under /api except the wallpaper upload)."""
+"""Request body cap for JSON API routes (everything under /api except the wallpaper and assistant voice uploads)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ class BodyLimitMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
-        if scope["type"] != "http" or not path.startswith("/api") or (scope["method"] == "POST" and path == "/api/wallpapers"):
+        if scope["type"] != "http" or not path.startswith("/api") or (scope["method"] == "POST" and path in {"/api/wallpapers", "/api/assistant/voice"}):
             await self.app(scope, receive, send)
             return
         headers = dict(scope["headers"])

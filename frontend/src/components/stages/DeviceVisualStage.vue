@@ -163,7 +163,7 @@ const applianceCaption = computed(() =>
 }
 
 .hw-stage-appliance[data-display-as='heater'] .appliance-medallion[data-on] {
-  background: rgba(242, 168, 67, 0.16);
+  background: var(--color-warm-soft);
 }
 
 .hw-stage-caption {
@@ -171,10 +171,15 @@ const applianceCaption = computed(() =>
   left: 12px;
   bottom: 10px;
   z-index: 2;
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-xs);
+  line-height: 1.2;
   color: #e5ddd2;
   background: rgba(16, 14, 12, 0.72);
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
+  text-box: trim-both cap alphabetic;
 }
 </style>

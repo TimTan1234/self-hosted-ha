@@ -411,10 +411,14 @@ function isDurationSelected(hours: number): boolean {
 .seg-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
 .seg-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -422,6 +426,8 @@ function isDurationSelected(hours: number): boolean {
   border: 1px solid var(--color-border);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .seg-pill[aria-pressed='true'] {
@@ -449,6 +455,9 @@ function isDurationSelected(hours: number): boolean {
 }
 
 .cancel-sched-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
   padding: 0 12px;
   border-radius: var(--radius-pill);
@@ -457,6 +466,8 @@ function isDurationSelected(hours: number): boolean {
   color: var(--color-danger);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .schedule-controls {
@@ -474,20 +485,26 @@ function isDurationSelected(hours: number): boolean {
 
 .custom-delay-label {
   font-size: var(--text-xs);
+  line-height: 1.2;
   color: var(--color-ink-muted);
+  text-box: trim-both cap alphabetic;
 }
 
 .delay-input {
   width: 88px;
   min-height: var(--touch-min);
-  padding: 0 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
   background: var(--color-surface);
   font-size: var(--text-sm);
+  line-height: 1.25;
 }
 
 .delay-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 16px;
   border-radius: var(--radius-pill);
@@ -496,6 +513,8 @@ function isDurationSelected(hours: number): boolean {
   color: var(--color-accent-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .console-link {

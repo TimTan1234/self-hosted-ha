@@ -153,7 +153,7 @@ const statusText = computed(() => {
   align-items: stretch;
   height: 8px;
   margin-top: 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-pill);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border);
   overflow: hidden;
@@ -191,13 +191,18 @@ const statusText = computed(() => {
 }
 
 .cover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   border-radius: var(--radius-sm);
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
   color: var(--color-ink);
+  text-box: trim-both cap alphabetic;
 }
 
 .cover-btn:hover:not(:disabled) {

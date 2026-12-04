@@ -546,6 +546,11 @@ const caption = computed(() => {
   color: #e5ddd2;
   font-size: var(--text-xs);
   font-weight: 500;
+  line-height: 1.2;
+}
+
+.hw-model-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .hw-model-btn:hover {
@@ -566,16 +571,22 @@ const caption = computed(() => {
   left: 12px;
   bottom: 10px;
   z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: var(--text-xs);
+  line-height: 1.2;
   color: #e5ddd2;
   background: rgba(16, 14, 12, 0.68);
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
+  text-box: trim-both cap alphabetic;
 }
 
 .hw-picker-tray {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   padding: 10px 12px;
   border-radius: var(--radius-md);
@@ -585,6 +596,9 @@ const caption = computed(() => {
 
 .hw-picker-pill,
 .hw-picker-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -593,6 +607,8 @@ const caption = computed(() => {
   color: var(--color-ink);
   font-size: var(--text-xs);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .hw-picker-pill[aria-pressed='true'] {

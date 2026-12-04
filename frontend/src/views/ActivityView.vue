@@ -4,6 +4,7 @@ import { mdiRefresh } from '@mdi/js';
 import { formatErrorMessage, type ActivityItem } from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
+import { useMinBusy } from '@/composables/useMinBusy';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useActivityStore } from '@/stores/activity';
 import { useAutomationsStore } from '@/stores/automations';
@@ -14,6 +15,7 @@ import { useSchedulesStore } from '@/stores/schedules';
 import { formatActionChinese, formatDisplayAs } from '@/utils/deviceMeta';
 
 const activityStore = useActivityStore();
+const refreshBusy = useMinBusy(() => activityStore.loading);
 const automationsStore = useAutomationsStore();
 const devicesStore = useDevicesStore();
 const roomsStore = useRoomsStore();
@@ -22,6 +24,7 @@ const schedulesStore = useSchedulesStore();
 
 function formatSource(source: string): string {
   if (source.startsWith('user:')) return '你';
+  if (source.startsWith('ai:')) return 'AI 管家';
   if (source.startsWith('auto:')) return '自动触发';
   if (source.startsWith('scene:')) {
     const scId = source.slice(6);
@@ -95,6 +98,9 @@ function targetTitle(item: ActivityItem): string {
     const displayAs = typeof item.params?.display_as === 'string' ? item.params.display_as : '';
     return `${devName} · ${displayAs ? `显示为「${formatDisplayAs(displayAs)}」` : '恢复默认显示类型'}`;
   }
+  if (item.kind === 'assistant') {
+    return item.message || 'AI 管家操作';
+  }
   if (item.kind === 'schedule' && item.action.startsWith('scene:')) {
     const scId = item.action.slice(6);
     const scName = scenesStore.scenes.find((s) => s.id === scId)?.name ?? scId;
@@ -148,12 +154,13 @@ onMounted(() => {
         <button
           type="button"
           class="refresh-btn"
-          :disabled="activityStore.loading"
+          :disabled="refreshBusy"
+          :aria-busy="refreshBusy"
           aria-label="刷新家庭动态"
           @click="refresh"
         >
-          <MdiIcon :path="mdiRefresh" :size="18" />
-          <span>{{ activityStore.loading ? '刷新中…' : '刷新' }}</span>
+          <span class="refresh-icon" :data-busy="refreshBusy"><MdiIcon :path="mdiRefresh" :size="18" /></span>
+          <span>刷新</span>
         </button>
       </div>
     </header>
@@ -239,9 +246,14 @@ onMounted(() => {
   gap: var(--space-2);
 }
 
+.head-right :deep(.conn-pill) {
+  min-height: var(--touch-min);
+}
+
 .refresh-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: var(--touch-min);
   padding: 0 14px;
@@ -249,6 +261,11 @@ onMounted(() => {
   border: 1px solid var(--color-border-control);
   background: var(--color-surface);
   font-size: var(--text-sm);
+  line-height: 1.2;
+}
+
+.refresh-btn > span:last-child {
+  text-box: trim-both cap alphabetic;
 }
 
 .refresh-btn:disabled {
@@ -309,6 +326,7 @@ onMounted(() => {
   margin-top: 2px;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
@@ -324,14 +342,19 @@ onMounted(() => {
 }
 
 .entry-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: var(--text-xs);
   font-weight: 600;
-  padding: 3px 10px;
+  line-height: 1.2;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
   background: var(--color-danger-soft);
   color: var(--color-danger);
   white-space: nowrap;
   flex-shrink: 0;
+  text-box: trim-both cap alphabetic;
 }
 
 .error-banner {
@@ -349,6 +372,9 @@ onMounted(() => {
 }
 
 .retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
@@ -357,6 +383,8 @@ onMounted(() => {
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .empty-note {

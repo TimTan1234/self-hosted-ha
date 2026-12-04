@@ -515,16 +515,20 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
 .setting-label {
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .mode-group {
   display: inline-flex;
+  align-items: center;
   gap: 8px;
 }
 
 .seg-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: 52px;
   padding: 0 18px;
@@ -534,6 +538,11 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+}
+
+.seg-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .seg-btn[aria-pressed='true'] {
@@ -546,21 +555,26 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
 .num-input {
   width: 112px;
   min-height: 52px;
-  padding: 8px 12px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
   background: var(--color-bg-subtle);
   color: var(--color-ink);
   font-size: var(--text-base);
+  line-height: 1.25;
 }
 
 .preset-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
 .preset-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 44px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -569,6 +583,8 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
   color: var(--color-ink);
   font-size: var(--text-xs);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .preset-pill[aria-pressed='true'] {
@@ -657,6 +673,7 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
 .upload-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   min-height: 52px;
   padding: 0 18px;
@@ -666,6 +683,11 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
   color: var(--color-accent-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.upload-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .upload-btn:disabled {
@@ -723,7 +745,7 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
   aspect-ratio: 16 / 10;
   padding: 0;
   border: none;
-  background: #141210;
+  background: var(--raw-dark-bg);
   overflow: hidden;
 }
 
@@ -776,7 +798,7 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
 }
 
 .wp-spec {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-ink-muted);
 }
 
@@ -800,17 +822,23 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
 .sheet-foot {
   margin-top: 16px;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
 }
 
 .done-btn,
 .ghost-btn,
 .danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 52px;
   padding: 0 22px;
   border-radius: var(--radius-pill);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .done-btn {
@@ -849,6 +877,7 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
 .confirm-actions {
   margin-top: 20px;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 10px;
 }

@@ -35,6 +35,8 @@
     --raw-dark-overlay: rgba(10, 9, 8, 0.72);
     --raw-dark-shadow-tile: 0 8px 24px -8px rgba(0, 0, 0, 0.45);
     --raw-dark-shadow-sheet: 0 20px 48px -12px rgba(0, 0, 0, 0.65);
+    --raw-dark-shadow-control: 0 2px 8px rgba(0, 0, 0, 0.35);
+    --raw-dark-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23B8AEA1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 
     /* Raw light palette — Warm Oat Stoneware */
     --raw-light-bg: #F3EFE7;
@@ -65,6 +67,8 @@
     --raw-light-overlay: rgba(28, 25, 22, 0.48);
     --raw-light-shadow-tile: 0 8px 20px -10px rgba(28, 25, 22, 0.16);
     --raw-light-shadow-sheet: 0 20px 44px -14px rgba(28, 25, 22, 0.24);
+    --raw-light-shadow-control: 0 2px 6px -2px rgba(28, 25, 22, 0.16);
+    --raw-light-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23574F46' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 
     /* Semantic colors — light default + media fallback */
     --color-bg: var(--raw-light-bg);
@@ -95,9 +99,20 @@
     --color-overlay: var(--raw-light-overlay);
     --shadow-tile-active: var(--raw-light-shadow-tile);
     --shadow-sheet: var(--raw-light-shadow-sheet);
+    --shadow-control: var(--raw-light-shadow-control);
+    --select-chevron: var(--raw-light-select-chevron);
 
     --color-scrollbar-track: var(--raw-light-bg-subtle);
     --color-scrollbar-thumb: var(--raw-light-border-control);
+
+    /* Kiosk screensaver & night mode */
+    --kiosk-night-ink: #c98c5a;
+    --kiosk-night-ink-muted: #a67652;
+    --kiosk-night-ink-soft: #b07a4f;
+    --kiosk-night-border: rgba(201, 140, 90, 0.22);
+    --kiosk-night-surface: rgba(28, 21, 16, 0.55);
+    --kiosk-night-btn-border: rgba(166, 118, 82, 0.35);
+    --kiosk-wallpaper-shadow: 0 2px 16px rgba(0, 0, 0, 0.5);
 
     /* Typography */
     --font-sans: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -173,10 +188,8 @@
 
   :root:has(> head > meta[name="color-scheme"][content="dark"]) {
     color-scheme: dark;
-  }
-
-  :root:has(> head > meta[name="color-scheme"][content="light"]) {
-    color-scheme: light;
+    --shadow-control: var(--raw-dark-shadow-control);
+    --select-chevron: var(--raw-dark-select-chevron);
   }
 
   @media (prefers-color-scheme: dark) {
@@ -209,9 +222,20 @@
       --color-overlay: var(--raw-dark-overlay);
       --shadow-tile-active: var(--raw-dark-shadow-tile);
       --shadow-sheet: var(--raw-dark-shadow-sheet);
+      --shadow-control: var(--raw-dark-shadow-control);
       --color-scrollbar-track: var(--raw-dark-bg-subtle);
       --color-scrollbar-thumb: var(--raw-dark-border-control);
     }
+
+    :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) {
+      --select-chevron: var(--raw-dark-select-chevron);
+    }
+  }
+
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+    --shadow-control: var(--raw-light-shadow-control);
+    --select-chevron: var(--raw-light-select-chevron);
   }
 
   @supports (color: light-dark(white, black)) {
@@ -278,6 +302,8 @@
     --color-overlay: var(--raw-dark-overlay);
     --shadow-tile-active: var(--raw-dark-shadow-tile);
     --shadow-sheet: var(--raw-dark-shadow-sheet);
+    --shadow-control: var(--raw-dark-shadow-control);
+    --select-chevron: var(--raw-dark-select-chevron);
     --color-scrollbar-track: var(--raw-dark-bg-subtle);
     --color-scrollbar-thumb: var(--raw-dark-border-control);
   }
@@ -312,6 +338,8 @@
     --color-overlay: var(--raw-light-overlay);
     --shadow-tile-active: var(--raw-light-shadow-tile);
     --shadow-sheet: var(--raw-light-shadow-sheet);
+    --shadow-control: var(--raw-light-shadow-control);
+    --select-chevron: var(--raw-light-select-chevron);
     --color-scrollbar-track: var(--raw-light-bg-subtle);
     --color-scrollbar-thumb: var(--raw-light-border-control);
   }

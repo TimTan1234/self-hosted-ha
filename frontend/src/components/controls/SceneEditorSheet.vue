@@ -923,7 +923,8 @@ async function submitScene(): Promise<void> {
   border: 1px solid var(--color-border-control);
   background: var(--color-bg-subtle);
   color: var(--color-ink);
-  font-size: max(1rem, 1em);
+  font-size: var(--text-base);
+  line-height: 1.25;
 }
 
 .icon-fieldset {
@@ -944,6 +945,7 @@ async function submitScene(): Promise<void> {
 .icon-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: var(--touch-min);
   padding: 0 12px;
@@ -952,6 +954,11 @@ async function submitScene(): Promise<void> {
   background: var(--color-bg-subtle);
   font-size: var(--text-xs);
   font-weight: 500;
+  line-height: 1.2;
+}
+
+.icon-pill > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .icon-pill[aria-pressed='true'] {
@@ -977,6 +984,7 @@ async function submitScene(): Promise<void> {
 .add-action-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   min-height: var(--touch-min);
   padding: 0 12px;
@@ -985,6 +993,11 @@ async function submitScene(): Promise<void> {
   background: var(--color-surface);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.add-action-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .action-rows {
@@ -1062,6 +1075,7 @@ async function submitScene(): Promise<void> {
 
 .footer-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }
@@ -1076,6 +1090,8 @@ async function submitScene(): Promise<void> {
   border-radius: var(--radius-pill);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .ghost-btn {
@@ -1217,6 +1233,7 @@ async function submitScene(): Promise<void> {
 .between-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3);
 }
 
@@ -1231,26 +1248,33 @@ async function submitScene(): Promise<void> {
 .time-input,
 .cooldown-input {
   min-height: max(44px, var(--touch-min));
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
   background: var(--color-bg-subtle);
   color: var(--color-ink);
-  font-size: max(1rem, 0.9375em);
+  font-size: var(--text-base);
+  line-height: 1.25;
 }
 
 .day-presets {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 
 .mini-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
   padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
   background: var(--color-bg-subtle);
   font-size: var(--text-xs);
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .weekday-grid {
@@ -1260,12 +1284,17 @@ async function submitScene(): Promise<void> {
 }
 
 .day-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
   background: var(--color-bg-subtle);
   font-size: var(--text-xs);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .day-btn[aria-pressed='true'] {
@@ -1292,6 +1321,9 @@ async function submitScene(): Promise<void> {
 }
 
 .clear-auto-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 12px;
   border-radius: var(--radius-pill);
@@ -1300,6 +1332,8 @@ async function submitScene(): Promise<void> {
   color: var(--color-danger);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .auto-cleared-hint {

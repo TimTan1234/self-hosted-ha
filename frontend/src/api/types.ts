@@ -6,6 +6,7 @@ export type DeviceType =
   | 'fan'
   | 'sensor'
   | 'binary_sensor'
+  | 'media_player'
   | 'ev_charger'
   | 'vehicle'
   | (string & {});
@@ -513,6 +514,148 @@ export interface AdminMetrics {
   rule_durations: AdminRuleDuration[];
 }
 
+export interface AssistantStatus {
+  enabled: boolean;
+  name: string;
+  requests_today: number;
+  daily_limit: number;
+  speaker_playback: boolean;
+}
+
+export interface AssistantActionDone {
+  alias?: string;
+  action?: string;
+  params?: Record<string, unknown>;
+  scene?: string;
+  name?: string;
+  ok: boolean;
+  message?: string | null;
+}
+
+export type AssistantPendingStatus =
+  | 'pending'
+  | 'executing'
+  | 'confirmed'
+  | 'rejected'
+  | 'expired'
+  | 'failed'
+  | 'interrupted';
+
+export interface AssistantPendingItem {
+  id: string;
+  kind: string;
+  summary: string;
+  status: AssistantPendingStatus;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface AssistantInlineError {
+  code: string;
+  message: string;
+}
+
+export interface AssistantChatResponse {
+  conversation_id: string;
+  reply_text: string;
+  actions_done: AssistantActionDone[];
+  pending: AssistantPendingItem[];
+  audio_url?: string;
+  played_on?: string;
+  audio_error?: AssistantInlineError;
+  error?: AssistantInlineError;
+}
+
+export interface AssistantVoiceResponse extends AssistantChatResponse {
+  transcript: string | null;
+}
+
+export interface AssistantPendingConfirmResponse {
+  ok: boolean;
+  pending: AssistantPendingItem;
+  result?: unknown;
+}
+
+export interface AssistantPendingRejectResponse {
+  ok: boolean;
+  pending: AssistantPendingItem;
+}
+
+export interface AssistantSuggestion {
+  id: string;
+  kind: 'scene' | 'schedule' | 'auto' | string;
+  title: string;
+  reason: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AssistantAcceptSuggestionResponse {
+  ok: boolean;
+  kind: 'scene' | 'schedule' | 'auto' | string;
+  created: Scene | WeeklySchedule;
+}
+
+export interface WsAssistantPendingMessage {
+  type: 'assistant_pending';
+  event: string;
+  pending: AssistantPendingItem;
+}
+
+export interface WsAssistantSuggestionsMessage {
+  type: 'assistant_suggestions';
+  count: number;
+}
+
+export interface WsAssistantWakeMessage {
+  type: 'assistant.wake';
+  room: string | null;
+  terminal: string | null;
+}
+
+export type LiveEndReason =
+  | 'idle'
+  | 'farewell'
+  | 'replaced'
+  | 'max_duration'
+  | 'quota'
+  | 'busy'
+  | 'unavailable'
+  | 'upstream_error'
+  | 'client';
+
+export interface LiveClientStartMessage {
+  type: 'start';
+  conversation_id?: string;
+  room?: string;
+  client_id?: string;
+}
+
+export interface LiveClientTextMessage {
+  type: 'text';
+  text: string;
+}
+
+export interface LiveClientEndMessage {
+  type: 'end';
+}
+
+export type LiveClientMessage =
+  | LiveClientStartMessage
+  | LiveClientTextMessage
+  | LiveClientEndMessage;
+
+export type LiveServerMessage =
+  | { type: 'ready'; model: string; conversation_id: string }
+  | { type: 'transcript'; role: 'user' | 'assistant'; text: string; final: boolean }
+  | { type: 'interrupted' }
+  | { type: 'turn_complete' }
+  | { type: 'action'; action: AssistantActionDone }
+  | { type: 'pending'; pending: AssistantPendingItem }
+  | { type: 'warning'; code: 'max_duration' | 'quota' | string; seconds_left: number }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'ended'; reason: LiveEndReason | string };
+
 export type WsServerMessage =
   | WsSnapshotMessage
   | WsDeviceUpdateMessage
@@ -524,7 +667,10 @@ export type WsServerMessage =
   | WsAutomationMessage
   | WsScenesMessage
   | WsSchedulesMessage
-  | WsKioskMessage;
+  | WsKioskMessage
+  | WsAssistantPendingMessage
+  | WsAssistantSuggestionsMessage
+  | WsAssistantWakeMessage;
 
 export interface WsActionRequest {
   type: 'action';

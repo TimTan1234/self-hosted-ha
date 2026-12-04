@@ -305,11 +305,16 @@ function pickScene(sceneId: string): void {
 }
 
 .current-tag {
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .option-grid {
@@ -341,7 +346,7 @@ function pickScene(sceneId: string): void {
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   background: var(--color-bg-subtle);
   color: var(--color-accent-text);
   flex-shrink: 0;

@@ -5,6 +5,7 @@ import {
   mdiClockOutline,
   mdiClose,
   mdiHomeOutline,
+  mdiMicrophoneOutline,
   mdiPencilOutline,
   mdiPlus,
   mdiPower,
@@ -21,6 +22,7 @@ import {
 import { ApiHttpError } from '@/api/http';
 import type { Device, KioskLayoutPayload, KioskReading, KioskScreensaverConfig } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
+import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useKioskStore } from '@/stores/kiosk';
@@ -65,6 +67,7 @@ const props = defineProps<{
 const route = useRoute();
 const router = useRouter();
 const ui = useUiStore();
+const assistantStore = useAssistantStore();
 const connection = useConnectionStore();
 const roomsStore = useRoomsStore();
 const devicesStore = useDevicesStore();
@@ -678,6 +681,24 @@ onUnmounted(() => {
             <MdiIcon :path="mdiPower" :size="24" />
             <span>本房间全关</span>
           </button>
+
+          <button
+            v-if="!editMode && assistantStore.enabled"
+            type="button"
+            class="kiosk-scene-btn kiosk-assistant-btn"
+            :data-live="assistantStore.liveActive || undefined"
+            @click="
+              assistantStore.liveActive
+                ? assistantStore.stopLive()
+                : assistantStore.openPanelAndStartLive(roomId)
+            "
+          >
+            <MdiIcon :path="mdiMicrophoneOutline" :size="24" />
+            <span>{{ assistantStore.liveActive ? '结束对话' : `问${assistantStore.name}` }}</span>
+            <span v-if="assistantStore.openPending.length" class="kiosk-pending-pill tabular-nums">
+              {{ assistantStore.openPending.length }} 待确认
+            </span>
+          </button>
         </div>
       </aside>
 
@@ -835,11 +856,7 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <p v-if="!editMode && tileEntries.length" class="kiosk-hint">
-          <span>轻触开关</span>
-          <span>长按进入详细调节</span>
-        </p>
-        <p v-else-if="editMode" class="kiosk-hint">
+        <p v-if="editMode" class="kiosk-hint">
           <span>拖动设备方块可调整排序</span>
         </p>
       </section>
@@ -1006,7 +1023,7 @@ onUnmounted(() => {
 }
 
 .room-name-text {
-  font-size: 1.25rem;
+  font-size: var(--text-base);
   font-weight: 500;
   color: var(--color-ink-muted);
   overflow-wrap: anywhere;
@@ -1024,7 +1041,12 @@ onUnmounted(() => {
   color: var(--color-ink-subtle);
   font-size: 1rem;
   font-weight: 500;
+  line-height: 1.2;
   flex-shrink: 0;
+}
+
+.kiosk-edit-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .kiosk-edit-btn:hover {
@@ -1034,13 +1056,13 @@ onUnmounted(() => {
 
 .ambient-date {
   margin-top: 24px;
-  font-size: 1.375rem;
+  font-size: var(--text-lg);
   color: var(--color-ink-muted);
 }
 
 .ambient-clock {
   margin-top: 6px;
-  font-size: clamp(4.25rem, 6.2vw, 6rem);
+  font-size: var(--text-kiosk-clock);
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.03em;
@@ -1066,7 +1088,7 @@ onUnmounted(() => {
 
 .is-edit .reading-cell {
   padding: 6px 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   outline: 1px dashed var(--color-border-control);
   outline-offset: 2px;
 }
@@ -1079,7 +1101,7 @@ onUnmounted(() => {
 }
 
 .reading-val small {
-  font-size: 1.125rem;
+  font-size: var(--text-base);
   font-weight: 400;
   color: var(--color-ink-muted);
   margin-left: 2px;
@@ -1108,7 +1130,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 1.125rem;
+  font-size: var(--text-base);
   color: var(--color-ink-muted);
 }
 
@@ -1139,16 +1161,21 @@ onUnmounted(() => {
   width: 100%;
   min-height: 76px;
   padding: 0 20px;
-  border-radius: 22px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-ink);
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 1.25rem;
+  font-size: var(--text-base);
   font-weight: 500;
+  line-height: 1.2;
   text-align: left;
+}
+
+.kiosk-scene-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .kiosk-scene-btn > :deep(svg) {
@@ -1177,7 +1204,7 @@ onUnmounted(() => {
 .is-edit .tile-icon {
   width: 52px;
   height: 52px;
-  border-radius: 16px;
+  border-radius: var(--radius-md);
 }
 
 .is-edit .ambient-date {
@@ -1211,6 +1238,40 @@ onUnmounted(() => {
 
 .kiosk-scene-btn.scene-all-off :deep(svg) {
   color: var(--color-ink-muted);
+}
+
+.kiosk-scene-btn.kiosk-assistant-btn {
+  grid-column: 1 / -1;
+  justify-content: center;
+  min-height: 68px;
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+
+.kiosk-scene-btn.kiosk-assistant-btn > :deep(svg) {
+  color: var(--color-accent-ink);
+}
+
+.kiosk-scene-btn.kiosk-assistant-btn[data-live] {
+  border-color: var(--color-ok);
+  background: var(--color-ok);
+  color: var(--color-accent-ink);
+}
+
+.kiosk-pending-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-accent-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .kiosk-scene-btn:disabled {
@@ -1250,7 +1311,7 @@ onUnmounted(() => {
 .tile-slot.is-drag-over {
   outline: 2px dashed var(--color-accent);
   outline-offset: 4px;
-  border-radius: 28px;
+  border-radius: var(--radius-xl);
 }
 
 .kiosk-tile {
@@ -1259,7 +1320,7 @@ onUnmounted(() => {
   width: 100%;
   min-height: 154px;
   padding: 26px 26px 24px;
-  border-radius: 28px;
+  border-radius: var(--radius-xl);
   border: 1px solid var(--color-border);
   background: var(--color-bg-subtle);
   color: var(--color-ink);
@@ -1298,7 +1359,7 @@ onUnmounted(() => {
 
 .tile-top-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
@@ -1306,7 +1367,7 @@ onUnmounted(() => {
 .tile-icon {
   width: 64px;
   height: 64px;
-  border-radius: 20px;
+  border-radius: var(--radius-md);
   display: grid;
   place-items: center;
   background: var(--color-surface);
@@ -1320,16 +1381,21 @@ onUnmounted(() => {
 }
 
 .tile-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 1rem;
+  line-height: 1.2;
   padding: 6px 14px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border-control);
   color: var(--color-ink-muted);
   white-space: nowrap;
+  text-box: trim-both cap alphabetic;
 }
 
 .kiosk-tile[data-on='true'] .tile-pill {
-  border-color: rgba(0, 0, 0, 0.08);
+  border-color: transparent;
   background: var(--tile-tint, var(--color-accent));
   color: var(--tile-pill-ink, var(--color-accent-ink));
   font-weight: 600;
@@ -1338,7 +1404,7 @@ onUnmounted(() => {
 .tile-name {
   margin-top: auto;
   padding-top: 14px;
-  font-size: 1.75rem;
+  font-size: var(--text-xl);
   font-weight: 500;
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -1346,7 +1412,7 @@ onUnmounted(() => {
 
 .tile-state {
   margin-top: 8px;
-  font-size: 1.25rem;
+  font-size: var(--text-base);
   color: var(--color-ink-subtle);
 }
 
@@ -1373,6 +1439,7 @@ onUnmounted(() => {
 .kiosk-hint {
   margin-top: 14px;
   display: flex;
+  align-items: center;
   gap: 24px;
   font-size: 1rem;
   color: var(--color-ink-subtle);
@@ -1408,23 +1475,28 @@ onUnmounted(() => {
   justify-content: center;
   gap: 8px;
   min-height: 52px;
-  border-radius: 28px;
+  border-radius: var(--radius-xl);
   border: 2px dashed var(--color-border-control);
   background: transparent;
   color: var(--color-accent-text);
   font-size: 1.1875rem;
   font-weight: 500;
+  line-height: 1.2;
+}
+
+.add-dashed > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .add-dashed.reading-add {
-  border-radius: 16px;
+  border-radius: var(--radius-md);
   font-size: 1rem;
   padding: 0 18px;
   align-self: center;
 }
 
 .add-dashed.scene-add {
-  border-radius: 22px;
+  border-radius: var(--radius-lg);
   min-height: 76px;
 }
 
@@ -1472,20 +1544,27 @@ onUnmounted(() => {
 }
 
 .editbar-title {
-  font-size: 1.0625rem;
+  font-size: var(--text-sm);
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
   margin-right: 4px;
   white-space: nowrap;
 }
 
 .bar-btn {
-  min-height: 52px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
   padding: 0 20px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border-control);
   background: transparent;
   color: var(--color-ink);
-  font-size: 1.0625rem;
+  font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
   white-space: nowrap;
 }
 
@@ -1540,6 +1619,7 @@ onUnmounted(() => {
 .confirm-actions {
   margin-top: 20px;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 10px;
 }

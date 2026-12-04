@@ -3,6 +3,14 @@ import type {
   ActionResult,
   ActivityItem,
   AdminMetrics,
+  AssistantAcceptSuggestionResponse,
+  AssistantChatResponse,
+  AssistantPendingConfirmResponse,
+  AssistantPendingItem,
+  AssistantPendingRejectResponse,
+  AssistantStatus,
+  AssistantSuggestion,
+  AssistantVoiceResponse,
   AutomationRule,
   AutomationRunResponse,
   Device,
@@ -37,15 +45,20 @@ export class ApiHttpError extends Error {
   }
 }
 
-function extractErrorMessage(parsed: unknown): { message?: string; detail?: unknown } {
+function extractErrorMessage(parsed: unknown): {
+  message?: string;
+  code?: string;
+  detail?: unknown;
+} {
   if (!parsed || typeof parsed !== 'object') {
     return { message: typeof parsed === 'string' && parsed ? parsed : undefined, detail: parsed };
   }
-  const obj = parsed as { detail?: unknown; message?: unknown };
+  const obj = parsed as { detail?: unknown; message?: unknown; code?: unknown };
   const rawDetail = 'detail' in obj ? obj.detail : obj;
+  const topCode = typeof obj.code === 'string' && obj.code ? obj.code : undefined;
 
   if (typeof rawDetail === 'string' && rawDetail) {
-    return { message: rawDetail, detail: rawDetail };
+    return { message: rawDetail, code: topCode, detail: rawDetail };
   }
   if (Array.isArray(rawDetail)) {
     const joined = rawDetail
@@ -56,18 +69,27 @@ function extractErrorMessage(parsed: unknown): { message?: string; detail?: unkn
       )
       .filter(Boolean)
       .join('；');
-    return { message: joined || undefined, detail: rawDetail };
+    return { message: joined || undefined, code: topCode, detail: rawDetail };
   }
   if (rawDetail && typeof rawDetail === 'object') {
     const msg = (rawDetail as { message?: unknown }).message;
+    const detailCode = (rawDetail as { code?: unknown }).code;
+    const code = (typeof detailCode === 'string' && detailCode ? detailCode : topCode) || undefined;
     if (typeof msg === 'string' && msg) {
-      return { message: msg, detail: rawDetail };
+      return { message: msg, code, detail: rawDetail };
+    }
+    if (code) {
+      return {
+        message: typeof obj.message === 'string' && obj.message ? obj.message : undefined,
+        code,
+        detail: rawDetail,
+      };
     }
   }
   if (typeof obj.message === 'string' && obj.message) {
-    return { message: obj.message, detail: rawDetail };
+    return { message: obj.message, code: topCode, detail: rawDetail };
   }
-  return { detail: rawDetail };
+  return { code: topCode, detail: rawDetail };
 }
 
 export interface ApiFetchOptions {
@@ -78,6 +100,7 @@ export interface ApiFetchOptions {
   suppressUnauthorizedHandler?: boolean;
   allowErrorStatuses?: number[];
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export async function apiFetch<T>(
@@ -108,7 +131,7 @@ export async function apiFetch<T>(
 
   const timeoutSignal =
     !options.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(15_000)
+      ? AbortSignal.timeout(options.timeoutMs ?? 15_000)
       : undefined;
 
   const response = await fetch(path, {
@@ -142,7 +165,7 @@ export async function apiFetch<T>(
     throw new ApiHttpError(
       response.status,
       extracted.message || `请求失败 (${response.status})`,
-      undefined,
+      extracted.code,
       extracted.detail,
     );
   }
@@ -424,10 +447,154 @@ export async function uploadWallpaper(
     throw new ApiHttpError(
       response.status,
       extracted.message || `上传失败 (${response.status})`,
-      undefined,
+      extracted.code,
       extracted.detail,
     );
   }
 
   return parsed as WallpaperItem;
+}
+
+export function getAssistantStatus(): Promise<AssistantStatus> {
+  return apiFetch<AssistantStatus>('/api/assistant/status');
+}
+
+export function postAssistantChat(body: {
+  conversation_id?: string | null;
+  text: string;
+  speak?: boolean;
+  target?: string | null;
+}): Promise<AssistantChatResponse> {
+  return apiFetch<AssistantChatResponse>('/api/assistant/chat', {
+    method: 'POST',
+    body: {
+      text: body.text,
+      speak: body.speak ?? false,
+      ...(body.conversation_id ? { conversation_id: body.conversation_id } : {}),
+      ...(body.target ? { target: body.target } : {}),
+    },
+    timeoutMs: 75_000,
+  });
+}
+
+export async function postAssistantVoice(
+  audio: Blob,
+  contentType: string,
+  options: {
+    conversation_id?: string | null;
+    speak?: boolean;
+    target?: string | null;
+    signal?: AbortSignal;
+  } = {},
+): Promise<AssistantVoiceResponse> {
+  const token = getToken();
+  if (!token) {
+    clearToken();
+    notifyUnauthorized();
+    throw new ApiHttpError(401, '缺少访问令牌');
+  }
+
+  const params = new URLSearchParams();
+  if (options.conversation_id) params.set('conversation_id', options.conversation_id);
+  params.set('speak', String(options.speak ?? true));
+  if (options.target) params.set('target', options.target);
+
+  const timeoutSignal =
+    !options.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(75_000)
+      : undefined;
+
+  const response = await fetch(`/api/assistant/voice?${params.toString()}`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'Content-Type': contentType,
+    },
+    body: audio,
+    signal: options.signal ?? timeoutSignal,
+  });
+
+  if (response.status === 401) {
+    clearToken();
+    notifyUnauthorized();
+    throw new ApiHttpError(401, '访问令牌无效或已过期', 'unauthorized');
+  }
+
+  const text = await response.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+
+  if (!response.ok) {
+    const extracted = extractErrorMessage(parsed);
+    throw new ApiHttpError(
+      response.status,
+      extracted.message || `语音发送失败 (${response.status})`,
+      extracted.code,
+      extracted.detail,
+    );
+  }
+
+  return parsed as AssistantVoiceResponse;
+}
+
+export function deleteAssistantConversation(conversationId: string): Promise<void> {
+  return apiFetch<void>(`/api/assistant/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function getAssistantPending(): Promise<AssistantPendingItem[]> {
+  return apiFetch<AssistantPendingItem[]>('/api/assistant/pending');
+}
+
+export function confirmAssistantPending(id: string): Promise<AssistantPendingConfirmResponse> {
+  return apiFetch<AssistantPendingConfirmResponse>(
+    `/api/assistant/pending/${encodeURIComponent(id)}/confirm`,
+    {
+      method: 'POST',
+      timeoutMs: 30_000,
+    },
+  );
+}
+
+export function rejectAssistantPending(id: string): Promise<AssistantPendingRejectResponse> {
+  return apiFetch<AssistantPendingRejectResponse>(
+    `/api/assistant/pending/${encodeURIComponent(id)}/reject`,
+    { method: 'POST' },
+  );
+}
+
+export function getAssistantSuggestions(): Promise<AssistantSuggestion[]> {
+  return apiFetch<AssistantSuggestion[]>('/api/assistant/suggestions');
+}
+
+export function refreshAssistantSuggestions(): Promise<AssistantSuggestion[]> {
+  return apiFetch<AssistantSuggestion[]>('/api/assistant/suggestions/refresh', {
+    method: 'POST',
+    timeoutMs: 90_000,
+  });
+}
+
+export function acceptAssistantSuggestion(id: string): Promise<AssistantAcceptSuggestionResponse> {
+  return apiFetch<AssistantAcceptSuggestionResponse>(
+    `/api/assistant/suggestions/${encodeURIComponent(id)}/accept`,
+    {
+      method: 'POST',
+      timeoutMs: 30_000,
+    },
+  );
+}
+
+export function dismissAssistantSuggestion(id: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(
+    `/api/assistant/suggestions/${encodeURIComponent(id)}/dismiss`,
+    { method: 'POST' },
+  );
 }

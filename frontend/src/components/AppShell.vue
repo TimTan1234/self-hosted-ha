@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import {
   mdiCogOutline,
   mdiCogSyncOutline,
+  mdiCreation,
   mdiFloorPlan,
   mdiHistory,
   mdiHomeOutline,
@@ -13,11 +14,13 @@ import {
   mdiWifiAlert,
   mdiWifiOff,
 } from '@mdi/js';
+import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useUiStore } from '@/stores/ui';
 import MdiIcon from './MdiIcon.vue';
 
 const route = useRoute();
+const assistantStore = useAssistantStore();
 const connection = useConnectionStore();
 const ui = useUiStore();
 
@@ -168,6 +171,20 @@ watch(
         <span>{{ item.label }}</span>
       </RouterLink>
     </nav>
+
+    <button
+      v-if="!hideChrome && !ui.kioskMode && assistantStore.enabled"
+      type="button"
+      class="assistant-fab"
+      :aria-label="`打开${assistantStore.name}`"
+      @click="assistantStore.openPanel()"
+    >
+      <MdiIcon :path="mdiCreation" :size="20" />
+      <span>{{ assistantStore.name }}</span>
+      <span v-if="assistantStore.openPending.length" class="fab-badge tabular-nums">
+        {{ assistantStore.openPending.length }}
+      </span>
+    </button>
   </div>
 </template>
 
@@ -262,6 +279,7 @@ watch(
 .banner-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-1);
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
@@ -270,6 +288,11 @@ watch(
   background: var(--color-surface-elevated);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.banner-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .bottom-tabbar {
@@ -294,9 +317,14 @@ watch(
   justify-content: center;
   gap: 2px;
   min-height: var(--touch-min);
-  font-size: 11px;
+  font-size: var(--text-xs);
+  line-height: 1.2;
   white-space: nowrap;
   color: var(--color-ink-muted);
+}
+
+.tab-link span {
+  text-box: trim-both cap alphabetic;
 }
 
 .tab-link[data-active] {
@@ -361,10 +389,17 @@ watch(
     gap: var(--space-3);
     min-height: var(--touch-min);
     padding: 0 var(--space-3);
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
+    line-height: 1.2;
     transition: background-color var(--duration-fast) var(--ease-out);
+  }
+
+  .rail-link span,
+  .rail-status span {
+    text-box: trim-both cap alphabetic;
   }
 
   .rail-link:hover {
@@ -386,6 +421,7 @@ watch(
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     font-size: var(--text-xs);
+    line-height: 1.2;
     background: var(--color-surface);
     border: 1px solid var(--color-border);
   }
@@ -412,5 +448,59 @@ watch(
   .app-shell.has-tabbar .main-content {
     padding: var(--space-6);
   }
+}
+
+.assistant-fab {
+  position: fixed;
+  right: max(var(--space-4), env(safe-area-inset-right, 0px));
+  bottom: calc(var(--tabbar-height) + var(--space-4) + env(safe-area-inset-bottom, 0px));
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: max(48px, var(--touch-min));
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  box-shadow: var(--shadow-sheet);
+}
+
+.assistant-fab > span {
+  text-box: trim-both cap alphabetic;
+}
+
+.assistant-fab:hover {
+  background: var(--color-accent-hover);
+}
+
+.fab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-accent-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+@media (min-width: 900px) {
+  .assistant-fab {
+    right: var(--space-6);
+    bottom: max(var(--space-6), env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.app-shell:not(.has-tabbar) .assistant-fab {
+  bottom: max(var(--space-4), env(safe-area-inset-bottom, 0px));
 }
 </style>

@@ -16,6 +16,7 @@ import {
 import type { ClimateDevice, Device, LightDevice, SensorDevice, WallpaperItem } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useWakeLock } from '@/composables/useWakeLock';
+import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useKioskStore } from '@/stores/kiosk';
@@ -29,6 +30,7 @@ const props = defineProps<{
 }>();
 
 const ui = useUiStore();
+const assistantStore = useAssistantStore();
 const roomsStore = useRoomsStore();
 const devicesStore = useDevicesStore();
 const connection = useConnectionStore();
@@ -213,9 +215,9 @@ function clearIdleTimer(): void {
 
 function resetIdleTimer(): void {
   clearIdleTimer();
-  if (ui.screensaverActive || kioskStore.editMode) return;
+  if (ui.screensaverActive || kioskStore.editMode || assistantStore.liveActive) return;
   idleTimer = setTimeout(() => {
-    if (kioskStore.editMode) return;
+    if (kioskStore.editMode || assistantStore.liveActive) return;
     now.value = new Date();
     ui.setScreensaverActive(true);
   }, effectiveIdleMs.value);
@@ -382,8 +384,8 @@ watch(
   { immediate: true },
 );
 
-watch([effectiveIdleMs, () => kioskStore.editMode], ([, isEditing]) => {
-  if (isEditing) {
+watch([effectiveIdleMs, () => kioskStore.editMode, () => assistantStore.liveActive], ([, isEditing, isLive]) => {
+  if (isEditing || isLive) {
     clearIdleTimer();
   } else {
     resetIdleTimer();
@@ -606,7 +608,7 @@ onUnmounted(() => {
 
 .kiosk-screensaver[data-night='true'] {
   background: #0b0908;
-  color: #c98c5a;
+  color: var(--kiosk-night-ink);
 }
 
 .kiosk-screensaver[data-mode='wallpaper'] {
@@ -653,7 +655,7 @@ onUnmounted(() => {
   border-radius: var(--radius-pill);
   background: rgba(15, 13, 11, 0.72);
   color: #e6a832;
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -663,11 +665,11 @@ onUnmounted(() => {
   bottom: max(48px, env(safe-area-inset-bottom, 48px));
   z-index: 2;
   color: #fbf4ea;
-  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.5);
+  text-shadow: var(--kiosk-wallpaper-shadow);
 }
 
 .wallpaper-time {
-  font-size: clamp(4.25rem, 7vw, 5.5rem);
+  font-size: var(--text-kiosk-clock);
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.03em;
@@ -675,9 +677,10 @@ onUnmounted(() => {
 
 .wallpaper-meta {
   margin-top: 12px;
-  font-size: 1.375rem;
+  font-size: var(--text-lg);
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 24px;
   color: #f1e6d8;
 }
@@ -725,35 +728,35 @@ onUnmounted(() => {
 }
 
 .kiosk-screensaver[data-night='true'] .screensaver-stage {
-  color: #c98c5a;
+  color: var(--kiosk-night-ink);
 }
 
 .kiosk-screensaver[data-night='true'] .screensaver-date,
 .kiosk-screensaver[data-night='true'] .screensaver-summary {
-  color: #a67652;
+  color: var(--kiosk-night-ink-muted);
 }
 
 .kiosk-screensaver[data-night='true'] .screensaver-clock {
-  font-size: clamp(5rem, 9vw, 8rem);
+  font-size: calc(var(--text-kiosk-clock) * 1.35);
   font-weight: 500;
-  color: #c98c5a;
+  color: var(--kiosk-night-ink);
 }
 
 .kiosk-screensaver[data-night='true'] .env-badge {
-  border-color: rgba(201, 140, 90, 0.22);
-  background: rgba(28, 21, 16, 0.55);
-  color: #b07a4f;
+  border-color: var(--kiosk-night-border);
+  background: var(--kiosk-night-surface);
+  color: var(--kiosk-night-ink-soft);
 }
 
 .kiosk-screensaver[data-night='true'] .env-badge strong,
 .kiosk-screensaver[data-night='true'] .hum-pair {
-  color: #c98c5a;
+  color: var(--kiosk-night-ink);
 }
 
 .kiosk-screensaver[data-night='true'] .drift-toggle-btn {
   opacity: 0.65;
-  color: #a67652;
-  border-color: rgba(166, 118, 82, 0.35);
+  color: var(--kiosk-night-ink-muted);
+  border-color: var(--kiosk-night-btn-border);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -790,13 +793,13 @@ onUnmounted(() => {
 }
 
 .screensaver-date {
-  font-size: 1.25rem;
+  font-size: var(--text-base);
   color: #c8bfb2;
   letter-spacing: 0.04em;
 }
 
 .screensaver-clock {
-  font-size: clamp(4.25rem, 8vw, 5.5rem);
+  font-size: var(--text-kiosk-clock);
   font-weight: 300;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -806,6 +809,7 @@ onUnmounted(() => {
 .screensaver-env {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: var(--space-3);
   margin-top: var(--space-2);
@@ -820,7 +824,8 @@ onUnmounted(() => {
   border: 1px solid #38322c;
   background: rgba(34, 31, 28, 0.78);
   color: #ede6dc;
-  font-size: 1.0625rem;
+  font-size: var(--text-sm);
+  line-height: 1.2;
 }
 
 .env-badge strong {
@@ -836,7 +841,7 @@ onUnmounted(() => {
 }
 
 .screensaver-summary {
-  font-size: 1rem;
+  font-size: var(--text-sm);
   color: #d2c8ba;
 }
 
@@ -849,7 +854,7 @@ onUnmounted(() => {
 
 .wake-hint {
   margin-top: var(--space-3);
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   color: #c8bfb2;
 }
 
@@ -875,6 +880,7 @@ onUnmounted(() => {
   color: #e5ddd2;
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
 }
 
 .drift-toggle-btn[aria-pressed='true'] {

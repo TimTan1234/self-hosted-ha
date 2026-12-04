@@ -17,6 +17,7 @@ from app.core.db import Database, log_activity_bounded
 from app.core.event_bus import EventBus
 from app.core.ha_client import HACommandError, HAConnectionError, HAError, HATimeoutError
 from app.core.mapper import DeviceMapper, SceneConfig
+from app.core.redact import redact_text
 from app.drivers.base import DriverError
 
 log = logging.getLogger(__name__)
@@ -135,6 +136,30 @@ class ActionService:
             msg = f"{cfg.type} '{action}' is not allowed in scenes or schedules (safety)"
             return await self._finish(ActionResult(False, alias, action, "forbidden", msg), source, params or {}, 0.0)
         return await self.execute(alias, action, params, source=source)
+
+    async def play_media(self, alias: str, url: str, *, source: str) -> ActionResult:
+        """Play an audio URL on a ``media_player`` device. The URL (it carries a signature) is never logged."""
+        logged = {"media": "assistant_audio"}
+        cfg = self.mapper.get(alias)
+        if cfg is None:
+            return await self._finish(ActionResult(False, alias, "play_media", "unknown_device", f"unknown device '{alias}'"), source, logged, 0.0)
+        if cfg.type != "media_player":
+            msg = f"device '{alias}' is not a media_player"
+            return await self._finish(ActionResult(False, alias, "play_media", "unknown_action", msg), source, logged, 0.0)
+        started = time.perf_counter()
+        try:
+            res = await self.client.call_service(
+                "media_player", "play_media", {"media_content_id": url, "media_content_type": "music"},
+                target={"entity_id": cfg.entity}, origin=source,
+            )
+            result = ActionResult(True, alias, "play_media", context_id=res.context_id)
+        except HATimeoutError:
+            result = ActionResult(False, alias, "play_media", "timeout", "Home Assistant did not answer in time")
+        except HAConnectionError as exc:
+            result = ActionResult(False, alias, "play_media", "ha_unavailable", redact_text(str(exc))[:200])
+        except (HAError, DriverError) as exc:
+            result = ActionResult(False, alias, "play_media", getattr(exc, "code", "ha_error"), redact_text(str(exc))[:200])
+        return await self._finish(result, source, logged, (time.perf_counter() - started) * 1000)
 
     async def _do(self, alias: str, action: str, params: dict[str, Any], source: str) -> ActionResult:
         cfg = self.mapper.get(alias)

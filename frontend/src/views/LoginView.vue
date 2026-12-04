@@ -208,9 +208,10 @@ async function handleSubmit(): Promise<void> {
   min-width: 0;
   border: none;
   background: transparent;
-  padding: var(--space-2) 0;
+  padding: 10px 0;
   outline: none;
   font-size: var(--text-base);
+  line-height: 1.25;
 }
 
 .password-toggle {
@@ -244,12 +245,18 @@ async function handleSubmit(): Promise<void> {
 }
 
 .submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: max(48px, var(--touch-min));
+  padding: 0 var(--space-4);
   border: none;
   border-radius: var(--radius-sm);
   background: var(--color-accent);
   color: var(--color-accent-ink);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 

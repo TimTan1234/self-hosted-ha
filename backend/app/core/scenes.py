@@ -7,6 +7,8 @@ unless the DB is reset or ``python -m app.tools.scenes import-yaml`` is run.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import re
 from typing import Any
@@ -24,6 +26,11 @@ log = logging.getLogger(__name__)
 SEEDED_KEY = "scenes_seeded"
 ID_RE = re.compile(r"[a-z0-9_]{1,40}", re.ASCII)  # use fullmatch
 TIME_RE = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)  # use fullmatch
+
+
+def fingerprint(data: Any) -> str:
+    """Short stable digest of a scene / schedule definition (the assistant binds pending edits to it)."""
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 class InvalidInput(ValueError):
@@ -281,12 +288,18 @@ class SceneService:
         await self._changed(user, "create", scene)
         return scene.model_dump()
 
-    async def update(self, scene_id: str, body: SceneBody, user: str) -> dict[str, Any]:
+    def fingerprint(self, scene_id: str) -> str | None:
+        sc = next((s for s in self.scenes if s.id == scene_id), None)
+        return None if sc is None else fingerprint(sc.model_dump(exclude={"auto_status", "order"}))
+
+    async def update(self, scene_id: str, body: SceneBody, user: str, *, expect: str | None = None) -> dict[str, Any]:
         name, actions = self._check(body)
         async with self._lock:
             old = next((s for s in self.scenes if s.id == scene_id), None)
             if old is None:
                 raise NotFound(scene_id)
+            if expect is not None and self.fingerprint(scene_id) != expect:
+                raise Conflict("stale: the scene changed after it was proposed")
             order = body.order if body.order is not None else old.order
             keep = "auto" not in body.model_fields_set  # PUT without an auto key keeps it; "auto": null clears it
             auto = old.auto if keep else body.auto
@@ -303,11 +316,13 @@ class SceneService:
         await self._changed(user, "update", scene)
         return scene.model_dump()
 
-    async def delete(self, scene_id: str, user: str) -> None:
+    async def delete(self, scene_id: str, user: str, *, expect: str | None = None) -> None:
         async with self._lock:
             old = next((s for s in self.scenes if s.id == scene_id), None)
             if old is None:
                 raise NotFound(scene_id)
+            if expect is not None and self.fingerprint(scene_id) != expect:
+                raise Conflict("stale: the scene changed after it was proposed")
             used = self.schedules.referencing_scene(scene_id) if self.schedules is not None else []
             if used:
                 raise Conflict({"message": f"scene '{scene_id}' is used by schedules", "schedules": used})

@@ -111,7 +111,7 @@ const statusText = computed(() => {
 .tile-meter {
   margin-top: 10px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: var(--color-bg-subtle);
   overflow: hidden;
 }
@@ -119,7 +119,7 @@ const statusText = computed(() => {
 .tile-meter-fill {
   width: 100%;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   background: rgb(var(--tile-lamp-rgb, 232, 93, 42));
   transform-origin: left center;
 }

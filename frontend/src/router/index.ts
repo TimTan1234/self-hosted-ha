@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type LocationQueryRaw, type RouteRecordRaw } from 'vue-router';
 import { getToken, setToken } from '@/api/auth';
 import { startSession } from '@/api/session';
+import { useAssistantStore } from '@/stores/assistant';
 import { useUiStore } from '@/stores/ui';
 
 export function isSafeRedirect(target: unknown): target is string {
@@ -141,8 +142,14 @@ router.beforeEach((to) => {
   return true;
 });
 
-router.afterEach((to) => {
+router.afterEach((to, from) => {
   if (typeof document !== 'undefined' && typeof to.meta.title === 'string') {
     document.title = to.meta.title;
+  }
+  if (to.path !== from.path) {
+    const assistant = useAssistantStore();
+    if (assistant.liveActive) {
+      assistant.stopLive();
+    }
   }
 });

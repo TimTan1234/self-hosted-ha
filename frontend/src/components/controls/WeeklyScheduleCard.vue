@@ -85,6 +85,10 @@ function openEdit(item: WeeklySchedule): void {
   editorOpen.value = true;
 }
 
+defineExpose({
+  openEdit,
+});
+
 async function confirmRunNow(): Promise<void> {
   const target = pendingRunSchedule.value;
   pendingRunSchedule.value = null;
@@ -349,6 +353,7 @@ onMounted(() => {
 .add-schedule-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: var(--touch-min);
   padding: 0 12px;
@@ -357,6 +362,11 @@ onMounted(() => {
   background: var(--color-surface);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.add-schedule-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .add-schedule-btn:hover {
@@ -384,6 +394,9 @@ onMounted(() => {
 }
 
 .retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
   padding: 0 12px;
   border-radius: var(--radius-pill);
@@ -391,6 +404,8 @@ onMounted(() => {
   background: var(--color-surface);
   color: var(--color-ink);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .schedule-list {
@@ -435,18 +450,24 @@ onMounted(() => {
 }
 
 .midnight-badge {
-  padding: 1px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .item-when {
   margin-top: 2px;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
@@ -468,10 +489,15 @@ onMounted(() => {
 }
 
 .result-pill {
-  padding: 1px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .result-pill[data-tone='ok'] {
@@ -493,6 +519,7 @@ onMounted(() => {
 .item-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--color-border);
@@ -501,6 +528,7 @@ onMounted(() => {
 .action-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   min-height: var(--touch-min);
   padding: 0 12px;
@@ -510,6 +538,11 @@ onMounted(() => {
   color: var(--color-ink);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.action-pill > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .action-pill:hover:not(:disabled) {
@@ -606,6 +639,7 @@ onMounted(() => {
 .confirm-actions {
   margin-top: var(--space-5);
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }
@@ -624,6 +658,8 @@ onMounted(() => {
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .primary-confirm-btn {

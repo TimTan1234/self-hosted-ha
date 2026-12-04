@@ -260,7 +260,7 @@ function handleOscillateChange(checked: boolean): void {
 
 .hero-readout {
   text-align: center;
-  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-size: clamp(1.5rem, 1rem + 2.5vw, 2.25rem);
   font-weight: 600;
   line-height: 1.1;
 }
@@ -293,9 +293,14 @@ function handleOscillateChange(checked: boolean): void {
   color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
   transition:
     background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out);
+}
+
+.hero-power-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .hero-power-btn[data-on] {
@@ -322,6 +327,9 @@ function handleOscillateChange(checked: boolean): void {
 }
 
 .preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
@@ -329,6 +337,8 @@ function handleOscillateChange(checked: boolean): void {
   border: 1px solid var(--color-border);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .preset-btn[aria-pressed='true'] {
@@ -396,10 +406,14 @@ function handleOscillateChange(checked: boolean): void {
 .seg-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
 .seg-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -407,6 +421,8 @@ function handleOscillateChange(checked: boolean): void {
   border: 1px solid var(--color-border);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .seg-pill[aria-pressed='true'] {

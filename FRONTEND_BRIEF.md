@@ -595,3 +595,112 @@ auto_status: null | {last_fired, last_result: "ok"|"error", last_error}   // 仅
 - 在终端上删除一个设备、添加另一个房间的设备、添加一个读数并保存，同房间另一台平板 1 秒内同步；恢复默认有效。
 - 上传两张照片并选为壁纸，空闲后进入轮播；夜间时段显示暖色时钟。
 - Vitest：布局编辑状态机、上传前校验、下一个定时的选择逻辑；Playwright：1280×800 深浅色截图（控制页、编辑、壁纸屏保、夜间）。
+
+### 13.13 AI 管家（Gemini）（2026-12-03 新增）
+完整接口、错误码与策略见 `backend/README.md` 的 “AI assistant (Gemini)” 段落。先调 `GET /api/assistant/status`（`{enabled, name, requests_today, daily_limit, speaker_playback}`）：`enabled=false` 时所有 AI 入口隐藏或显示“未配置 Gemini”，其余功能不受影响。
+
+**对话面板**（手机：底部导航之外的浮动按钮/首页入口；平板终端：左栏底部一个大按钮）
+- 文字：`POST /api/assistant/chat {conversation_id?, text, speak?, target?}` → `{conversation_id, reply_text, actions_done[], pending[], audio_url?, played_on?, audio_error?}`。保存 `conversation_id` 继续多轮；“新对话”清空。
+- 按住说话：`MediaRecorder` 录音（优先 `audio/ogg;codecs=opus` 或 `audio/webm;codecs=opus`，按浏览器支持选择；≤ 5 MB，约 60 秒上限并在 UI 计时），松手后 `POST /api/assistant/voice?conversation_id=&speak=true` 请求体直接是音频（`Content-Type` 用录音 MIME）。返回多一个 `transcript`，显示为用户气泡（为 null 时显示“（语音）”）。麦克风权限被拒、无麦克风、HTTPS 要求都要有明确提示。
+- 播放：有 `audio_url` 就用 `<audio>` 自动播放（签名地址，不拼令牌）；`audio_error` 只显示一个小提示，回复文字照常显示。设置里可选“同时在音箱播放”（`target` = 某个 media_player alias；`speaker_playback=false` 时不显示该选项）。
+- 状态：请求中显示“思考中”动画并禁用发送；409 `assistant_busy`、429 `assistant_quota`（“今日 AI 次数已用完”）、502/504（“AI 服务暂时不可用，请稍后再试”）分别提示。
+- `actions_done` 以小标签显示在回复下（例如“已打开 床头灯”）。
+
+**确认卡片**
+- `pending[]` 与 WS `{"type":"assistant_pending","event","pending":{id,kind,summary,status,created_at,expires_at}}`：在对话里和首页顶部显示卡片（`summary` 是后端生成的中文说明），按钮“确认”→ `POST /api/assistant/pending/{id}/confirm`，“取消”→ `/reject`；显示剩余有效时间，过期（410）自动变灰。其他设备上确认后通过 WS 同步状态。`GET /api/assistant/pending` 用于刷新。
+
+**推荐**
+- 自动化页（或场景页）新增“AI 推荐”区：`GET /api/assistant/suggestions`；每条显示标题、理由、类型（场景/定时/自动触发）与将创建的内容摘要；“采用”→ `/accept`（创建后跳到对应编辑器可再改），“忽略”→ `/dismiss`；“重新分析”→ `POST /api/assistant/suggestions/refresh`（有加载态，耗时可能 10–30 秒）。WS `assistant_suggestions` 到达时刷新。
+
+**验收**：无 key 时界面无 AI 入口且无报错；文字对话能开灯并显示“已打开”；插座类动作出现确认卡片，另一台设备确认后两边同步；按住说话可用（Chrome/Safari 各测一次）；推荐卡片采用后在场景/定时列表出现。Vitest 覆盖录音 MIME 选择、确认卡片过期、错误码提示；Playwright 用后端 mock 跑一次文字对话。
+
+### 13.14 实时语音对话（Gemini Live）（2026-12-03 新增）
+在 §13.13 的基础上新增“实时对话”模式。按住说话（REST）保留不变。协议、结束原因、配额等完整说明见 `backend/README.md` 的 “Live voice (Gemini Live)” 段落。
+
+**两个入口**
+1. **点一下开始**：对话面板里的大麦克风按钮，平板终端放在左栏底部。点击后进入实时对话；再点一次结束。自动结束的条件见下方“会话规则”。
+2. **唤醒词**：唤醒词检测器是用户另外部署的设备。它调用后端接口后，后端在 `/ws` 上广播 `{"type":"assistant.wake","room","terminal"}`。前端收到后：
+   - 只有满足以下任一条件才响应：`terminal` 等于本机的终端标识；或者 `terminal` 为空、而 `room` 等于本终端当前房间。终端标识在设置里配置，保存在 localStorage。
+   - 响应时自动开启实时对话，并播放一声短提示音。
+   - 页面在后台、麦克风权限未授予、或已在对话中时，不响应。
+
+**连接**
+- 打开 `WS /ws/assistant/live?token=`，鉴权方式和 `/ws` 一样。
+- 先发 `{"type":"start","conversation_id"?, "room"?, "client_id"?}`，收到 `ready` 后才开始发送音频。
+- `client_id`：首次使用时随机生成 8–64 位 `[A-Za-z0-9_-]`，永久存在 localStorage。同一身份加同一 `client_id` 再次开始时，后端会顶掉旧连接（旧连接收到 `ended` `replaced`），避免页面刷新后卡在“AI 正忙”。
+- 在 `ready` 之前发送的音频会被丢弃。打字输入限每秒 1 条，超出时返回 `error` `rate_limited`。
+- 用户那句话的最终文本（`final:true`）在她回答完（`turn_complete`）或用户再次开口时才到达，在此之前先显示 `final:false` 片段。
+- 带入 `conversation_id` 只会把新的对话轮次追加到原对话里；Gemini 看不到之前的上下文。
+- 后端现在会检查 WebSocket 的 `Origin`，`/ws` 也一样。开发时 Vite（`http://localhost:5173`）必须写进后端的 `ALLOWED_ORIGINS`，否则返回 403。
+
+**会话规则（实时对话）**
+- 一次连接就是一段实时对话。连接期间可以连续多轮对话，也可以随时打断她。连接内的内容 Gemini 都记得，太长时后端会自动压缩最早的部分。
+- 后端在以下情况结束对话，前端不需要自己计时：
+  - `ready` 后 8 秒内用户没开口也没打字（`idle`）。`ready` 时播放一声“我在听”提示音。
+  - 她说完后，用户 10 秒没开口或没有任何操作（`idle`）。她说话期间、执行设备操作期间不计时。如果她超过 10 秒没有任何输出，就恢复计时。
+  - 用户明确道别（例如“好了”“谢谢，没事了”“拜拜”），她说完最后一句后结束（`farewell`）。
+  - 单次对话满 5 分钟，或者 Gemini 要求断开（`max_duration`）。剩 30 秒时收到 `{"type":"warning","code":"max_duration"|"quota","seconds_left"}`，显示轻提示并播放提示音（她不会开口提醒）。
+  - 同一设备重新开始（`replaced`）。
+  - 用户点“结束”、离开页面，或页面在后台超过 5 秒（`client`）。
+  - 今日时长用完（`quota`）、网络或 Gemini 出错（`upstream_error`）、hub 关闭（`unavailable`）。
+  - 连接后 15 秒内没有发送 `start`（`idle`）。
+- 下一次是继续原对话，还是新开对话，由前端按以下规则决定：
+  - **唤醒词**：总是新开对话，不带 `conversation_id`。
+  - **点麦克风**：如果对话面板里当前对话的最后一条消息在 10 分钟内，带上它的 `conversation_id` 继续，新消息接在同一条对话记录下面；否则新开对话。
+  - **“新对话”按钮**：清空当前对话，下一次一定新开。
+  - 继续对话时，在记录里插入一条分隔线“语音对话 · HH:mm”。Gemini Live 收不到之前的内容，所以分隔线下方再显示一行小字“她不记得这条线以上的内容”。
+  - 实时对话结束后，在同一面板里打字，会继续同一个 `conversation_id`。文字对话会读取整段记录，包括刚才语音里说的话。
+  - 切换房间或终端，或者屏保 / 夜间模式超过 10 分钟后，视为新对话。
+
+**音频**
+- 麦克风：
+  - 用 `getUserMedia`，开启 `echoCancellation`、`noiseSuppression`、`autoGainControl`。
+  - 用 AudioWorklet 重采样为 16 kHz、单声道、PCM16 小端。
+  - 每 20–100 ms 发送一个二进制帧，每帧不超过 64 KB。
+- 播放：
+  - 收到的二进制帧是 24 kHz PCM16，用 AudioWorklet 或 AudioBufferSourceNode 排队、无缝连续播放。
+  - 收到 `interrupted` 时立刻清空播放队列，这样用户可以随时打断她。
+- 实时音频只在发起对话的设备上播放，不发到音箱。
+
+**界面**
+- 对话状态：连接中 → 聆听中（显示随麦克风音量变化的波形）→ 她在说话（显示播放波形）→ 已结束。
+- `transcript`：
+  - `final:false` 的片段追加到当前气泡。
+  - `final:true` 用完整文本替换当前气泡。
+  - 用户和她的话分两侧显示。
+- `action` 显示为小标签，例如“已打开 床头灯”。`ok:false` 的不显示“已打开”：模型偶尔会先用错误的参数调用一次，再自动重试，所以失败的调用要么不显示，要么只显示一个灰色小标签。
+- `pending` 复用 §13.13 的确认卡片。
+- `ended` 按 `reason` 显示提示：
+
+| reason | 提示 |
+|---|---|
+| `idle` | 安静收起，播放轻微收尾音效 |
+| `farewell` | 安静收起，播放轻微收尾音效 |
+| `max_duration` | “对话已达 5 分钟上限”，播放收尾音效 |
+| `quota` | “今日实时语音时长已用完，可以改用按住说话或打字”，并直接显示这两个入口（按住说话使用另一套按次额度） |
+| `replaced` | 不提示（是本机的新连接顶替了旧连接） |
+| `busy` | “AI 正在其他设备上通话” |
+| `unavailable` | “AI 暂不可用” |
+| `upstream_error` | “连接中断，请重试” |
+| `client` | 不提示 |
+
+- 麦克风权限被拒、没有 HTTPS 时，要有明确提示。
+- 离开页面时立即发送 `{"type":"end"}` 并释放麦克风。切到后台或锁屏时启动 5 秒计时，5 秒内切回则不断开，否则发送 `end`。iOS 在后台可能冻结页面，这时由后端的静默规则兜底。
+- 屏保或夜间模式下被唤醒时，先唤醒屏幕再开始对话。
+
+**验收**
+- 无 key 时不出现入口。
+- 点击开始后能连续对话，并且能打断她。
+- 说“打开床头灯”后，设备执行，并显示“已打开”。
+- 插座类动作出现确认卡片。
+- 用 curl 调唤醒接口，对应终端会自动开始对话，其他终端不响应。
+- `ready` 后 8 秒不说话、她说完后 10 秒不说话，都会自动结束并播放收尾音效。
+- 说“好了，拜拜”后，她回答完就结束；说“谢谢，再把灯调暗点”则不结束。
+- 刷新页面后立即重新开始，不会出现“AI 正忙”。
+- Chrome 和 Safari 各测一次。
+- Vitest 覆盖：
+  - PCM 重采样与编码。
+  - transcript 片段合并。
+  - `interrupted` 清空播放队列。
+  - wake 匹配规则。
+  - 各 `ended` 原因的提示。

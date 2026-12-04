@@ -154,6 +154,7 @@ function openDevice(alias: string): void {
 
 .room-tabs {
   display: flex;
+  align-items: center;
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 4px;
@@ -162,6 +163,7 @@ function openDevice(alias: string): void {
 .room-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   padding: 0 16px;
   border-radius: var(--radius-pill);
@@ -170,7 +172,9 @@ function openDevice(alias: string): void {
   color: var(--color-ink-muted);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
   white-space: nowrap;
+  text-box: trim-both cap alphabetic;
 }
 
 .room-tab[data-active] {
@@ -187,13 +191,13 @@ function openDevice(alias: string): void {
 .device-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 @media (min-width: 640px) {
   .device-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
+    gap: var(--space-4);
   }
 }
 </style>

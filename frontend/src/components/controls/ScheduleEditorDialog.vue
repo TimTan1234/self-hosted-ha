@@ -646,16 +646,22 @@ async function submitSchedule(): Promise<void> {
 .field-input,
 .time-input {
   min-height: max(48px, var(--touch-min));
-  padding: 8px 12px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
+  background-color: var(--color-surface);
   color: var(--color-ink);
-  font-size: max(1rem, 1em);
+  font-size: var(--text-base);
+  line-height: 1.25;
 }
 
 .field-input {
   width: 100%;
+}
+
+select.field-input {
+  padding: 10px 36px 10px 12px;
+  line-height: 1.2;
 }
 
 .switch-box,
@@ -737,16 +743,22 @@ async function submitSchedule(): Promise<void> {
 
 .day-presets {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 
 .mini-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
   padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
   background: var(--color-bg-subtle);
   font-size: var(--text-xs);
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .weekday-grid {
@@ -756,12 +768,17 @@ async function submitSchedule(): Promise<void> {
 }
 
 .day-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border);
   background: var(--color-bg-subtle);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .day-btn[aria-pressed='true'] {
@@ -785,12 +802,17 @@ async function submitSchedule(): Promise<void> {
 }
 
 .mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: var(--touch-min);
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border-control);
   background: var(--color-surface);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .mode-btn[aria-pressed='true'] {
@@ -832,6 +854,7 @@ async function submitSchedule(): Promise<void> {
 
 .footer-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }
@@ -846,6 +869,8 @@ async function submitSchedule(): Promise<void> {
   border-radius: var(--radius-pill);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .ghost-btn {

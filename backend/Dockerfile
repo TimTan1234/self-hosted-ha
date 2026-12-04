@@ -3,7 +3,9 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     CONFIG_DIR=/config \
-    DB_PATH=/data/hub.db
+    DB_PATH=/data/hub.db \
+    UVICORN_WS_MAX_SIZE=1048576 \
+    UVICORN_WS_MAX_QUEUE=8
 
 WORKDIR /srv
 COPY pyproject.toml ./

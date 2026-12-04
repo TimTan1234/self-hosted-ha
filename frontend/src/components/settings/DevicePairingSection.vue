@@ -337,6 +337,7 @@ function formatDateTime(iso: string | null): string {
 .create-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
@@ -344,16 +345,18 @@ function formatDateTime(iso: string | null): string {
   flex: 1 1 200px;
   min-width: 0;
   min-height: var(--touch-min);
-  padding: 0 var(--space-3);
+  padding: 10px var(--space-3);
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-border-control);
   background: var(--color-bg-subtle);
   font-size: var(--text-sm);
+  line-height: 1.25;
 }
 
 .create-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: var(--touch-min);
   padding: 0 var(--space-4);
@@ -363,6 +366,11 @@ function formatDateTime(iso: string | null): string {
   color: var(--color-accent-ink);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.create-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .create-btn:disabled {
@@ -416,10 +424,15 @@ function formatDateTime(iso: string | null): string {
 }
 
 .token-badge {
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
   background: var(--color-ok-soft);
   color: var(--color-ok);
 }
@@ -441,6 +454,7 @@ function formatDateTime(iso: string | null): string {
 .revoke-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: var(--touch-min);
   padding: 0 14px;
@@ -450,6 +464,11 @@ function formatDateTime(iso: string | null): string {
   color: var(--color-danger);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.revoke-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .modal-backdrop {
@@ -535,6 +554,7 @@ function formatDateTime(iso: string | null): string {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: 36px;
   padding: 0 12px;
@@ -543,11 +563,17 @@ function formatDateTime(iso: string | null): string {
   background: var(--color-surface);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.2;
+}
+
+.copy-inline-btn > span {
+  text-box: trim-both cap alphabetic;
 }
 
 .modal-actions {
   margin-top: var(--space-5);
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }
@@ -565,6 +591,8 @@ function formatDateTime(iso: string | null): string {
   background: var(--color-bg-subtle);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .primary-close-btn {
@@ -576,7 +604,7 @@ function formatDateTime(iso: string | null): string {
 .danger-confirm-btn {
   background: var(--color-danger);
   border-color: var(--color-danger);
-  color: #ffffff;
+  color: var(--color-accent-ink);
 }
 
 .ghost-btn:disabled,

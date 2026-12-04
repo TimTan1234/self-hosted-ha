@@ -146,6 +146,9 @@ function describeAction(item: Scene['actions'][number]): string {
 }
 
 .run-now-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   min-height: max(48px, var(--touch-min));
   border: none;
@@ -153,6 +156,8 @@ function describeAction(item: Scene['actions'][number]): string {
   background: var(--color-accent);
   color: var(--color-accent-ink);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .run-now-btn:disabled {
@@ -175,10 +180,15 @@ function describeAction(item: Scene['actions'][number]): string {
 
 .auto-pill {
   align-self: flex-start;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
   font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 </style>

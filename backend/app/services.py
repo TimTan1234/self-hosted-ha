@@ -31,4 +31,5 @@ class Services:
     scene_service: Any = None  # core.scenes.SceneService
     kiosk: Any = None  # core.kiosk.KioskService
     schedules: Any = None  # core.schedules.ScheduleService
+    assistant: Any = None  # assistant.service.AssistantService
     started_at: float = field(default_factory=time.time)
