@@ -1,6 +1,6 @@
 # projectmem - self-hosted-ha
 
-_Last updated: 2026-12-04_
+_Last updated: 2026-12-06_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
@@ -36,6 +36,7 @@ Replace this placeholder with a concise description of what this project does, w
 - gotcha: mounting @ui-sdk/vue Dialog inside closed list items eagerly initializes sheet-presentation and spikes Lighthouse TBT; lazy-load dialogs with defineAsyncComponent + v-if [frontend/src/components/tiles/SceneChip.vue]
 - New feature: Add real-home config (config.home) selectable via CONFIG_PATH [config.home/devices.yaml]
 - gotcha: websockets.client logs handshake headers (x-goog-api-key) at DEBUG; app/api/auth.py CredentialLogFilter on that logger is what prevents the leak. Keep the filter if the logger setup changes. [backend/app/api/auth.py:168-172]
+- gotcha: frontend/public files keep NAS checkout modes in the image; strict umask made nginx 403 icons/worklets and broke PWA install. Dockerfile now runs chmod -R a+rX on html dir [frontend/Dockerfile]
 
 ## Key files
 - `tokens.css`
@@ -53,11 +54,11 @@ Replace this placeholder with a concise description of what this project does, w
 - `frontend/scripts/capture-m2.mjs`
 - `backend/app/core/ha_client.py:524,528`
 - `backend/app/core/ha_client.py`
-- `vite.config.ts`
 - `frontend/vite.config.ts`
+- `vite.config.ts`
 - `frontend/src/components/tiles/SceneChip.vue`
-- `config.home/devices.yaml`
 - `docker-compose.yml`
+- `config.home/devices.yaml`
 
 ## Open questions
 - None logged yet.
