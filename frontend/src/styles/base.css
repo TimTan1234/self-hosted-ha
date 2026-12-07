@@ -142,3 +142,23 @@
     }
   }
 }
+
+/* Override centered dialog transform/width when @ui-sdk presents a dialog as a mobile sheet */
+[data-slot='dialog-viewport'] {
+  z-index: 66;
+}
+
+[data-slot='dialog-viewport'] > [data-slot='dialog-content'][data-presentation='sheet'] {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+}

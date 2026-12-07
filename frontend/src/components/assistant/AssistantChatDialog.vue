@@ -694,10 +694,12 @@ onUnmounted(() => {
 
 @media (max-width: 639px) {
   .chat-sheet {
+    left: 0;
+    right: 0;
     top: auto;
     bottom: 0;
-    transform: translateX(-50%);
-    width: 100vw;
+    transform: none;
+    width: 100%;
     height: min(86dvh, 720px);
     padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -1377,6 +1379,14 @@ onUnmounted(() => {
 .hold-voice-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+@media (max-width: 420px) {
+  .live-voice-btn,
+  .hold-voice-btn {
+    padding: 0 var(--space-3);
+    white-space: nowrap;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

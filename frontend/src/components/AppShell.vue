@@ -94,6 +94,7 @@ watch(
     :class="{
       'has-rail': showRail,
       'has-tabbar': !hideTabbar,
+      'has-fab': !hideChrome && !ui.kioskMode && assistantStore.enabled,
       'is-kiosk-room': isKioskRoomView,
     }"
   >
@@ -173,7 +174,7 @@ watch(
     </nav>
 
     <button
-      v-if="!hideChrome && !ui.kioskMode && assistantStore.enabled"
+      v-if="!hideChrome && !ui.kioskMode && assistantStore.enabled && !assistantStore.panelOpen"
       type="button"
       class="assistant-fab"
       :aria-label="`打开${assistantStore.name}`"
@@ -248,6 +249,14 @@ watch(
 
 .app-shell.has-tabbar .main-content {
   padding-bottom: calc(var(--tabbar-height) + var(--space-6) + env(safe-area-inset-bottom, 0px));
+}
+
+.app-shell.has-tabbar.has-fab:not(.is-kiosk-room) .main-content {
+  padding-bottom: calc(var(--tabbar-height) + 84px + env(safe-area-inset-bottom, 0px));
+}
+
+.app-shell.has-fab:not(.has-tabbar):not(.is-kiosk-room) .main-content {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
 .system-banner {
@@ -447,6 +456,10 @@ watch(
 
   .app-shell.has-tabbar .main-content {
     padding: var(--space-6);
+  }
+
+  .app-shell.has-fab:not(.is-kiosk-room) .main-content {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   }
 }
 

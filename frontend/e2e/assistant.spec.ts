@@ -386,6 +386,52 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
       await pageB.waitForURL(/\/scenes/);
       await expect(pageB.locator('.sheet-title')).toContainText('编辑场景');
       await expect(pageB.locator('#scene-name-input')).toHaveValue('睡前一键关灯');
+
+      // 6. Phone touch viewport (390x844, isMobile + hasTouch) -> @ui-sdk sheet presentation aligned edge-to-edge
+      const ctxPhone = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        locale: 'zh-CN',
+      });
+      try {
+        const phonePage = await ctxPhone.newPage();
+        await phonePage.addInitScript(() => window.localStorage.setItem('ha_theme', 'light'));
+        await phonePage.goto(`http://127.0.0.1:${vitePort}/?token=${DEV_TOKEN}`);
+        await expect(phonePage.locator('.assistant-fab')).toBeVisible();
+        await phonePage.locator('.assistant-fab').click();
+
+        const sheet = phonePage.locator('.chat-sheet');
+        await expect(sheet).toBeVisible();
+        await expect(sheet).toHaveAttribute('data-presentation', 'sheet');
+        await expect(phonePage.locator('.assistant-fab')).toHaveCount(0);
+
+        const chatBox = await sheet.boundingBox();
+        expect(chatBox).not.toBeNull();
+        expect(Math.abs(chatBox!.x)).toBeLessThanOrEqual(1);
+        expect(chatBox!.width).toBeGreaterThanOrEqual(388);
+        expect(chatBox!.x + chatBox!.width).toBeLessThanOrEqual(391);
+        expect(chatBox!.y).toBeGreaterThanOrEqual(0);
+
+        await phonePage.screenshot({ path: `${SCREENSHOT_DIR}/assistant-chat-390-light.png` });
+
+        await phonePage.getByRole('button', { name: '关闭对话' }).click();
+        await expect(sheet).toHaveCount(0);
+
+        // Verify sibling <Dialog presentation="auto"> sheet alignment in Settings
+        await phonePage.goto(`http://127.0.0.1:${vitePort}/settings`);
+        await phonePage.getByRole('button', { name: '退出登录' }).click();
+        const confirmDialog = phonePage.locator('.confirm-dialog');
+        await expect(confirmDialog).toBeVisible();
+        await expect(confirmDialog).toHaveAttribute('data-presentation', 'sheet');
+        const confirmBox = await confirmDialog.boundingBox();
+        expect(confirmBox).not.toBeNull();
+        expect(Math.abs(confirmBox!.x)).toBeLessThanOrEqual(1);
+        expect(confirmBox!.width).toBeGreaterThanOrEqual(388);
+        expect(confirmBox!.x + confirmBox!.width).toBeLessThanOrEqual(391);
+      } finally {
+        await ctxPhone.close();
+      }
     } finally {
       await ctxA.close();
       await ctxB.close();
