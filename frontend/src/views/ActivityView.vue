@@ -98,6 +98,12 @@ function targetTitle(item: ActivityItem): string {
     const displayAs = typeof item.params?.display_as === 'string' ? item.params.display_as : '';
     return `${devName} · ${displayAs ? `显示为「${formatDisplayAs(displayAs)}」` : '恢复默认显示类型'}`;
   }
+  if (item.kind === 'device_add') {
+    return `${devName} · 添加新设备`;
+  }
+  if (item.kind === 'device_remove') {
+    return `${devName} · 从系统移除`;
+  }
   if (item.kind === 'assistant') {
     return item.message || 'AI 管家操作';
   }

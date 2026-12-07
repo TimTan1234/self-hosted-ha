@@ -15,6 +15,8 @@ import type {
   AutomationRunResponse,
   Device,
   DeviceTokenInfo,
+  DiscoveryAddPayload,
+  DiscoveryResponse,
   DisplayAs,
   HealthResponse,
   History,
@@ -597,4 +599,43 @@ export function dismissAssistantSuggestion(id: string): Promise<{ ok: boolean }>
     `/api/assistant/suggestions/${encodeURIComponent(id)}/dismiss`,
     { method: 'POST' },
   );
+}
+
+export function getDiscovery(): Promise<DiscoveryResponse> {
+  return apiFetch<DiscoveryResponse>('/api/discovery');
+}
+
+export function refreshDiscovery(): Promise<DiscoveryResponse> {
+  return apiFetch<DiscoveryResponse>('/api/discovery/refresh', {
+    method: 'POST',
+    timeoutMs: 25_000,
+  });
+}
+
+export function addDiscoveredDevice(
+  entityId: string,
+  body: DiscoveryAddPayload,
+): Promise<Device> {
+  return apiFetch<Device>(`/api/discovery/${encodeURIComponent(entityId)}/add`, {
+    method: 'POST',
+    body,
+  });
+}
+
+export function ignoreDiscoveryCandidate(entityId: string): Promise<DiscoveryResponse> {
+  return apiFetch<DiscoveryResponse>(`/api/discovery/${encodeURIComponent(entityId)}/ignore`, {
+    method: 'POST',
+  });
+}
+
+export function unignoreDiscoveryCandidate(entityId: string): Promise<DiscoveryResponse> {
+  return apiFetch<DiscoveryResponse>(`/api/discovery/${encodeURIComponent(entityId)}/ignore`, {
+    method: 'DELETE',
+  });
+}
+
+export function removeDevice(alias: string): Promise<void> {
+  return apiFetch<void>(`/api/devices/${encodeURIComponent(alias)}`, {
+    method: 'DELETE',
+  });
 }

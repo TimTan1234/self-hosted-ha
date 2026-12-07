@@ -40,6 +40,7 @@ export interface DeviceBase {
   default_display_as?: DisplayAs | null;
   display_overridden?: boolean;
   favorite: boolean;
+  discovered?: boolean;
   icon: string | null;
   options: Record<string, unknown>;
   actions: string[];
@@ -388,6 +389,48 @@ export interface HealthResponse {
   uptime_s: number;
 }
 
+export interface DiscoveryCandidate {
+  entity_id: string;
+  type: DeviceType;
+  alias: string;
+  name: string;
+  room: string | null;
+  area: string | null;
+  device_id: string | null;
+  device_name: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  first_seen: string | null;
+  state: string | null;
+}
+
+export interface DiscoveryIgnored {
+  entity_id: string;
+  name: string | null;
+}
+
+export interface DiscoveryResponse {
+  candidates: DiscoveryCandidate[];
+  ignored: DiscoveryIgnored[];
+  last_scan_at: string | null;
+  scan_mode: 'event' | 'poll';
+  scan_error: string | null;
+}
+
+export interface DiscoveryAddPayload {
+  alias?: string;
+  name?: string;
+  room?: string | null;
+  type?: string;
+}
+
+export interface DeviceRemoveConflictDetail {
+  message?: string;
+  scenes?: string[];
+  schedules?: string[];
+  kiosk?: string[];
+}
+
 export interface WsSnapshotMessage {
   type: 'snapshot';
   devices: Record<string, Device>;
@@ -396,12 +439,33 @@ export interface WsSnapshotMessage {
   scenes?: Scene[];
   schedules?: WeeklySchedule[];
   kiosk_layouts?: Record<string, KioskLayout>;
+  discovery?: {
+    count: number;
+    candidates: DiscoveryCandidate[];
+  };
 }
 
 export interface WsDeviceUpdateMessage {
   type: 'device_update';
   alias: string;
   state: Device;
+}
+
+export interface WsDeviceAddedMessage {
+  type: 'device_added';
+  alias: string;
+  state: Device;
+}
+
+export interface WsDeviceRemovedMessage {
+  type: 'device_removed';
+  alias: string;
+}
+
+export interface WsDiscoveryMessage {
+  type: 'discovery';
+  count: number;
+  candidates: DiscoveryCandidate[];
 }
 
 export interface WsConnectionMessage {
@@ -659,6 +723,9 @@ export type LiveServerMessage =
 export type WsServerMessage =
   | WsSnapshotMessage
   | WsDeviceUpdateMessage
+  | WsDeviceAddedMessage
+  | WsDeviceRemovedMessage
+  | WsDiscoveryMessage
   | WsConnectionMessage
   | WsActivityMessage
   | WsActionResultMessage

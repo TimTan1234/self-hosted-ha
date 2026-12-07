@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { mdiArrowLeft, mdiPencilOutline, mdiPower } from '@mdi/js';
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/vue/dialog';
+import { mdiArrowLeft, mdiDeleteOutline, mdiPencilOutline, mdiPower } from '@mdi/js';
+import { ApiHttpError } from '@/api/http';
 import type {
   BinarySensorDevice,
   ClimateDevice,
@@ -25,9 +33,13 @@ import SensorDetailPanel from '@/components/details/SensorDetailPanel.vue';
 import SwitchDetailPanel from '@/components/details/SwitchDetailPanel.vue';
 import VehicleDetailPanel from '@/components/details/VehicleDetailPanel.vue';
 import { useDevicesStore } from '@/stores/devices';
+import { useDiscoveryStore } from '@/stores/discovery';
 import { useRoomsStore } from '@/stores/rooms';
+import { useScenesStore } from '@/stores/scenes';
+import { useSchedulesStore } from '@/stores/schedules';
 import { useUiStore } from '@/stores/ui';
 import { isControllableActive } from '@/utils/deviceMeta';
+import { formatRemoveConflictMessage } from '@/utils/discovery';
 
 const DeviceRenameDialog = defineAsyncComponent(
   () => import('@/components/controls/DeviceRenameDialog.vue'),
@@ -36,9 +48,15 @@ const DeviceRenameDialog = defineAsyncComponent(
 const route = useRoute();
 const router = useRouter();
 const devicesStore = useDevicesStore();
+const discoveryStore = useDiscoveryStore();
 const roomsStore = useRoomsStore();
+const scenesStore = useScenesStore();
+const schedulesStore = useSchedulesStore();
 const ui = useUiStore();
 const renameOpen = ref(false);
+const removeOpen = ref(false);
+const removing = ref(false);
+const removeError = ref('');
 
 const alias = computed(() => (typeof route.params.alias === 'string' ? route.params.alias : ''));
 const device = computed(() => devicesStore.byAlias[alias.value]);
@@ -73,6 +91,44 @@ onUnmounted(() => {
     devicesStore.endDrag(alias.value);
   }
 });
+
+watch(
+  () => devicesStore.lastRemovedEvent,
+  (ev) => {
+    if (!ev || ev.local || ev.alias !== alias.value) return;
+    ui.pushToast('设备已移除', 'info');
+    goBack();
+  },
+);
+
+function openRemoveDialog(): void {
+  removeError.value = '';
+  removeOpen.value = true;
+}
+
+async function confirmRemove(): Promise<void> {
+  if (!device.value || removing.value) return;
+  removing.value = true;
+  removeError.value = '';
+  try {
+    await devicesStore.removeDevice(device.value.alias);
+    removeOpen.value = false;
+    ui.pushToast('设备已移除', 'success');
+    goBack();
+  } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 409) {
+      removeError.value = formatRemoveConflictMessage(err.detail, {
+        sceneName: (id) => scenesStore.scenes.find((s) => s.id === id)?.name ?? id,
+        scheduleName: (id) => schedulesStore.displayName(id),
+        roomName: (id) => roomsStore.roomById(id)?.name ?? id,
+      });
+    } else {
+      removeError.value = err instanceof Error ? err.message : '移除设备失败';
+    }
+  } finally {
+    removing.value = false;
+  }
+}
 
 function goBack(): void {
   if (window.history.length > 1) {
@@ -178,6 +234,17 @@ function goBack(): void {
       <GenericDetailPanel v-else :device="device" />
 
       <DeviceMetaBar :device="device" />
+
+      <div v-if="device.discovered && discoveryStore.isAdmin" class="remove-card">
+        <div class="remove-copy">
+          <p class="remove-title">从系统移除</p>
+          <p class="remove-hint">仅从本系统移除，不会删除 Home Assistant 中的实体。</p>
+        </div>
+        <button type="button" class="remove-btn" @click="openRemoveDialog">
+          <MdiIcon :path="mdiDeleteOutline" :size="18" />
+          <span>从系统移除</span>
+        </button>
+      </div>
     </template>
 
     <DeviceRenameDialog
@@ -185,6 +252,35 @@ function goBack(): void {
       v-model:open="renameOpen"
       :device="device"
     />
+
+    <Dialog v-if="device && removeOpen" v-model:open="removeOpen" presentation="auto">
+      <DialogBackdrop class="confirm-backdrop" />
+      <DialogContent class="confirm-dialog">
+        <DialogTitle class="confirm-title">从系统移除设备？</DialogTitle>
+        <DialogDescription class="confirm-desc">
+          将移除「{{ device.name }}」（{{ device.alias }}）。移除后可随时在“新设备发现”中重新添加。
+        </DialogDescription>
+        <p v-if="removeError" class="confirm-error" role="alert">{{ removeError }}</p>
+        <div class="confirm-actions">
+          <button
+            type="button"
+            class="ghost-btn"
+            :disabled="removing"
+            @click="removeOpen = false"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="remove-btn"
+            :disabled="removing"
+            @click="confirmRemove"
+          >
+            <span>{{ removing ? '移除中…' : '确认移除' }}</span>
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   </section>
 </template>
 
@@ -360,5 +456,121 @@ function goBack(): void {
   font-weight: 600;
   line-height: 1.2;
   text-box: trim-both cap alphabetic;
+}
+
+.remove-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.remove-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.remove-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.remove-hint {
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+}
+
+.remove-btn,
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.remove-btn > span,
+.ghost-btn {
+  text-box: trim-both cap alphabetic;
+}
+
+.ghost-btn {
+  border: 1px solid var(--color-border-control);
+  background: var(--color-bg-subtle);
+  color: var(--color-ink);
+}
+
+.remove-btn {
+  border: 1px solid var(--color-danger);
+  background: var(--color-bg-subtle);
+  color: var(--color-danger);
+}
+
+.remove-btn:disabled,
+.ghost-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+}
+
+.confirm-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 24px));
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-sheet);
+}
+
+.confirm-title {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.confirm-desc {
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+  line-height: 1.5;
+}
+
+.confirm-error {
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.confirm-actions {
+  margin-top: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 </style>

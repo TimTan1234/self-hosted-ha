@@ -2,8 +2,10 @@
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
+  mdiChevronRight,
   mdiFloorPlan,
   mdiPlus,
+  mdiRadar,
   mdiThermometer,
   mdiWaterPercent,
 } from '@mdi/js';
@@ -25,6 +27,7 @@ const SceneEditorSheet = defineAsyncComponent(
 import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
+import { useDiscoveryStore } from '@/stores/discovery';
 import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
 import {
@@ -40,6 +43,7 @@ const assistantStore = useAssistantStore();
 const connection = useConnectionStore();
 const roomsStore = useRoomsStore();
 const devicesStore = useDevicesStore();
+const discoveryStore = useDiscoveryStore();
 const scenesStore = useScenesStore();
 
 const sceneEditorOpen = ref(false);
@@ -187,6 +191,25 @@ const roomSummaries = computed<Record<string, string>>(() => {
       </div>
       <ConnectionPill />
     </header>
+
+    <RouterLink
+      v-if="discoveryStore.isAdmin && !discoveryStore.disabled && discoveryStore.count > 0"
+      to="/discovery"
+      class="discovery-banner"
+    >
+      <span class="discovery-banner-left">
+        <span class="discovery-icon" aria-hidden="true">
+          <MdiIcon :path="mdiRadar" :size="20" />
+        </span>
+        <span class="discovery-copy">
+          <span class="discovery-title tabular-nums">
+            发现 {{ discoveryStore.count }} 个新设备
+          </span>
+          <span class="discovery-sub">点击确认添加至智能家居系统</span>
+        </span>
+      </span>
+      <MdiIcon :path="mdiChevronRight" :size="20" class="discovery-arrow" />
+    </RouterLink>
 
     <section
       v-if="assistantStore.enabled && assistantStore.openPending.length"
@@ -505,5 +528,62 @@ const roomSummaries = computed<Record<string, string>>(() => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: var(--space-3);
+}
+
+.discovery-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.discovery-banner:hover {
+  background: var(--color-surface-active);
+}
+
+.discovery-banner-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.discovery-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  flex-shrink: 0;
+}
+
+.discovery-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.discovery-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.discovery-sub {
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+}
+
+.discovery-arrow {
+  color: var(--color-ink-muted);
+  flex-shrink: 0;
 }
 </style>

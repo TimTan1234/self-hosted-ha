@@ -6,6 +6,7 @@ import { useAssistantStore } from '@/stores/assistant';
 import { useAutomationsStore } from '@/stores/automations';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
+import { useDiscoveryStore } from '@/stores/discovery';
 import { useKioskStore } from '@/stores/kiosk';
 import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
@@ -52,10 +53,11 @@ function scheduleSnapshotCacheSave(): void {
   }, 250);
 }
 
-function handleWsMessage(message: WsServerMessage): void {
+export function handleWsMessage(message: WsServerMessage): void {
   const connection = useConnectionStore();
   const rooms = useRoomsStore();
   const devices = useDevicesStore();
+  const discovery = useDiscoveryStore();
   const scenes = useScenesStore();
   const schedules = useSchedulesStore();
   const activity = useActivityStore();
@@ -70,6 +72,7 @@ function handleWsMessage(message: WsServerMessage): void {
       connection.markLiveSnapshot();
       rooms.setRooms(message.rooms);
       devices.applySnapshot(message.devices);
+      discovery.applyWsSnapshot(message.discovery);
       scheduleSnapshotCacheSave();
       if (message.kiosk_layouts && typeof message.kiosk_layouts === 'object') {
         kiosk.applySnapshotLayouts(message.kiosk_layouts);
@@ -99,6 +102,20 @@ function handleWsMessage(message: WsServerMessage): void {
       if (prevRoom !== undefined && prevRoom !== message.state.room) {
         kiosk.handleDeviceRoomChanged(prevRoom, message.state.room);
       }
+      break;
+    }
+    case 'device_added': {
+      devices.applyDeviceAdded(message.alias, message.state);
+      scheduleSnapshotCacheSave();
+      break;
+    }
+    case 'device_removed': {
+      devices.applyDeviceRemoved(message.alias);
+      scheduleSnapshotCacheSave();
+      break;
+    }
+    case 'discovery': {
+      discovery.applyWsUpdate(message);
       break;
     }
     case 'connection': {
@@ -230,6 +247,7 @@ export function stopSession(options: { keepSnapshotCache?: boolean } = {}): void
   const connection = useConnectionStore();
   const rooms = useRoomsStore();
   const devices = useDevicesStore();
+  const discovery = useDiscoveryStore();
   const scenes = useScenesStore();
   const schedules = useSchedulesStore();
   const activity = useActivityStore();
@@ -239,6 +257,7 @@ export function stopSession(options: { keepSnapshotCache?: boolean } = {}): void
 
   devices.setActionSender(null);
   devices.reset();
+  discovery.reset();
   rooms.clear();
   scenes.reset();
   schedules.reset();

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import {
   moveDeviceRoom as apiMoveDeviceRoom,
+  removeDevice as apiRemoveDevice,
   renameDevice as apiRenameDevice,
   runDeviceAction,
   setDeviceDisplay as apiSetDeviceDisplay,
@@ -199,6 +200,8 @@ export const useDevicesStore = defineStore('devices', () => {
   const byAlias = ref<Record<string, Device>>({});
   const runtime = ref<Record<string, DeviceRuntime>>({});
   const lastClimateMode = ref<Record<string, string>>({});
+  const lastRemovedEvent = ref<{ alias: string; local: boolean; seq: number } | null>(null);
+  let removeSeq = 0;
 
   const timersByAlias = new Map<string, DeviceTimers>();
   const dragsByAlias = new Map<string, DragState>();
@@ -391,6 +394,32 @@ export const useDevicesStore = defineStore('devices', () => {
     rt.deviceUpdateReceived = true;
     if (rt.actionOkReceived) {
       settleToIdle(alias);
+    }
+  }
+
+  function applyDeviceAdded(alias: string, incoming: Device): void {
+    const cloned = cloneDevice(incoming);
+    recordClimateMemory(cloned);
+    byAlias.value[alias] = cloned;
+  }
+
+  function applyDeviceRemoved(alias: string, options: { local?: boolean } = {}): void {
+    clearActionTimers(alias);
+    const t = timersByAlias.get(alias);
+    if (t?.flashTimer !== undefined) {
+      clearTimeout(t.flashTimer);
+    }
+    timersByAlias.delete(alias);
+    deleteRequestMappingForAlias(alias);
+    dragsByAlias.delete(alias);
+    delete runtime.value[alias];
+    delete lastClimateMode.value[alias];
+    const existed = alias in byAlias.value;
+    if (existed) {
+      delete byAlias.value[alias];
+    }
+    if (existed || !options.local) {
+      lastRemovedEvent.value = { alias, local: Boolean(options.local), seq: ++removeSeq };
     }
   }
 
@@ -614,6 +643,11 @@ export const useDevicesStore = defineStore('devices', () => {
     return updated;
   }
 
+  async function removeDevice(alias: string): Promise<void> {
+    await apiRemoveDevice(alias);
+    applyDeviceRemoved(alias, { local: true });
+  }
+
   function reset(): void {
     clearAllTimers();
     requestIndex.clear();
@@ -621,12 +655,14 @@ export const useDevicesStore = defineStore('devices', () => {
     byAlias.value = {};
     runtime.value = {};
     lastClimateMode.value = {};
+    lastRemovedEvent.value = null;
   }
 
   return {
     byAlias,
     runtime,
     lastClimateMode,
+    lastRemovedEvent,
     setActionSender,
     setRestActionExecutor,
     isDeviceOffline,
@@ -635,6 +671,8 @@ export const useDevicesStore = defineStore('devices', () => {
     getDisplayDevice,
     applySnapshot,
     applyDeviceUpdate,
+    applyDeviceAdded,
+    applyDeviceRemoved,
     handleConnectionChange,
     beginDrag,
     previewDragState,
@@ -645,6 +683,7 @@ export const useDevicesStore = defineStore('devices', () => {
     renameDevice,
     moveDeviceRoom,
     setDeviceDisplay,
+    removeDevice,
     reset,
   };
 });

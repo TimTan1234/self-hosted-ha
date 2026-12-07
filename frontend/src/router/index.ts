@@ -62,6 +62,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/SettingsView.vue'),
     meta: { nav: 'settings', title: '设置 · 家' },
   },
+  {
+    path: '/discovery',
+    name: 'discovery',
+    component: () => import('@/views/DiscoveryView.vue'),
+    meta: { nav: 'settings', hideTabbar: true, title: '新设备发现 · 家' },
+  },
 ];
 
 if (import.meta.env.DEV) {

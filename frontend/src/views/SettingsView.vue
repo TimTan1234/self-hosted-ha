@@ -32,6 +32,7 @@ import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
+import { useDiscoveryStore } from '@/stores/discovery';
 import { useRoomsStore } from '@/stores/rooms';
 import { type ThemePreference, useUiStore } from '@/stores/ui';
 
@@ -44,6 +45,7 @@ const ui = useUiStore();
 const assistantStore = useAssistantStore();
 const connection = useConnectionStore();
 const devicesStore = useDevicesStore();
+const discoveryStore = useDiscoveryStore();
 const roomsStore = useRoomsStore();
 
 const mediaPlayers = computed(() =>
@@ -136,6 +138,9 @@ async function refreshAdminAccess(): Promise<void> {
         adminMetrics.value = m;
       })
       .catch(() => {});
+    if (!discoveryStore.loaded && !discoveryStore.loading) {
+      void discoveryStore.fetchDiscovery().catch(() => {});
+    }
   } catch (err) {
     if (err instanceof ApiHttpError && err.status === 403) {
       isAdmin.value = false;
@@ -311,6 +316,21 @@ onMounted(() => {
       </details>
     </div>
 
+    <div v-if="isAdmin && !discoveryStore.disabled" class="settings-card">
+      <div class="card-row">
+        <div class="discovery-entry-head">
+          <h2>新设备发现</h2>
+          <span v-if="discoveryStore.count > 0" class="discovery-count-badge tabular-nums">
+            发现 {{ discoveryStore.count }} 个新设备
+          </span>
+        </div>
+        <RouterLink to="/discovery" class="ghost-btn link-btn">管理新设备</RouterLink>
+      </div>
+      <p class="hint">
+        自动发现 Home Assistant 中新配对但尚未添加的设备，管理员确认后立即生效。
+      </p>
+    </div>
+
     <DevicePairingSection v-if="isAdmin" :initial-tokens="adminTokens" />
 
     <div class="settings-card">
@@ -484,6 +504,27 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.discovery-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.discovery-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.2;
+  text-box: trim-both cap alphabetic;
 }
 
 .footer-card {
