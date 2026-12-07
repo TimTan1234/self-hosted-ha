@@ -742,3 +742,31 @@ auto_status: null | {last_fired, last_result: "ok"|"error", last_error}   // 仅
 - 关闭开关后麦克风释放，浏览器的麦克风指示灯熄灭。
 - 后端未配置唤醒词时没有开关。
 - Vitest 覆盖以下状态切换：wake → pause，结束 → resume，后台 → pause，`status` 提示，以及重连退避。
+
+### 13.16 新设备自动发现与一键添加（2026-12-07 新增，用户已确认方案 A）
+完整接口见 `backend/README.md` 的 “Device discovery” 段落。HA 里新配对、但还没收进 hub 的设备会成为“候选设备”，管理员确认后立即生效，不用重启。
+
+**数据与接口（全部需要管理员令牌；非管理员不显示任何入口）**
+- `GET /api/discovery`：`{candidates: [{entity_id, type, alias, name, room, area, device_id, device_name, manufacturer, model, first_seen, state}], ignored: [{entity_id, name}], last_scan_at, scan_mode: "event"|"poll", scan_error}`。`alias / name / room` 是建议值；同一个 `device_id` 的候选是同一台物理设备的不同实体（例如插座的开关和功率）。
+- `POST /api/discovery/refresh`：立即重新扫描，返回同上。
+- `POST /api/discovery/{entity_id}/add`，请求体 `{alias?, name?, room?, type?}`：省略 `room` = 用建议房间，`null` = 不分房间；省略 `name` = 用建议名字。返回 201 + 完整设备对象（含 `discovered: true`）。错误：404 已不是候选（刷新列表），409 别名已被占用，422 字段无效（别名格式 `^[a-z0-9_]+\.[a-z0-9_]+$`、房间不存在、类型不适用于该实体、名字 1–64 字）。
+- `POST /api/discovery/{entity_id}/ignore` / `DELETE` 同路径：忽略 / 取消忽略，返回发现列表。
+- `DELETE /api/devices/{alias}`：只对 `discovered: true` 的设备可用，204。409 时 `detail` 里有 `scenes / schedules / kiosk` 列表，要告诉用户“先从这些场景 / 定时 / 平板布局中移除”。devices.yaml 里的设备不显示删除按钮。
+- 关闭发现功能时，发现相关接口返回 503 `discovery_disabled`：隐藏入口即可。
+
+**WS**
+- 管理员连接的 snapshot 多一个 `discovery: {count, candidates}`；候选变化时推送 `{type: "discovery", count, candidates}`。非管理员收不到。
+- 所有客户端：`{type: "device_added", alias, state}` 把新设备加入列表 / 房间；`{type: "device_removed", alias}` 把它移除（若正在看它的详情页，退回上一页并提示“设备已移除”）。
+- 活动日志新增 kind `device_add`、`device_remove`。
+
+**UI**
+- 首页或设置入口显示“发现 N 个新设备”角标（N = `count`，0 时不显示）。
+- 新设备页：按 `device_id` 分组成卡片（标题 `device_name`，副标题厂商/型号与 HA 区域），组内列出实体（类型图标、建议名字、当前状态）。主实体（灯/开关/空调等）默认勾选，传感器类默认不勾选。
+- 添加确认：可改名字（预填建议）、选房间（`GET /api/rooms`，预选建议，允许“不分房间”）、类型（通常不用改，折叠在“高级”里）、别名（折叠在“高级”里，说明“自动化脚本用的固定名称，添加后不能改”）。支持一组多选批量添加（逐个调用 add，任一失败要逐条显示原因）。
+- 每个候选有“忽略”；页底“已忽略 (N)”可展开并取消忽略。顶部“刷新”按钮和“上次扫描时间”；`scan_error` 非空时显示“无法读取 HA 设备列表”。
+- 设备详情页：`discovered: true` 时在设置区底部加“从系统移除”（确认对话框）。
+
+**验收**
+- 在 HA 新配对一台设备后，几秒内（HA 令牌不能订阅事件时最多 5 分钟）管理员看到角标；添加后所有已打开的浏览器 1 秒内出现该设备且可控制，无需刷新。
+- 忽略 / 取消忽略、移除（含 409 引用提示）都正确；非管理员看不到任何发现入口。
+- Vitest 覆盖：按 `device_id` 分组、默认勾选规则、WS `device_added`/`device_removed`/`discovery` 对 store 的更新、409 引用提示。

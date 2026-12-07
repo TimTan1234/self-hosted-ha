@@ -1,12 +1,15 @@
 # projectmem - self-hosted-ha
 
-_Last updated: 2026-12-06_
+_Last updated: 2026-12-07_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
 - [OPEN] #0001 ha_client _request drops late subscribe_trigger answers: `not fut.done()` is false after wait_for timeout [backend/app/core/ha_client.py:524,528] (open)
+- [DONE] #0019 Discovery: DELETE /api/devices/{alias} not 503 when DISCOVERY_ENABLED=false (README says it is) [backend/app/api/discovery_routes.py:77] (fixed)
+- [DONE] #0018 Discovery: add without name stores no name, suggested registry name ignored [backend/app/core/discovery.py:339] (fixed)
+- [DONE] #0017 Discovery: two candidates with same slug in one room get the same suggested alias (not unique) [backend/app/core/discovery.py:255] (fixed)
 - [DONE] #0016 Prompt person sanitizer does not strip line breaks (service.py regex lacks \n, \r) [backend/app/assistant/service.py:236] (fixed)
 - [DONE] #0015 Household asker's pending action logged under confirmer origin (ai:<confirmer>) instead of ai:<token name> [backend/app/assistant/pending.py:144-145] (fixed)
 - [DONE] #0014 Live quota: LIVE_MAX_SESSION_S below 5 always gives quota because MIN_GRANT_S applies to the session cap (xfail test_session_cap_below_five_seconds_still_starts) [backend/app/assistant/store.py:147-148] (fixed)
@@ -14,10 +17,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0012 Live WS: hub shutdown does not end session still waiting for start (xfail test_hub_shutdown_ends_a_session_waiting_for_start) [backend/app/assistant/live.py:51-57, 216-238] (fixed)
 - [DONE] #0011 Chat whitespace-only text passes ChatBody min_length=1, reaches Gemini instead of 422 [backend/app/api/assistant_routes.py:ChatBody] (fixed)
 - [DONE] #0010 Suggestions refresh: raw[:5] cap applied before validation, invalid entries use up slots (3 kept, 5 expected) [backend/app/assistant/service.py:refresh_suggestions] (fixed)
-- [DONE] #0009 Disabled assistant: GET /api/assistant/audio/{id} returns 404 not 503 assistant_disabled [backend/app/api/assistant_routes.py:get_audio] (fixed)
-- [DONE] #0008 Default kiosk readings take device_class from live HA state: unavailable temperature sensor drops out of top 3 slots [backend/app/core/kiosk.py:_default (store.get_raw)] (fixed)
-- [DONE] #0007 delete_wallpaper unlink failure after DB commit: DELETE 500, no WS kiosk broadcast, layout and wallpaper ids cache stale until restart [backend/app/core/kiosk.py (delete_wallpaper)] (fixed)
-- ...and 5 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 8 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - M0 visual direction locked to Warm Timber, Acoustic Felt & Stoneware (seed:92b7268a261c9686) in frontend/DESIGN.md and tokens.css
@@ -26,6 +26,7 @@ Replace this placeholder with a concise description of what this project does, w
 - Adopted Scheme A (layered architectural SVG + real-time Kelvin/luminance/drape/airflow optics) for Light, Cover, and Climate fine-control panels in DESIGN.md and M0 prototype
 - Adopted Mi Home interaction model: tap device card enters full secondary detail page (/device/:alias) with back bar; top-right 44x44px circular power button executes instant optimistic toggle
 - Gemini Live proxy: backend/app/assistant/live.py, WS /ws/assistant/live, POST /api/assistant/live/wake; live seconds quota reserved at start, refunded at close (assistant_live_usage); API key sent in x-goog-api-key header (docs only show ?key=)
+- Device discovery (option A): unmapped HA entities become admin-confirmed candidates; added devices stored in SQLite discovered_devices and hot-added (no restart); devices.yaml wins conflicts; DELETE /api/devices/{alias} allowed even when discovery disabled; WS discovery topic admin-only. [backend/app/core/discovery.py]
 
 ## Notes
 - Open-source references noted by user for future backend/HA work: danielrosehill/Headless-Home-Assistant and designer-living/py-ha-ws-client (no changes made to backend/ during M0 UI work).
@@ -39,6 +40,7 @@ Replace this placeholder with a concise description of what this project does, w
 - gotcha: frontend/public files keep NAS checkout modes in the image; strict umask made nginx 403 icons/worklets and broke PWA install. Dockerfile now runs chmod -R a+rX on html dir [frontend/Dockerfile]
 
 ## Key files
+- `backend/app/core/discovery.py`
 - `tokens.css`
 - `backend/app/automations/base.py`
 - `backend/app/api/limits.py`
@@ -48,17 +50,16 @@ Replace this placeholder with a concise description of what this project does, w
 - `backend/app/assistant/live.py:51-57, 216-238`
 - `backend/app/assistant/live.py:170-198, 300-313`
 - `backend/app/assistant/service.py`
+- `backend/app/api/discovery_routes.py`
+- `test_discovery.py`
 - `frontend/DESIGN.md`
 - `DESIGN.md`
 - `backend/app/api/ws.py`
 - `frontend/scripts/capture-m2.mjs`
 - `backend/app/core/ha_client.py:524,528`
 - `backend/app/core/ha_client.py`
-- `frontend/vite.config.ts`
 - `vite.config.ts`
-- `frontend/src/components/tiles/SceneChip.vue`
-- `docker-compose.yml`
-- `config.home/devices.yaml`
+- `frontend/vite.config.ts`
 
 ## Open questions
 - None logged yet.

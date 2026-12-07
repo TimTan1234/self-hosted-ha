@@ -149,9 +149,12 @@ async def rename_device(
     name = body.name.strip() if body.name is not None else None
     if name is not None and not 1 <= len(name) <= 64:
         raise HTTPException(422, "name must be 1-64 characters")
-    await s.db.set_device_name(alias, name)
-    s.mapper.set_name_override(alias, name)
-    state = s.store.refresh_alias(alias)
+    async with s.discovery.lock:  # a concurrent DELETE /api/devices/{alias} must not leave an override behind
+        if s.mapper.get(alias) is None:
+            raise HTTPException(404, f"unknown device '{alias}'")
+        await s.db.set_device_name(alias, name)
+        s.mapper.set_name_override(alias, name)
+        state = s.store.refresh_alias(alias)
     item = await log_activity_bounded(
         s.db,
         kind="rename",
@@ -176,13 +179,14 @@ async def move_device_room(
 ) -> dict[str, Any]:
     """Move a device to another room (alias unchanged); ``{"room": null}`` restores the devices.yaml room."""
     s = svc(request)
-    if s.mapper.get(alias) is None:
-        raise HTTPException(404, f"unknown device '{alias}'")
-    if body.room is not None and not s.mapper.has_room(body.room):
-        raise HTTPException(422, f"unknown room '{body.room}'")
-    await s.db.set_device_room(alias, body.room)
-    s.mapper.set_room_override(alias, body.room)
-    state = s.store.refresh_alias(alias)
+    async with s.discovery.lock:
+        if s.mapper.get(alias) is None:
+            raise HTTPException(404, f"unknown device '{alias}'")
+        if body.room is not None and not s.mapper.has_room(body.room):
+            raise HTTPException(422, f"unknown room '{body.room}'")
+        await s.db.set_device_room(alias, body.room)
+        s.mapper.set_room_override(alias, body.room)
+        state = s.store.refresh_alias(alias)
     item = await log_activity_bounded(
         s.db,
         kind="move_room",
@@ -207,13 +211,14 @@ async def set_device_display(
 ) -> dict[str, Any]:
     """Choose how a device is displayed (display only); ``{"display_as": null}`` restores the default."""
     s = svc(request)
-    if s.mapper.get(alias) is None:
-        raise HTTPException(404, f"unknown device '{alias}'")
-    if body.display_as is not None and body.display_as not in DISPLAY_AS:
-        raise HTTPException(422, f"display_as must be one of: {', '.join(DISPLAY_AS)} (or null)")
-    await s.db.set_device_display(alias, body.display_as)
-    s.mapper.set_display_override(alias, body.display_as)
-    state = s.store.refresh_alias(alias)
+    async with s.discovery.lock:
+        if s.mapper.get(alias) is None:
+            raise HTTPException(404, f"unknown device '{alias}'")
+        if body.display_as is not None and body.display_as not in DISPLAY_AS:
+            raise HTTPException(422, f"display_as must be one of: {', '.join(DISPLAY_AS)} (or null)")
+        await s.db.set_device_display(alias, body.display_as)
+        s.mapper.set_display_override(alias, body.display_as)
+        state = s.store.refresh_alias(alias)
     item = await log_activity_bounded(
         s.db,
         kind="display",

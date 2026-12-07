@@ -92,6 +92,10 @@ class Settings(BaseSettings):
     allowed_origins: str = ""  # extra browser Origins allowed on the WebSockets, comma separated (e.g. http://localhost:5173)
     hub_public_url: str = ""  # e.g. http://192.168.1.10:8007; lets home speakers fetch assistant audio
 
+    # --- device auto-discovery (HA registries -> candidates an admin confirms) ---
+    discovery_enabled: bool = True
+    discovery_poll_seconds: float = 300.0  # periodic scan, used only when the registry event subscription fails
+
     # --- misc ---
     timezone: str = "Asia/Kuala_Lumpur"
     log_level: str = "INFO"

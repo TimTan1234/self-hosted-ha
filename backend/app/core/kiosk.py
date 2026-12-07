@@ -251,6 +251,13 @@ class KioskService:
             }
         return {"room": room, **lay}
 
+    def referencing_device(self, alias: str) -> list[str]:
+        """Rooms whose saved layout shows the device (as tile or reading)."""
+        return [
+            room for room, lay in self._stored.items()
+            if alias in lay.get("tiles", ()) or any(r.get("device") == alias for r in lay.get("readings", ()))
+        ]
+
     async def get(self, room: str) -> dict[str, Any]:
         if room not in self._room_ids():
             raise NotFound(room)

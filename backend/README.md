@@ -202,6 +202,36 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 also has `default_name` (without the override) and `name_overridden` (bool, for a "reset" button).
 HA `friendly_name` changes show up live via `device_update`.
 
+### Device discovery
+
+HA entities that are not in `devices.yaml` become *candidates* an admin confirms; the device then goes live without a
+restart. Read-only toward HA (registries + states only). Candidates are rebuilt on every HA (re)connect, on the HA event
+`entity_registry_updated` (bursts coalesced within ~2 s) and on manual refresh; if that event subscription fails (e.g. a
+non-admin HA token) the hub warns once and scans every `DISCOVERY_POLL_SECONDS` instead (`scan_mode: "poll"`).
+A candidate is a registry entity with a supported domain that is not diagnostic/config, disabled or hidden, not mapped
+and not ignored. Settings: `DISCOVERY_ENABLED` (default `true`; off: the `/api/discovery/*` routes answer 503
+`{"code":"discovery_disabled",...}`; `DELETE /api/devices/{alias}` stays available so cleanup remains possible), `DISCOVERY_POLL_SECONDS` (default `300`).
+
+All routes need the admin token.
+
+* `GET /api/discovery` and `POST /api/discovery/refresh` (scan now): `{"candidates": [{entity_id, type, alias, name, room,
+  area, device_id, device_name, manufacturer, model, first_seen, state}], "ignored": [{entity_id, name}],
+  "last_scan_at", "scan_mode": "event"|"poll", "scan_error"}`. `alias`/`name`/`room` are suggestions (`<room>.<slug>`
+  or `unassigned.<slug>`, unique; `room` is an existing hub room matched with the HA area, else null); siblings of one
+  physical device share `device_id`.
+* `POST /api/discovery/{entity_id}/add` body `{alias?, name?, room?, type?}` (omitted `room` = suggested, `null` = none):
+  201 with the new device state; 404 not a candidate, 409 alias taken, 422 invalid (alias `^[a-z0-9_]+\.[a-z0-9_]+$`,
+  unknown room/type, type not valid for the domain, name 1-64 chars).
+* `POST /api/discovery/{entity_id}/ignore`, `DELETE /api/discovery/{entity_id}/ignore`: return the discovery body.
+* `DELETE /api/devices/{alias}`: 204; only for devices added through discovery (`discovered: true` in the device state).
+  409 for `devices.yaml` devices or when a scene (actions / auto rule), schedule or kiosk layout uses it
+  (`{"detail": {"message", "scenes": [...], "schedules": [...], "kiosk": [rooms]}}`). Automation rules are code and are not checked.
+
+Added devices are stored in SQLite (`discovered_devices`, plus `discovery_ignored`, `discovery_seen` for `first_seen`) and
+merged after `devices.yaml` at startup (`devices.yaml` wins on alias or entity conflicts). WS: `device_added {alias, state}`,
+`device_removed {alias}`, `discovery {count, candidates}`; the snapshot has `discovery` too.
+Generated typed aliases (`app.tools.gen_types`) only cover `devices.yaml`.
+
 ### Device types and actions
 
 Types: `switch`, `light`, `climate`, `cover`, `fan`, `sensor`, `binary_sensor`, `media_player`, `camera`, `ev_charger`, `vehicle`.

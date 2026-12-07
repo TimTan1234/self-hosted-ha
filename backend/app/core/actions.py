@@ -127,6 +127,15 @@ class ActionService:
                 if not q_fut.done():
                     q_fut.set_result(ActionResult(False, alias, action, "ha_error", "cancelled"))
 
+    def forget_alias(self, alias: str) -> None:
+        """The device was removed: drop its lane and fail the queued slider command (it must not reach a replacement)."""
+        lane = self._lanes.pop(alias, None)
+        if lane is not None and lane.queued is not None:
+            action, _, _, fut = lane.queued
+            lane.queued = None
+            if not fut.done():
+                fut.set_result(ActionResult(False, alias, action, "unknown_device", f"unknown device '{alias}'"))
+
     async def execute_guarded(
         self, alias: str, action: str, params: dict[str, Any] | None = None, *, source: str
     ) -> ActionResult:

@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api import assistant_routes, kiosk_routes, routes, ws
+from app.api import assistant_routes, discovery_routes, kiosk_routes, routes, ws
 from app.api.limits import BodyLimitMiddleware
 from app.api.auth import Authenticator, WebSocketAuthMiddleware, metrics_router, protect_credential_logs
 from app.automations.engine import AutomationEngine, discover_rules, required_entities
@@ -29,6 +29,7 @@ from app.core.db import Database
 from app.core.event_bus import EventBus
 from app.core.ha_client import HAClient
 from app.core.mapper import DeviceMapper, load_scenes
+from app.core.discovery import DiscoveryError, DiscoveryService
 from app.core.kiosk import KioskService
 from app.core.scenes import SceneService, db_is_seeded
 from app.core.schedules import ScheduleService
@@ -118,6 +119,7 @@ def build_services(
         db, mapper, store, bus, scenes,
         wallpaper_dir=settings.wallpaper_dir, max_bytes=settings.wallpaper_max_bytes,
     )
+    services.discovery = DiscoveryService(services, lock=edit_lock)
     services.assistant = AssistantService(services, transport=gemini_transport)
     services.hub = ws.WSHub(services)
     if settings.automations_enabled:
@@ -158,6 +160,9 @@ def create_app(
         ha_started = engine_started = hub_attached = False
         try:
             await s.db.connect()
+            await s.discovery.load()  # devices added through discovery: after devices.yaml, before the overrides
+            if s.automations is not None:  # the engine validated its rules before these devices existed
+                await s.automations.revalidate_rules()
             s.mapper.set_name_overrides(await s.db.load_device_names())
             s.mapper.set_display_overrides(await s.db.load_device_display())
             s.mapper.set_room_overrides(await s.db.load_device_rooms())
@@ -170,6 +175,7 @@ def create_app(
             if s.automations is not None:
                 await s.automations.start()
                 engine_started = True
+            await s.discovery.start()
             if start_ha:
                 await s.client.start()
                 ha_started = True
@@ -185,6 +191,7 @@ def create_app(
                 await s.assistant.stop()  # scheduler + in-flight jobs first, before services close
             except Exception:  # noqa: BLE001
                 log.exception("assistant stop failed")
+            await s.discovery.stop()
             await s.kiosk.stop()
             await s.schedules.stop()  # before the drivers close; waits (bounded) for running schedules
             if ha_started:
@@ -203,10 +210,16 @@ def create_app(
     async def _assistant_error(_: Request, exc: AssistantError) -> JSONResponse:
         return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status)
 
+    @app.exception_handler(DiscoveryError)
+    async def _discovery_error(_: Request, exc: DiscoveryError) -> JSONResponse:
+        return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status)
+
     app.add_middleware(WebSocketAuthMiddleware, auth=services.auth)
     app.add_middleware(BodyLimitMiddleware)
     app.include_router(routes.public_router)
     app.include_router(routes.router)
+    app.include_router(discovery_routes.router)
+    app.include_router(discovery_routes.devices_router)
     app.include_router(kiosk_routes.router)
     app.include_router(kiosk_routes.public_router)
     app.include_router(assistant_routes.router)

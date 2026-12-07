@@ -183,6 +183,9 @@ devices:
 ### 5.3 自动生成映射草稿
 `tools/gen_devices.py` 通过 WebSocket 调用 `config/area_registry/list`、`config/device_registry/list`、`config/entity_registry/list`，按 HA 里的区域分组生成 `devices.yaml` 草稿，人工删减即可，不用手抄几十个 entity_id。
 
+### 5.4 🆕 新设备自动发现（2026-12-07 用户确认方案 A）
+设备不再只来自 `devices.yaml`：后端在 HA 连接、`entity_registry_updated` 事件（拿不到事件时每 5 分钟轮询）和手动刷新时扫描 HA 注册表，把未映射的受支持实体列为候选；管理员确认（可改别名 / 名字 / 房间 / 类型）后写入 SQLite 并热加载，立即生效、无需重启，别名添加后固定不变。可忽略候选；通过发现添加的设备可删除（被场景 / 定时 / 平板布局引用时拒绝）。`devices.yaml` 与数据库冲突时以 yaml 为准。对 HA 只读。接口见 `backend/README.md` “Device discovery”，前端见 FRONTEND_BRIEF §13.16。
+
 ---
 
 ## 🆕 6. 前端 UI 设计
@@ -386,7 +389,7 @@ async def evening_lights():
 ## 10. 关键工程细节与避坑清单
 
 1. **物理降级优先：** 灯光与基础开关保留物理按键直控，确保宿主机重启或代码报错时不影响家人正常生活。
-2. **严禁硬编码 Entity ID：** 所有业务代码与前端一律只认 `devices.yaml` 中定义的业务别名，未来更换硬件品牌只需改一行配置。
+2. **严禁硬编码 Entity ID：** 所有业务代码与前端一律只认业务别名（`devices.yaml` 或经 §5.4 发现添加的设备），未来更换硬件品牌只需改一行配置。
 3. **过滤无效高频事件：** 部分电量/功率传感器每秒上报多次数据。🆕 优先在 `subscribe_entities` 时传入白名单，从源头过滤；对需要展示的高频传感器，在后端按 1–5s 节流后再推给前端。
 4. **指令幂等与超时：** 调用 HA 时设合理超时（5 秒），并在日志中记录失败响应，方便排查特定设备离线问题。
 5. 🆕 **自动化单点风险：** HA 自动化引擎已弃用，后端挂掉 = 所有自动化停止。对策：容器设 `restart: unless-stopped`，并加 Docker healthcheck（`/health`）；**安全相关的逻辑（如漏水关阀）建议留在设备本地或 HA 原生自动化中**，不完全依赖自研后端。

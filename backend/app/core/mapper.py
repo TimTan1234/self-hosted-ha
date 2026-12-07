@@ -84,6 +84,20 @@ class SceneConfig(BaseModel):
     auto_status: AutoStatus | None = None  # runtime only
 
 
+def check_device(alias: str, cfg: DeviceConfig, room_ids: set[str]) -> None:
+    """Validate one device against the rooms and its capability; raises :class:`ConfigError`."""
+    if cfg.room is not None and cfg.room not in room_ids:
+        raise ConfigError(f"device '{alias}' references unknown room '{cfg.room}'")
+    domain = cfg.entity.split(".", 1)[0]
+    cap = get_capability(cfg.type)
+    if (cfg.type in FEYREE_TYPES) != (cfg.source == "feyree"):
+        raise ConfigError(f"device '{alias}': type '{cfg.type}' requires source '{'feyree' if cfg.type in FEYREE_TYPES else 'ha'}'")
+    if domain not in cap.domains:
+        raise ConfigError(
+            f"device '{alias}': type '{cfg.type}' does not support entity domain '{domain}' ({cfg.entity})"
+        )
+
+
 class DeviceMapper:
     def __init__(self, rooms: list[RoomConfig] | None = None, devices: dict[str, DeviceConfig] | None = None):
         self._rooms = list(rooms or [])
@@ -96,17 +110,9 @@ class DeviceMapper:
             raise ConfigError("duplicate room ids in devices.yaml")
         self._by_entity: dict[str, list[str]] = defaultdict(list)
         self._source_of: dict[str, str] = {}
+        self._discovered: set[str] = set()  # aliases added at runtime through discovery (stored in the DB)
         for alias, cfg in self._devices.items():
-            if cfg.room is not None and cfg.room not in room_ids:
-                raise ConfigError(f"device '{alias}' references unknown room '{cfg.room}'")
-            domain = cfg.entity.split(".", 1)[0]
-            cap = get_capability(cfg.type)
-            if (cfg.type in FEYREE_TYPES) != (cfg.source == "feyree"):
-                raise ConfigError(f"device '{alias}': type '{cfg.type}' requires source '{'feyree' if cfg.type in FEYREE_TYPES else 'ha'}'")
-            if domain not in cap.domains:
-                raise ConfigError(
-                    f"device '{alias}': type '{cfg.type}' does not support entity domain '{domain}' ({cfg.entity})"
-                )
+            check_device(alias, cfg, room_ids)
             self._by_entity[cfg.entity].append(alias)
             self._source_of[cfg.entity] = cfg.source
 
@@ -142,6 +148,32 @@ class DeviceMapper:
 
     def get(self, alias: str) -> DeviceConfig | None:
         return self._devices.get(alias)
+
+    def add_device(self, alias: str, cfg: DeviceConfig, *, discovered: bool = True) -> None:
+        """Hot-add one device (validated like devices.yaml); raises :class:`ConfigError`."""
+        if alias in self._devices:
+            raise ConfigError(f"device alias '{alias}' already exists")
+        check_device(alias, cfg, {r.id for r in self._rooms})
+        self._devices[alias] = cfg
+        self._by_entity[cfg.entity].append(alias)
+        self._source_of[cfg.entity] = cfg.source
+        if discovered:
+            self._discovered.add(alias)
+
+    def remove_device(self, alias: str) -> None:
+        """Drop a device and its name/room/display overrides."""
+        cfg = self._devices.pop(alias)
+        aliases = self._by_entity[cfg.entity]
+        aliases.remove(alias)
+        if not aliases:
+            del self._by_entity[cfg.entity]
+            self._source_of.pop(cfg.entity, None)
+        self._discovered.discard(alias)
+        for overrides in (self._name_overrides, self._display_overrides, self._room_overrides):
+            overrides.pop(alias, None)
+
+    def is_discovered(self, alias: str) -> bool:
+        return alias in self._discovered
 
     def entity_ids(self, source: str = "ha") -> list[str]:
         return sorted(e for e in self._by_entity if self._source_of[e] == source)
@@ -240,6 +272,7 @@ class DeviceMapper:
             "display_overridden": alias in self._display_overrides,
             "type": cfg.type,
             "favorite": cfg.favorite,
+            "discovered": alias in self._discovered,
             "icon": icon,
             "options": cfg.options,
             "actions": list(cap.actions_for(raw, cfg.options)),

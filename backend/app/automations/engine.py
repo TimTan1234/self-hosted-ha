@@ -268,6 +268,35 @@ class AutomationEngine:
                 self._resume_holds([rt])
                 await self._sync_ha_triggers(rt)
 
+    async def forget_alias(self, alias: str) -> None:
+        """A device was removed: rules using it go inactive and lose their for_ holds, debounce and state waits,
+        so a later device with the same alias cannot inherit them."""
+        async with self._control_lock:
+            for rt in list(self.runtimes.values()):
+                if rt.load_error is None and alias in rt.rule.referenced_aliases():
+                    rt.load_error = self._validate(rt.rule) or f"unknown device alias '{alias}'"
+                    for key in [k for k in self._preds if k[0] == rt.rule.name]:
+                        del self._preds[key]
+                    self._cancel_pending(rt)
+                    if self._started:
+                        await self._sync_ha_triggers(rt)
+
+    async def revalidate_rules(self) -> None:
+        """A device was added or merged: rules rejected for an unknown alias are validated again and activated."""
+        async with self._control_lock:
+            revived: list[RuleRuntime] = []
+            for rt in self.runtimes.values():
+                if rt.load_error and rt.load_error.startswith("unknown device alias"):
+                    rt.load_error = self._validate(rt.rule)
+                    if rt.load_error is None:
+                        revived.append(rt)
+            if self._started and revived:
+                self._schedule_time_jobs(revived)
+                self.reschedule_sun()
+                self._resume_holds(revived)
+                for rt in revived:
+                    await self._sync_ha_triggers(rt)
+
     def _active(self):
         return [rt for rt in self.runtimes.values() if rt.load_error is None]
 

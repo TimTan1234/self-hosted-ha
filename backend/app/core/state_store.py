@@ -123,7 +123,10 @@ class StateStore:
 
     def refresh_alias(self, alias: str) -> dict[str, Any]:
         """Rebuild one device from raw state (after a rename) and publish ``device_update``."""
-        entity_id = self.mapper.get(alias).entity  # type: ignore[union-attr]
+        cfg = self.mapper.get(alias)
+        if cfg is None:  # removed meanwhile
+            return {}
+        entity_id = cfg.entity
         raw = self._states.get(entity_id)
         state = self.mapper.device_state(alias, raw)
         if state != self._devices.get(alias):
@@ -133,6 +136,14 @@ class StateStore:
                 "device_update", {"alias": alias, "state": state, "entity_id": entity_id, "context_id": ctx_id}
             )
         return state
+
+    def add_alias(self, alias: str) -> dict[str, Any]:
+        """Register a hot-added device (no event: the caller publishes ``device_added``)."""
+        state = self._devices[alias] = self.mapper.device_state(alias, self._states.get(self.mapper.get(alias).entity))  # type: ignore[union-attr]
+        return state
+
+    def remove_alias(self, alias: str) -> None:
+        self._devices.pop(alias, None)
 
     # ---- connection flag ----------------------------------------------------------
     def set_connected(self, connected: bool) -> None:

@@ -9,20 +9,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import re
 import sys
 from typing import Any
 
 import yaml
 
 from app.core.capabilities import DOMAIN_TO_TYPE
+from app.core.discovery import UNASSIGNED, skip_reason, slugify  # noqa: F401 - shared with the hub's discovery
 from app.core.ha_client import HAClient
-
-UNASSIGNED = "unassigned"
-
-
-def slugify(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "x"
 
 
 def build_devices_config(
@@ -54,16 +48,11 @@ def build_devices_config(
     for ent in sorted(entities, key=lambda e: e["entity_id"]):
         eid = ent["entity_id"]
         domain = eid.split(".", 1)[0]
-        dtype = DOMAIN_TO_TYPE.get(domain)
-        if dtype is None:
-            skip("no capability", domain)
+        reason = skip_reason(ent, include_diagnostic=include_diagnostic)
+        if reason is not None:
+            skip(reason, domain)
             continue
-        if ent.get("disabled_by") or ent.get("hidden_by"):
-            skip("disabled/hidden", domain)
-            continue
-        if ent.get("entity_category") in ("diagnostic", "config") and not include_diagnostic:
-            skip("diagnostic/config", domain)
-            continue
+        dtype = DOMAIN_TO_TYPE[domain]
         area_id = ent.get("area_id") or device_area.get(ent.get("device_id"))
         if area_id is None and not include_unassigned:
             skip("no area", domain)

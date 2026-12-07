@@ -884,6 +884,7 @@ class FakeHA:
         self._trigger_delays: list[tuple[Any, float]] = []  # (match or None, seconds)
         self._bg: set[asyncio.Task[Any]] = set()  # simulation loop and cover transitions
         self._transition_gen: dict[str, int] = {}
+        self._event_rejects: dict[str, tuple[str, str]] = {}  # event_type -> (code, message) for subscribe_events
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -1020,6 +1021,32 @@ class FakeHA:
             for sid, cfg in list(conn.trigger_subs.items()):
                 if match is None or match(cfg):
                     await self._send(conn, {"id": sid, "type": "event", "event": {"variables": {"trigger": trigger}}})
+                    sent += 1
+        return sent
+
+    def reject_event_subscriptions(self, event_type: str, *, code: str = "invalid_format",
+                                   message: str = "Event subscription not allowed") -> None:
+        """Answer ``subscribe_events`` for ``event_type`` with ``success: false`` (until cleared)."""
+        self._event_rejects[event_type] = (code, message)
+
+    def clear_event_rejects(self) -> None:
+        self._event_rejects.clear()
+
+    async def fire_event(self, event_type: str, data: dict[str, Any] | None = None) -> int:
+        """Push a bus event (e.g. ``entity_registry_updated``) to each live ``subscribe_events`` subscription
+        for that type. Returns how many were sent."""
+        sent = 0
+        for conn in list(self._conns):
+            for sid, et in list(conn.event_subs.items()):
+                if et == event_type:
+                    event = {
+                        "event_type": event_type,
+                        "data": dict(data or {}),
+                        "origin": "LOCAL",
+                        "time_fired": _iso(time.time()),
+                        "context": _new_context(None),
+                    }
+                    await self._send(conn, {"id": sid, "type": "event", "event": event})
                     sent += 1
         return sent
 
@@ -1397,8 +1424,13 @@ class FakeHA:
 
     async def _subscribe_events(self, conn: _Connection, msg: dict[str, Any]) -> None:
         msg_id = msg.get("id")
+        event_type = msg.get("event_type")
         async with conn.lock:
-            conn.event_subs[msg_id] = msg.get("event_type")
+            if event_type in self._event_rejects:
+                code, message = self._event_rejects[event_type]
+                await self._send_locked(conn, _error(msg_id, code, message))
+                return
+            conn.event_subs[msg_id] = event_type
             await self._send_locked(conn, _result(msg_id, None))
 
     async def _call_service(self, conn: _Connection, msg: dict[str, Any]) -> None:

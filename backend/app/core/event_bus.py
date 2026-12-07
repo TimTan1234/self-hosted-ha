@@ -10,6 +10,8 @@ Design notes:
 Topics used by the backend:
     ``state_changed``  entity level: {entity_id, old_state, new_state, context_id, user_id, parent_id}
     ``device_update``  alias level:  {alias, state, entity_id, context_id}
+    ``device_added``   {alias, state}     ``device_removed``  {alias}   (devices added through discovery)
+    ``discovery``      {count, candidates}
     ``connection``     {ha_connected: bool}
     ``activity``       {item: {...}}
 """

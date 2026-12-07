@@ -96,6 +96,22 @@ CREATE TABLE IF NOT EXISTS device_rooms (
     room TEXT NOT NULL,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS discovered_devices (
+    alias TEXT PRIMARY KEY,
+    entity TEXT NOT NULL UNIQUE,
+    type TEXT NOT NULL,
+    name TEXT,
+    room TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS discovery_ignored (
+    entity TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS discovery_seen (
+    entity TEXT PRIMARY KEY,
+    first_seen TEXT NOT NULL
+);
 """
 
 KEEP_ROWS = 20000
@@ -481,6 +497,59 @@ class Database:
                 " ON CONFLICT(alias) DO UPDATE SET room = excluded.room, updated_at = excluded.updated_at",
                 (alias, room, datetime.now(timezone.utc).isoformat()),
             )
+        await self._c().commit()
+
+    async def load_discovered_devices(self) -> list[dict[str, Any]]:
+        async with self._c().execute(
+            "SELECT alias, entity, type, name, room FROM discovered_devices ORDER BY created_at, rowid"
+        ) as cur:
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def add_discovered_device(self, alias: str, entity: str, type_: str, name: str | None, room: str | None) -> None:
+        """Insert a row; a stale row holding the same alias or entity (one that was skipped at startup) is replaced."""
+        try:
+            await self._c().execute("DELETE FROM discovered_devices WHERE alias = ? OR entity = ?", (alias, entity))
+            await self._c().execute(
+                "INSERT INTO discovered_devices (alias, entity, type, name, room, created_at) VALUES (?,?,?,?,?,?)",
+                (alias, entity, type_, name, room, datetime.now(timezone.utc).isoformat()),
+            )
+            await self._c().commit()
+        except BaseException:
+            await self._c().rollback()
+            raise
+
+    async def delete_discovered_device(self, alias: str) -> None:
+        """Delete the row and the device's name/display/room overrides in one transaction."""
+        try:
+            for table in ("discovered_devices", "device_names", "device_display", "device_rooms"):
+                await self._c().execute(f"DELETE FROM {table} WHERE alias = ?", (alias,))
+            await self._c().commit()
+        except BaseException:
+            await self._c().rollback()
+            raise
+
+    async def load_discovery_ignored(self) -> list[str]:
+        async with self._c().execute("SELECT entity FROM discovery_ignored ORDER BY entity") as cur:
+            return [r["entity"] for r in await cur.fetchall()]
+
+    async def set_discovery_ignored(self, entity: str, ignored: bool) -> None:
+        if ignored:
+            await self._c().execute(
+                "INSERT OR IGNORE INTO discovery_ignored (entity, created_at) VALUES (?, ?)",
+                (entity, datetime.now(timezone.utc).isoformat()),
+            )
+        else:
+            await self._c().execute("DELETE FROM discovery_ignored WHERE entity = ?", (entity,))
+        await self._c().commit()
+
+    async def load_discovery_seen(self) -> dict[str, str]:
+        async with self._c().execute("SELECT entity, first_seen FROM discovery_seen") as cur:
+            return {r["entity"]: r["first_seen"] for r in await cur.fetchall()}
+
+    async def add_discovery_seen(self, seen: dict[str, str]) -> None:
+        await self._c().executemany(
+            "INSERT OR IGNORE INTO discovery_seen (entity, first_seen) VALUES (?, ?)", list(seen.items())
+        )
         await self._c().commit()
 
     async def recent_activity(self, limit: int = 50) -> list[dict[str, Any]]:

@@ -1,6 +1,8 @@
 """Frontend WebSocket ``/ws`` (PLAN.md 7.2).
 
-server -> client: snapshot (first message), device_update, connection, activity, scenes, schedules, action_result
+server -> client: snapshot (first message), device_update, device_added {alias, state}, device_removed {alias},
+discovery {count, candidates} (new-device candidates changed; also ``discovery`` in the snapshot), connection, activity,
+scenes, schedules, action_result
 client -> server: action {request_id, alias, action, params}, ping
 Auth: ``Authorization: Bearer`` header or ``?token=``; unauthenticated connections are
 rejected before the handshake completes (HTTP 403).
@@ -34,12 +36,16 @@ class WSHub:
     def __init__(self, services: Services) -> None:
         self.s = services
         self._clients: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._admins: set[asyncio.Queue[dict[str, Any]]] = set()  # clients that may see device discovery
         self._unsubs: list[Any] = []
 
     def attach(self) -> None:
         bus = self.s.bus
         self._unsubs = [
             bus.subscribe("device_update", lambda p: self.broadcast({"type": "device_update", "alias": p["alias"], "state": p["state"]})),
+            bus.subscribe("device_added", lambda p: self.broadcast({"type": "device_added", "alias": p["alias"], "state": p["state"]})),
+            bus.subscribe("device_removed", lambda p: self.broadcast({"type": "device_removed", "alias": p["alias"]})),
+            bus.subscribe("discovery", lambda p: self.broadcast({"type": "discovery", **p}, admin_only=True)),
             bus.subscribe("connection", lambda p: self.broadcast({"type": "connection", "ha_connected": p["ha_connected"]})),
             bus.subscribe("activity", lambda p: self.broadcast({"type": "activity", "item": p["item"]})),
             bus.subscribe("kiosk", lambda p: self.broadcast({"type": "kiosk", "room": p["room"], "layout": p["layout"]})),
@@ -56,8 +62,8 @@ class WSHub:
             u()
         self._unsubs = []
 
-    def snapshot(self) -> dict[str, Any]:
-        return {
+    def snapshot(self, admin: bool = False) -> dict[str, Any]:
+        snap = {
             "type": "snapshot",
             "devices": self.s.store.device_states(),
             "rooms": self.s.mapper.rooms_list(),
@@ -66,22 +72,28 @@ class WSHub:
             "schedules": self.s.schedules.list() if self.s.schedules is not None else [],
             "kiosk_layouts": self.s.kiosk.snapshot() if self.s.kiosk is not None else {},
         }
+        if admin:  # candidates are admin-only
+            snap["discovery"] = self.s.discovery.payload() if self.s.discovery is not None else {"count": 0, "candidates": []}
+        return snap
 
-    def add(self) -> asyncio.Queue[dict[str, Any]]:
+    def add(self, admin: bool = False) -> asyncio.Queue[dict[str, Any]]:
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(QUEUE_SIZE)
-        q.put_nowait(self.snapshot())  # snapshot first; registered in the same tick -> no gap
+        q.put_nowait(self.snapshot(admin))  # snapshot first; registered in the same tick -> no gap
         self._clients.add(q)
+        if admin:
+            self._admins.add(q)
         return q
 
     def remove(self, q: asyncio.Queue[dict[str, Any]]) -> None:
         self._clients.discard(q)
+        self._admins.discard(q)
 
     @property
     def client_count(self) -> int:
         return len(self._clients)
 
-    def broadcast(self, message: dict[str, Any]) -> None:
-        for q in list(self._clients):
+    def broadcast(self, message: dict[str, Any], *, admin_only: bool = False) -> None:
+        for q in list(self._admins if admin_only else self._clients):
             self._put(q, message)
 
     def _put(self, q: asyncio.Queue[dict[str, Any]], message: dict[str, Any]) -> None:
@@ -91,7 +103,7 @@ class WSHub:
             # slow client: drop its backlog and resync with a fresh snapshot
             while not q.empty():
                 q.get_nowait()
-            q.put_nowait(self.snapshot())
+            q.put_nowait(self.snapshot(q in self._admins))
 
     def send_to(self, q: asyncio.Queue[dict[str, Any]], message: dict[str, Any]) -> None:
         if q in self._clients:
@@ -137,7 +149,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
         return
     await ws.accept()
     hub: WSHub = s.hub
-    q = hub.add()
+    q = hub.add(admin=s.auth.verify_admin(extract_token(ws)) is not None)
     sender = asyncio.create_task(_sender(ws, q))
     tasks: set[asyncio.Task[None]] = set()
 

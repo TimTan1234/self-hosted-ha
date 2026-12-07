@@ -78,8 +78,11 @@ class TriggerSubscription:
     handler: EventHandler
     on_error: Callable[[HAError], None] | None = None
     _id: int | None = None
+    event_type: str | None = None  # set: a plain ``subscribe_events`` subscription (handler gets the whole event)
 
     def _on_event(self, event: dict[str, Any]) -> Awaitable[None] | None:
+        if self.event_type is not None:
+            return self.handler(event)
         variables = event.get("variables")
         if isinstance(variables, dict):
             return self.handler(variables)
@@ -155,6 +158,7 @@ class HAClient:
         self._send_lock = asyncio.Lock()
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._subs: dict[int, EventHandler] = {}
+        self._sent: set[str] = set()  # entities carried by this session's subscribe_entities requests
         self._trigger_subs: dict[TriggerSubscription, None] = {}  # registration order
         self._pending_triggers: dict[int, TriggerSubscription] = {}
         # subscribe_trigger ids whose caller gave up (timeout/cancel); a late success is adopted or unsubscribed
@@ -272,6 +276,7 @@ class HAClient:
                 await self._subscribe()
             self._connected = True
             was_connected = True
+            await self._subscribe_missing()  # entities added while this session was being set up
             if self._store is not None:
                 self._store.set_connected(True)
             await self._restore_triggers()
@@ -294,6 +299,7 @@ class HAClient:
             await asyncio.gather(*(t for t in (reader, pinger) if t is not None), return_exceptions=True)
             self._fail_pending(HAConnectionError("connection lost"))
             self._subs.clear()
+            self._sent = set()
             self._abandoned_triggers.clear()  # server side subscriptions die with the connection
             for subscription in self._trigger_subs:
                 subscription._id = None
@@ -412,7 +418,46 @@ class HAClient:
         payload: dict[str, Any] = {"type": "subscribe_entities"}
         if self._entity_ids:
             payload["entity_ids"] = self._entity_ids
+            self._sent = set(self._entity_ids)
         await self._request(payload, max(self.call_timeout, self.connect_timeout), on_event=on_event)
+
+    async def watch_entities(self, entity_ids: Iterable[str]) -> None:
+        """Add entities to the subscription: the next (re)connect includes them, a live connection gets an extra
+        ``subscribe_entities`` right away. No-op when everything is already subscribed (``entity_ids=None``)."""
+        if self._entity_ids is None:
+            return
+        self._entity_ids = sorted({*self._entity_ids, *entity_ids})
+        if self._connected:
+            await self._subscribe_missing()
+
+    def unwatch_entities(self, entity_ids: Iterable[str]) -> None:
+        """Stop subscribing entities on the next (re)connect (the live subscription stays until then)."""
+        if self._entity_ids is None:
+            return
+        remaining = sorted(set(self._entity_ids) - set(entity_ids))
+        if remaining:  # an empty list would mean "subscribe to everything"
+            self._entity_ids = remaining
+
+    async def _subscribe_missing(self) -> None:
+        """Subscribe the entities the main subscription of this session did not carry (added after it was sent)."""
+        if self._store is None or self._entity_ids is None:
+            return
+        missing = sorted(set(self._entity_ids) - self._sent)
+        if not missing:
+            return
+        self._sent.update(missing)  # optimistic: concurrent callers must not subscribe twice
+        store = self._store
+        try:  # full=False: this snapshot only adds entities, it must not drop the others
+            msg = await self._request(
+                {"type": "subscribe_entities", "entity_ids": missing},
+                max(self.call_timeout, self.connect_timeout),
+                on_event=lambda event: store.apply_compressed(event, full=False),
+            )
+            if not msg.get("success", True):
+                raise HACommandError((msg.get("error") or {}).get("code"), (msg.get("error") or {}).get("message"))
+        except HAError as exc:  # left out of _sent: the next watch call or session subscribes them again
+            self._sent.difference_update(missing)
+            log.warning("could not subscribe %d new HA entities live: %s", len(missing), exc)
 
     async def subscribe_trigger(
         self,
@@ -443,6 +488,22 @@ class HAClient:
                 raise
         return subscription
 
+    async def subscribe_event(
+        self, event_type: str, handler: EventHandler, *, on_error: Callable[[HAError], None] | None = None
+    ) -> TriggerSubscription:
+        """Subscribe to an HA bus event type; restored on reconnect and handled like :meth:`subscribe_trigger`."""
+        subscription = TriggerSubscription({"event_type": event_type}, handler, on_error, event_type=event_type)
+        self._trigger_subs[subscription] = None
+        if self._connected:
+            try:
+                await self._subscribe_trigger(subscription)
+            except (HAConnectionError, HATimeoutError) as exc:
+                log.warning("HA event subscription deferred to the next connect: %s", exc)
+            except (Exception, asyncio.CancelledError):
+                await self.unsubscribe_trigger(subscription)
+                raise
+        return subscription
+
     async def unsubscribe_trigger(self, subscription: TriggerSubscription) -> None:
         """Remove a handle from this and future sessions."""
         if subscription in self._trigger_subs:
@@ -460,8 +521,13 @@ class HAClient:
             log.warning("could not unsubscribe HA trigger %d: %s", mid, exc)
 
     async def _subscribe_trigger(self, subscription: TriggerSubscription) -> None:
+        payload = (
+            {"type": "subscribe_events", "event_type": subscription.event_type}
+            if subscription.event_type is not None
+            else {"type": "subscribe_trigger", "trigger": subscription.trigger}
+        )
         msg = await self._request(
-            {"type": "subscribe_trigger", "trigger": subscription.trigger},
+            payload,
             self.call_timeout,
             trigger_subscription=subscription,
         )

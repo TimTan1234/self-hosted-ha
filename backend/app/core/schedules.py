@@ -145,6 +145,13 @@ class ScheduleService:
             if any(t.get("scene") == scene_id for t in (s["then"], (s["until"] or {}).get("then") or {}))
         ]
 
+    def referencing_device(self, alias: str) -> list[str]:
+        return [
+            s["id"]
+            for s in self._items.values()
+            if any(t.get("device") == alias for t in (s["then"], (s["until"] or {}).get("then") or {}))
+        ]
+
     # ---- validation --------------------------------------------------------------
     def _check_then(self, then: ThenBody, where: str) -> list[str]:
         if then.scene is not None:
