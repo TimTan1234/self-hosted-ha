@@ -14,6 +14,7 @@ import type {
   AutomationRule,
   AutomationRunResponse,
   Device,
+  DeviceEntitiesResponse,
   DeviceTokenInfo,
   DiscoveryAddPayload,
   DiscoveryResponse,
@@ -637,5 +638,21 @@ export function unignoreDiscoveryCandidate(entityId: string): Promise<DiscoveryR
 export function removeDevice(alias: string): Promise<void> {
   return apiFetch<void>(`/api/devices/${encodeURIComponent(alias)}`, {
     method: 'DELETE',
+  });
+}
+
+export function getDeviceEntities(
+  alias: string,
+  signal?: AbortSignal,
+): Promise<DeviceEntitiesResponse> {
+  return apiFetch<DeviceEntitiesResponse>(`/api/devices/${encodeURIComponent(alias)}/entities`, {
+    signal,
+    timeoutMs: 20_000,
+  });
+}
+
+export function setMainDevice(alias: string): Promise<Record<string, unknown>> {
+  return apiFetch<Record<string, unknown>>(`/api/devices/${encodeURIComponent(alias)}/main`, {
+    method: 'POST',
   });
 }

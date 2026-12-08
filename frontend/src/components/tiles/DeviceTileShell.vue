@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, inject } from 'vue';
 import MdiIcon from '@/components/MdiIcon.vue';
+import { TILE_CHILD_SUMMARY_KEY } from '@/utils/deviceGroups';
 
 const props = withDefaults(
   defineProps<{
@@ -35,7 +36,17 @@ const emit = defineEmits<{
   open: [];
 }>();
 
-const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进入控制详情`);
+const childSummary = inject(TILE_CHILD_SUMMARY_KEY, null);
+
+const fullStatusText = computed(() => {
+  const badges = childSummary?.value ?? [];
+  if (!badges.length || props.offline || props.pending || props.errorFlash) {
+    return props.statusText;
+  }
+  return `${props.statusText} · ${badges.join(' · ')}`;
+});
+
+const openAriaLabel = computed(() => `${props.name}，${fullStatusText.value}，进入控制详情`);
 </script>
 
 <template>
@@ -74,7 +85,7 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
         @click="emit('open')"
       >
         <span class="tile-name">{{ name }}</span>
-        <span class="tile-status tabular-nums">{{ statusText }}</span>
+        <span class="tile-status tabular-nums">{{ fullStatusText }}</span>
       </button>
       <slot name="below-status" />
     </div>

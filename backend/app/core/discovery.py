@@ -19,6 +19,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.capabilities import DOMAIN_TO_TYPE
@@ -34,6 +35,9 @@ UNASSIGNED = "unassigned"
 DOMAIN_PRIORITY = {d: i for i, d in enumerate(
     ("climate", "fan", "cover", "light", "media_player", "camera", "switch", "sensor", "binary_sensor")
 )}
+MAIN_DOMAINS = {"climate": 0, "fan": 0, "cover": 0, "media_player": 0, "camera": 0, "light": 0}
+MAIN_BINARY_CLASSES = {"occupancy", "presence", "motion", "moisture", "door", "window", "smoke", "gas"}
+MAIN_SENSOR_CLASSES = {"pm25", "temperature", "humidity", "co2", "illuminance"}
 ALIAS_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 SCAN_TIMEOUT_S = 15.0
 FIRST_STATE_WAIT_S = 2.0
@@ -75,6 +79,9 @@ class DiscoveryService:
         self._raw: tuple[list[Any], list[Any], list[Any], list[Any]] | None = None  # areas, devices, entities, states
         self._candidates: dict[str, dict[str, Any]] = {}
         self._ignored: set[str] = set()
+        self._main: dict[str, str] = {}  # HA device_id -> user chosen main entity_id (persisted)
+        self._parents: dict[str, str] = {}
+        self.group_members: dict[str, tuple[str, list[str]]] = {}  # device_id -> (main, members)
         self._seen: dict[str, str] = {}  # entity -> first_seen (persisted)
         self._unsaved_seen: dict[str, str] = {}
         self._sig: list[Any] = []
@@ -117,12 +124,15 @@ class DiscoveryService:
             try:
                 cfg = DeviceConfig(entity=entity, name=row["name"], room=room, type=row["type"])
                 s.mapper.add_device(alias, cfg)
+                s.store.add_alias(alias)
             except (ValidationError, ConfigError) as exc:
                 log.warning("discovered device %s is invalid (%s): skipped", alias, exc)
                 continue
             entities.append(entity)
         self._ignored = set(await s.db.load_discovery_ignored())
         self._seen = await s.db.load_discovery_seen()
+        self._main = await s.db.load_group_main()
+        self._regroup()
         await self._watch(entities)  # rules validated by the engine constructor are re-checked by the caller
 
     async def _watch(self, entities: list[str]) -> None:
@@ -307,6 +317,57 @@ class DiscoveryService:
             }
         self._group(out, entities)
         self._candidates = out
+        self._regroup()
+
+    def _groups(self) -> dict[str, list[str]]:
+        """HA device_id -> hub aliases (source ha) on it, only devices with at least two aliases."""
+        if not self.enabled:
+            return {}
+        mapper = self.s.mapper
+        dev_of = {e["entity_id"]: e.get("device_id") for e in (self._raw or ([], [], [], []))[2]}
+        out: dict[str, list[str]] = {}
+        for alias in sorted(mapper.aliases):
+            cfg = mapper.get(alias)
+            if cfg is not None and cfg.source == "ha" and dev_of.get(cfg.entity):
+                out.setdefault(dev_of[cfg.entity], []).append(alias)
+        return {d: a for d, a in out.items() if len(a) >= 2}
+
+    def _main_rank(self, alias: str, reg: dict[str, Any], states: dict[str, Any]) -> tuple[int, str, str]:
+        eid = self.s.mapper.get(alias).entity  # type: ignore[union-attr]
+        domain = eid.split(".", 1)[0]
+        r = reg.get(eid, {})
+        dclass = (states.get(eid, {}).get("attributes") or {}).get("device_class") or r.get("device_class") or r.get("original_device_class")
+        if domain in MAIN_DOMAINS:
+            rank = 99 if domain == "light" and "indicator" in eid else 0
+        elif domain == "binary_sensor" and dclass in MAIN_BINARY_CLASSES:
+            rank = 1
+        elif domain == "switch":
+            rank = 2
+        elif domain == "sensor" and dclass in MAIN_SENSOR_CLASSES:
+            rank = 3
+        else:
+            rank = 4
+        return rank, eid, alias
+
+    def _regroup(self) -> None:
+        """Recompute alias -> main alias of the same physical device; refresh devices whose parent changed."""
+        _, _, entities, states = self._raw or ([], [], [], [])
+        reg = {e["entity_id"]: e for e in entities}
+        by_state = {st["entity_id"]: st for st in states}
+        parents: dict[str, str] = {}
+        self.group_members = {}
+        for device_id, aliases in self._groups().items():
+            chosen = [a for a in aliases if self.s.mapper.get(a).entity == self._main.get(device_id)]  # type: ignore[union-attr]
+            main = min(chosen or aliases, key=lambda a: self._main_rank(a, reg, by_state))
+            self.group_members[device_id] = (main, aliases)
+            main_rank = self._main_rank(main, reg, by_state)[0]  # only strictly worse classes become children
+            parents.update({a: main for a in aliases if a != main and self._main_rank(a, reg, by_state)[0] > main_rank})
+        old = self._parents
+        self._parents = parents
+        self.s.mapper.set_parents(parents)
+        for alias in sorted({a for a in (*old, *parents) if old.get(a) != parents.get(a)}, key=lambda a: (a in parents, a)):  # new mains first
+            if self.s.store.device_state(alias) is not None:  # a hot-added alias is announced by device_added
+                self.s.store.refresh_alias(alias)
 
     def _group(self, out: dict[str, dict[str, Any]], entities: list[dict[str, Any]]) -> None:
         """Mark one ``primary`` candidate per physical HA device; siblings of an already mapped device point at it."""
@@ -391,8 +452,8 @@ class DiscoveryService:
                 if s.store.get_raw(entity_id) is not None:
                     break
                 await asyncio.sleep(0.05)
+            self._recompute()  # grouping first: the new device's state and device_added carry the final parent
             state = s.store.add_alias(alias)
-            self._recompute()
         s.bus.publish("device_added", {"alias": alias, "state": state})
         self._publish_if_changed()
         if s.automations is not None:
@@ -411,6 +472,28 @@ class DiscoveryService:
             (self._ignored.add if ignored else self._ignored.discard)(entity_id)
             self._recompute()
         self._publish_if_changed()
+
+    async def set_main(self, alias: str) -> dict[str, Any]:
+        """Make ``alias`` the main device of its physical HA device group (>= 2 hub devices)."""
+        async with self._lock:
+            cfg = self.s.mapper.get(alias)
+            if cfg is None:
+                raise NotFound(alias)
+            if self._raw is None:
+                raise HTTPException(503, "discovery_not_ready")
+            device_id = self._group_of(alias)
+            if device_id is None:
+                raise Conflict("not_grouped")
+            await self.s.db.set_group_main(device_id, cfg.entity)  # a scan may regroup during this await
+            self._main[device_id] = cfg.entity
+            self._recompute()
+            device_id = self._group_of(alias)
+            if device_id is None or self.group_members[device_id][0] != alias:
+                raise Conflict("not_grouped")
+            return {"device_id": device_id, "main": alias, "members": self.group_members[device_id][1]}
+
+    def _group_of(self, alias: str) -> str | None:
+        return next((d for d, (_, members) in self.group_members.items() if alias in members), None)
 
     async def remove(self, alias: str, user: str) -> None:
         s = self.s
@@ -436,11 +519,13 @@ class DiscoveryService:
             if refs:
                 raise Conflict({"message": f"device '{alias}' is still used", **refs})
             entity = s.mapper.get(alias).entity  # type: ignore[union-attr]
-            await s.db.delete_discovered_device(alias)
+            await s.db.delete_discovered_device(alias)  # also drops a stored main override
             s.mapper.remove_device(alias)
             s.store.remove_alias(alias)
             s.actions.forget_alias(alias)  # queued slider commands must not reach a replacement device
             if not s.mapper.aliases_for_entity(entity):
+                await s.db.delete_group_main(entity)
+                self._main = {d: e for d, e in self._main.items() if e != entity}
                 unwatch = getattr(s.client, "unwatch_entities", None)
                 if unwatch is not None:
                     unwatch([entity])

@@ -8,8 +8,8 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/vue/dialog';
-import { mdiArrowLeft, mdiDeleteOutline, mdiPencilOutline, mdiPower } from '@mdi/js';
-import { ApiHttpError } from '@/api/http';
+import { mdiArrowLeft, mdiChevronRight, mdiDeleteOutline, mdiPencilOutline, mdiPower, mdiStarOutline } from '@mdi/js';
+import { ApiHttpError, setMainDevice } from '@/api/http';
 import type {
   BinarySensorDevice,
   ClimateDevice,
@@ -22,6 +22,7 @@ import type {
   VehicleDevice,
 } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
+import AttachedEntitiesCard from '@/components/controls/AttachedEntitiesCard.vue';
 import DeviceMetaBar from '@/components/controls/DeviceMetaBar.vue';
 import ClimateDetailPanel from '@/components/details/ClimateDetailPanel.vue';
 import CoverDetailPanel from '@/components/details/CoverDetailPanel.vue';
@@ -57,9 +58,15 @@ const renameOpen = ref(false);
 const removeOpen = ref(false);
 const removing = ref(false);
 const removeError = ref('');
+const settingMain = ref(false);
 
 const alias = computed(() => (typeof route.params.alias === 'string' ? route.params.alias : ''));
 const device = computed(() => devicesStore.byAlias[alias.value]);
+const parentDevice = computed(() => {
+  const parentAlias = device.value?.parent;
+  if (!parentAlias) return null;
+  return devicesStore.byAlias[parentAlias] ?? null;
+});
 const roomName = computed(() =>
   device.value ? (roomsStore.roomById(device.value.room)?.name ?? device.value.room) : '',
 );
@@ -127,6 +134,32 @@ async function confirmRemove(): Promise<void> {
     }
   } finally {
     removing.value = false;
+  }
+}
+
+function openParentDevice(): void {
+  if (!parentDevice.value) return;
+  void router.push({
+    name: 'device',
+    params: { alias: parentDevice.value.alias },
+    query: route.query,
+  });
+}
+
+async function handleSetMain(): Promise<void> {
+  if (!device.value || settingMain.value) return;
+  settingMain.value = true;
+  try {
+    await setMainDevice(device.value.alias);
+    ui.pushToast('已设为主卡片', 'success');
+  } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 503 && err.code === 'discovery_not_ready') {
+      ui.pushToast('设备扫描尚未完成，请稍后再试', 'warning');
+    } else {
+      ui.pushToast(err instanceof Error ? err.message : '设为主卡片失败', 'error');
+    }
+  } finally {
+    settingMain.value = false;
   }
 }
 
@@ -204,6 +237,23 @@ function goBack(): void {
     </div>
 
     <template v-else>
+      <div v-if="parentDevice" class="parent-banner">
+        <button type="button" class="parent-link-btn" @click="openParentDevice">
+          <span>属于：{{ parentDevice.name }}</span>
+          <MdiIcon :path="mdiChevronRight" :size="16" />
+        </button>
+        <button
+          v-if="discoveryStore.isAdmin"
+          type="button"
+          class="set-main-btn"
+          :disabled="settingMain"
+          @click="handleSetMain"
+        >
+          <MdiIcon :path="mdiStarOutline" :size="16" />
+          <span>{{ settingMain ? '设置中…' : '设为主卡片' }}</span>
+        </button>
+      </div>
+
       <LightDetailPanel
         v-if="device.type === 'light'"
         :device="device as LightDevice"
@@ -244,6 +294,8 @@ function goBack(): void {
         :device="device as SensorDevice | BinarySensorDevice"
       />
       <GenericDetailPanel v-else :device="device" />
+
+      <AttachedEntitiesCard :device="device" />
 
       <DeviceMetaBar :device="device" />
 
@@ -505,6 +557,55 @@ function goBack(): void {
 
 .header-power-btn:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.parent-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 8px 10px 8px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+}
+
+.parent-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.parent-link-btn:hover {
+  color: var(--color-accent-text);
+}
+
+.set-main-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-active);
+  color: var(--color-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.set-main-btn:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
 }
 

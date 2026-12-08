@@ -886,6 +886,7 @@ class FakeHA:
         self._transition_gen: dict[str, int] = {}
         self._event_rejects: dict[str, tuple[str, str]] = {}  # event_type -> (code, message) for subscribe_events
         self._snapshot_holds: list[tuple[Any, float]] = []  # (match on entity-id set or None, seconds)
+        self._command_errors: dict[str, tuple[str, str]] = {}  # msg type -> (code, message) error reply
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -995,6 +996,13 @@ class FakeHA:
 
     def clear_call_service_failures(self) -> None:
         self._failures.clear()
+
+    def fail_command(self, msg_type: str, *, code: str = "unknown_error", message: str = "Injected failure.") -> None:
+        """Answer every ``msg_type`` command with an error result (not a fake bug, so ``errors`` stays empty)."""
+        self._command_errors[msg_type] = (code, message)
+
+    def clear_command_failures(self) -> None:
+        self._command_errors.clear()
 
     def reject_trigger(self, match: Callable[[Any], bool] | None = None, *,
                        code: str = "invalid_format", message: str = "Unsupported trigger") -> None:
@@ -1361,7 +1369,10 @@ class FakeHA:
             if delay > 0:
                 await asyncio.sleep(delay)
 
-            if msg_type == "ping":
+            if msg_type in self._command_errors:
+                code, message = self._command_errors[msg_type]
+                await self._send(conn, _error(msg_id, code, message))
+            elif msg_type == "ping":
                 if self._respond_to_pings:
                     await self._send(conn, {"id": msg_id, "type": "pong"})
             elif msg_type == "get_states":

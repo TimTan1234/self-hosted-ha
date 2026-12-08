@@ -112,6 +112,10 @@ CREATE TABLE IF NOT EXISTS discovery_seen (
     entity TEXT PRIMARY KEY,
     first_seen TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS device_group_main (
+    device_id TEXT PRIMARY KEY,
+    entity TEXT NOT NULL
+);
 """
 
 KEEP_ROWS = 20000
@@ -540,6 +544,18 @@ class Database:
             )
         else:
             await self._c().execute("DELETE FROM discovery_ignored WHERE entity = ?", (entity,))
+        await self._c().commit()
+
+    async def load_group_main(self) -> dict[str, str]:
+        async with self._c().execute("SELECT device_id, entity FROM device_group_main") as cur:
+            return {r["device_id"]: r["entity"] for r in await cur.fetchall()}
+
+    async def set_group_main(self, device_id: str, entity: str) -> None:
+        await self._c().execute("INSERT OR REPLACE INTO device_group_main (device_id, entity) VALUES (?, ?)", (device_id, entity))
+        await self._c().commit()
+
+    async def delete_group_main(self, entity: str) -> None:
+        await self._c().execute("DELETE FROM device_group_main WHERE entity = ?", (entity,))
         await self._c().commit()
 
     async def load_discovery_seen(self) -> dict[str, str]:

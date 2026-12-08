@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, provide } from 'vue';
 import type {
   BinarySensorDevice,
   ClimateDevice,
@@ -11,6 +12,8 @@ import type {
   SwitchDevice,
   VehicleDevice,
 } from '@/api/types';
+import { useDevicesStore } from '@/stores/devices';
+import { formatChildSummaryBadges, TILE_CHILD_SUMMARY_KEY } from '@/utils/deviceGroups';
 import BinarySensorTile from './BinarySensorTile.vue';
 import ClimateTile from './ClimateTile.vue';
 import CoverTile from './CoverTile.vue';
@@ -22,7 +25,7 @@ import SensorTile from './SensorTile.vue';
 import SwitchTile from './SwitchTile.vue';
 import VehicleTile from './VehicleTile.vue';
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     device: Device;
     context?: 'home' | 'room';
@@ -39,6 +42,12 @@ withDefaults(
 );
 
 const emit = defineEmits<{ open: [alias: string] }>();
+const devicesStore = useDevicesStore();
+
+const childSummary = computed(() =>
+  formatChildSummaryBadges(props.device.alias, devicesStore.byAlias),
+);
+provide(TILE_CHILD_SUMMARY_KEY, childSummary);
 </script>
 
 <template>

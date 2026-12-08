@@ -38,6 +38,7 @@ import {
   formatSensorValue,
   isControllableActive,
 } from '@/utils/deviceMeta';
+import { filterVisibleGridDevices } from '@/utils/deviceGroups';
 
 const router = useRouter();
 const assistantStore = useAssistantStore();
@@ -116,13 +117,21 @@ const outdoorSensors = computed(() => {
   return { temp, humidity };
 });
 
-const favoriteDevices = computed(() => allDevices.value.filter((d) => d.favorite));
+const favoriteDevices = computed(() =>
+  filterVisibleGridDevices(
+    allDevices.value.filter((d) => d.favorite),
+    devicesStore.byAlias,
+  ),
+);
 
 const visibleHomeDevices = computed(() => {
   if (selectedRoomId.value === 'all') {
     return favoriteDevices.value;
   }
-  return allDevices.value.filter((d) => d.room === selectedRoomId.value);
+  return filterVisibleGridDevices(
+    allDevices.value.filter((d) => d.room === selectedRoomId.value),
+    devicesStore.byAlias,
+  );
 });
 
 const envOverview = computed(() => {

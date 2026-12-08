@@ -102,6 +102,7 @@ class DeviceMapper:
     def __init__(self, rooms: list[RoomConfig] | None = None, devices: dict[str, DeviceConfig] | None = None):
         self._rooms = list(rooms or [])
         self._devices = dict(devices or {})
+        self._parents: dict[str, str] = {}  # alias -> main alias of its physical HA device (set by discovery)
         self._name_overrides: dict[str, str] = {}  # user renames (persisted by the db layer)
         self._display_overrides: dict[str, str] = {}  # user "display as" choices (persisted by the db layer)
         self._room_overrides: dict[str, str] = {}  # user room moves (persisted by the db layer)
@@ -191,6 +192,9 @@ class DeviceMapper:
             {"id": r.id, "name": r.name, "icon": r.icon, "order": n + 1} for n, (_, r) in enumerate(indexed)
         ]
 
+    def set_parents(self, parents: dict[str, str]) -> None:
+        self._parents = dict(parents)
+
     def set_name_overrides(self, overrides: dict[str, str]) -> None:
         self._name_overrides = {a: n for a, n in overrides.items() if a in self._devices}
 
@@ -273,6 +277,7 @@ class DeviceMapper:
             "type": cfg.type,
             "favorite": cfg.favorite,
             "discovered": alias in self._discovered,
+            "parent": self._parents.get(alias),
             "icon": icon,
             "options": cfg.options,
             "actions": list(cap.actions_for(raw, cfg.options)),

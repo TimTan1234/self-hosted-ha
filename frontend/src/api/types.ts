@@ -41,6 +41,7 @@ export interface DeviceBase {
   display_overridden?: boolean;
   favorite: boolean;
   discovered?: boolean;
+  parent?: string | null;
   icon: string | null;
   options: Record<string, unknown>;
   actions: string[];
@@ -180,6 +181,24 @@ export interface History {
   alias: string;
   hours: number;
   points: HistoryPoint[];
+}
+
+export interface AttachedEntity {
+  entity_id: string;
+  domain: string;
+  name: string;
+  state: string;
+  unit: string | null;
+  device_class: string | null;
+  entity_category: string | null;
+  last_changed: string | null;
+  alias: string | null;
+}
+
+export interface DeviceEntitiesResponse {
+  alias: string;
+  device_id: string | null;
+  entities: AttachedEntity[];
 }
 
 export interface SceneAction {

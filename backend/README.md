@@ -64,6 +64,25 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 ## API
 
 * `GET /health` (no auth), `GET /api/{rooms,devices,devices/{alias},devices/{alias}/history,scenes,activity,camera/{alias}}`
+* `GET /api/devices/{alias}/entities`: read-only list of the other HA entities of the same physical HA device
+  (registry `device_id`), e.g. xiaomi_miot per-property sensors/switches. Entry: `entity_id, domain, name, state, unit,
+  device_class, entity_category, last_changed, alias` (`alias` = hub device mapped to that entity, else null).
+  Disabled/hidden entities and entities without a state are skipped. Non-HA devices (feyree) or unknown registry
+  entry give `device_id: null, entities: []`. 404 unknown alias, 502 when HA is unreachable.
+* Device grouping: every device state has `"parent": alias|null`. Hub devices whose entities belong to the same physical
+  HA device (registry `device_id`, source `ha`, groups of >= 2) get `parent` = the group's main alias, so the UI can hide
+  them in the grid and show them inside the main card; they stay normal hub devices (kiosk, automations). The groups are
+  recomputed after every discovery scan and after a device is added/removed, and changed devices are re-broadcast as
+  `device_update`. Main = the stored override if it is still in the group, else the lowest rank (ties by entity_id, then
+  alias): 0 climate/fan/cover/media_player/camera/light (a light with `indicator` in its entity_id ranks 99), 1
+  binary_sensor with device_class occupancy/presence/motion/moisture/door/window/smoke/gas, 2 switch, 3 sensor with
+  device_class pm25/temperature/humidity/co2/illuminance, 4 anything else. Only members of a strictly worse
+  class than the main get `parent` (e.g. fan + child-lock switch, light + power sensor); members of the main's own class (a
+  3-gang switch's three lights) or a better class stay independent (`parent` null). Needs discovery (`DISCOVERY_ENABLED=true`):
+  when it is disabled `parent` is always null.
+* `POST /api/devices/{alias}/main` (admin): make `alias` the main device of its group and return
+  `{"device_id", "main", "members": [aliases]}`. 404 unknown alias, 409 `{"detail": "not_grouped"}` when the device is not
+  in a group of >= 2, 503 `discovery_disabled`, 503 `{"detail": "discovery_not_ready"}` before the first scan. Stored per entity in SQLite table `device_group_main`; removing the last device of that entity drops the override.
 * `POST /api/devices/{alias}/actions/{action}` (JSON body = params), `POST /api/scenes/{id}/run`
 * `PUT /api/devices/{alias}/name` (any authenticated user): body `{"name": "<1-64 chars after strip>"}` sets a
   user name, `{"name": null}` resets it. 404 unknown alias, 422 invalid name. Returns the full device state,

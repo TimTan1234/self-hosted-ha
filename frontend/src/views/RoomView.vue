@@ -18,6 +18,7 @@ import {
   formatSensorValue,
   isControllableActive,
 } from '@/utils/deviceMeta';
+import { filterVisibleGridDevices } from '@/utils/deviceGroups';
 
 const KioskRoomView = defineAsyncComponent(
   () => import('@/components/kiosk/KioskRoomView.vue'),
@@ -38,9 +39,13 @@ const activeRoomId = computed(() => {
 
 const activeRoom = computed(() => roomsStore.roomById(activeRoomId.value));
 
+const allRoomDevices = computed(() =>
+  Object.values(devicesStore.byAlias).filter((d) => d.room === activeRoomId.value),
+);
+
 const roomDevices = computed(() => {
-  const list = Object.values(devicesStore.byAlias).filter((d) => d.room === activeRoomId.value);
-  return list.sort((a, b) => {
+  const list = filterVisibleGridDevices(allRoomDevices.value, devicesStore.byAlias);
+  return [...list].sort((a, b) => {
     const aSensor = a.type === 'sensor' || a.type === 'binary_sensor' ? 1 : 0;
     const bSensor = b.type === 'sensor' || b.type === 'binary_sensor' ? 1 : 0;
     return aSensor - bSensor;
@@ -48,7 +53,7 @@ const roomDevices = computed(() => {
 });
 
 const roomSubtitle = computed(() => {
-  const list = roomDevices.value;
+  const list = allRoomDevices.value;
   if (!list.length) return '等待设备同步';
   const lightsOn = list.filter(
     (d) => effectiveDisplayType(d) === 'light' && isControllableActive(d),

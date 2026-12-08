@@ -221,6 +221,8 @@ class StateStore:
         # alias level update: applied immediately (frontend must not wait for origin resolution)
         ctx_id = new.context_id if new is not None else None
         for alias in self.mapper.aliases_for_entity(entity_id):
+            if alias not in self._devices:  # hot-added: add_alias registers it and device_added announces it
+                continue
             state = self.mapper.device_state(alias, new)
             if state != self._devices.get(alias):
                 self._devices[alias] = state

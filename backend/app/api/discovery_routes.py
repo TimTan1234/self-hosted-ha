@@ -74,6 +74,16 @@ async def unignore(entity_id: str, request: Request) -> dict[str, Any]:
     return d.body()
 
 
+@devices_router.post("/{alias}/main")
+async def set_main_device(alias: str, request: Request) -> dict[str, Any]:
+    """Choose the main device of a group of hub devices on one physical HA device (409 ``not_grouped``)."""
+    d = _service(request)
+    try:
+        return await d.set_main(alias)
+    except (Conflict, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+
+
 @devices_router.delete("/{alias}", status_code=204)
 async def remove_device(alias: str, request: Request, principal: Principal = Depends(require_admin)) -> Response:
     """Remove a device that was added through discovery (409 for devices.yaml devices or when still referenced)."""

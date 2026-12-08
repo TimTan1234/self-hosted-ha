@@ -307,6 +307,55 @@ async def device_history(alias: str, request: Request, hours: float = Query(24, 
     return {"alias": alias, "hours": hours, "points": downsample(entries)}
 
 
+@router.get("/devices/{alias}/entities")
+async def device_entities(alias: str, request: Request) -> dict[str, Any]:
+    """Other HA entities of the same physical HA device (e.g. xiaomi_miot per-property entities)."""
+    s = svc(request)
+    cfg = s.mapper.get(alias)
+    if cfg is None:
+        raise HTTPException(404, f"unknown device '{alias}'")
+    empty: dict[str, Any] = {"alias": alias, "device_id": None, "entities": []}
+    if cfg.source != "ha":
+        return empty
+    try:
+        registry = await s.client.send_command({"type": "config/entity_registry/list"}, timeout=15.0)
+        states = await s.client.send_command({"type": "get_states"}, timeout=15.0)
+    except HAError as exc:
+        raise HTTPException(502, f"entities unavailable: {exc}") from exc
+    def ok(x: Any) -> bool:
+        return isinstance(x, dict) and isinstance(x.get("entity_id"), str) and "." in x["entity_id"]
+
+    rows = [r for r in (registry or []) if ok(r)]
+    by_state = {x["entity_id"]: x for x in (states or []) if ok(x)}
+    own = next((r for r in rows if r["entity_id"] == cfg.entity), None)
+    device_id = own.get("device_id") if own else None
+    if not device_id:
+        return empty
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        eid = r["entity_id"]
+        st = by_state.get(eid)
+        if r.get("device_id") != device_id or eid == cfg.entity or r.get("disabled_by") or r.get("hidden_by") or st is None:
+            continue
+        attrs = st.get("attributes") if isinstance(st.get("attributes"), dict) else {}
+        aliases = s.mapper.aliases_for_entity(eid)
+        out.append(
+            {
+                "entity_id": eid,
+                "domain": eid.split(".", 1)[0],
+                "name": str(r.get("name") or attrs.get("friendly_name") or r.get("original_name") or eid),
+                "state": str(st.get("state")),
+                "unit": attrs.get("unit_of_measurement"),
+                "device_class": attrs.get("device_class") or r.get("device_class") or r.get("original_device_class"),
+                "entity_category": r.get("entity_category"),
+                "last_changed": st.get("last_changed"),
+                "alias": aliases[0] if aliases else None,
+            }
+        )
+    out.sort(key=lambda e: (e["entity_category"] is not None, e["name"], e["entity_id"]))
+    return {"alias": alias, "device_id": device_id, "entities": out}
+
+
 # ---------------------------------------------------------------------------- scenes
 @router.get("/scenes")
 async def list_scenes(request: Request) -> list[dict[str, Any]]:
