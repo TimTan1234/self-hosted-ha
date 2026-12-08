@@ -96,6 +96,9 @@ export function handleWsMessage(message: WsServerMessage): void {
       break;
     }
     case 'device_update': {
+      if (!(message.alias in devices.byAlias)) {
+        break;
+      }
       const prevRoom = devices.byAlias[message.alias]?.room;
       devices.applyDeviceUpdate(message.alias, message.state);
       scheduleSnapshotCacheSave();

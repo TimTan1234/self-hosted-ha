@@ -692,6 +692,23 @@ onUnmounted(() => {
   overscroll-behavior: contain;
 }
 
+@media (min-width: 900px) {
+  .chat-sheet {
+    left: auto;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    transform: none;
+    width: min(440px, 100vw);
+    height: 100dvh;
+    border-radius: 0;
+    border-top: none;
+    border-right: none;
+    border-bottom: none;
+    padding: var(--space-5);
+  }
+}
+
 @media (max-width: 639px) {
   .chat-sheet {
     left: 0;
@@ -756,15 +773,20 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  min-height: var(--touch-min);
-  padding: 0 var(--space-3);
+  min-height: 38px;
+  padding: 0 14px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  color: var(--color-ink);
+  border: 1px solid transparent;
+  background: var(--color-bg-subtle);
+  color: var(--color-ink-muted);
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1.2;
+}
+
+.new-chat-btn:hover:not(:disabled) {
+  color: var(--color-ink);
+  border-color: var(--color-border);
 }
 
 .new-chat-btn > span {
@@ -779,11 +801,15 @@ onUnmounted(() => {
 .close-btn {
   display: grid;
   place-items: center;
-  min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  border: 1px solid var(--color-border);
+  min-width: 38px;
+  min-height: 38px;
+  border: none;
   border-radius: var(--radius-pill);
   background: var(--color-bg-subtle);
+  color: var(--color-ink-muted);
+}
+
+.close-btn:hover {
   color: var(--color-ink);
 }
 
@@ -830,10 +856,10 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--touch-min);
-  padding: 0 var(--space-3);
+  min-height: 40px;
+  padding: 0 14px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
+  border: 1px solid transparent;
   background: var(--color-bg-subtle);
   color: var(--color-ink);
   font-size: var(--text-xs);
@@ -843,7 +869,7 @@ onUnmounted(() => {
 }
 
 .starter-chip:hover {
-  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
   color: var(--color-accent-text);
 }
 
@@ -866,22 +892,22 @@ onUnmounted(() => {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
-  line-height: 1.45;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .msg-bubble[data-role='user'] {
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
   font-weight: 500;
-  border-bottom-right-radius: var(--radius-xs);
+  border-radius: 18px 18px 4px 18px;
 }
 
 .msg-bubble[data-role='assistant'] {
-  background: var(--color-bg-subtle);
+  background: var(--color-surface-active);
   border: 1px solid var(--color-border);
   color: var(--color-ink);
-  border-bottom-left-radius: var(--radius-xs);
+  border-radius: var(--radius-md);
 }
 
 .msg-bubble[data-role='assistant'][data-streaming] {
@@ -1106,9 +1132,9 @@ onUnmounted(() => {
   min-width: 0;
   min-height: var(--touch-min);
   padding: 10px var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-control);
-  background-color: var(--color-bg-subtle);
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-active);
   color: var(--color-ink);
   font-size: var(--text-base);
   line-height: 1.25;
@@ -1122,9 +1148,9 @@ onUnmounted(() => {
   min-height: var(--touch-min);
   padding: 0 var(--space-4);
   border: none;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  border-radius: 12px;
+  background: var(--color-ink);
+  color: var(--color-surface);
   font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.2;
@@ -1154,8 +1180,8 @@ onUnmounted(() => {
   width: 100%;
   min-height: max(48px, var(--touch-min));
   padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-accent);
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
   font-size: var(--text-sm);
@@ -1355,8 +1381,8 @@ onUnmounted(() => {
   width: 100%;
   min-height: max(48px, var(--touch-min));
   padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
+  border-radius: 12px;
+  border: 1px solid transparent;
   background: var(--color-bg-subtle);
   color: var(--color-ink);
   font-size: var(--text-sm);

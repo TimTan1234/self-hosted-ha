@@ -30,8 +30,13 @@ from app.core.scenes import Conflict, InvalidInput, NotFound
 log = logging.getLogger(__name__)
 
 UNASSIGNED = "unassigned"
+#: which entity stands for a physical device (e.g. xiaomi_miot exposes every property as an entity)
+DOMAIN_PRIORITY = {d: i for i, d in enumerate(
+    ("climate", "fan", "cover", "light", "media_player", "camera", "switch", "sensor", "binary_sensor")
+)}
 ALIAS_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 SCAN_TIMEOUT_S = 15.0
+FIRST_STATE_WAIT_S = 2.0
 
 
 class DiscoveryError(Exception):
@@ -300,7 +305,28 @@ class DiscoveryService:
                 "first_seen": self._seen[eid],
                 "state": st.get("state"),
             }
+        self._group(out, entities)
         self._candidates = out
+
+    def _group(self, out: dict[str, dict[str, Any]], entities: list[dict[str, Any]]) -> None:
+        """Mark one ``primary`` candidate per physical HA device; siblings of an already mapped device point at it."""
+        mapped: dict[str, str] = {}  # device_id -> first alias of a mapped entity of that device
+        for ent in sorted(entities, key=lambda e: e["entity_id"]):
+            aliases = self.s.mapper.aliases_for_entity(ent["entity_id"])
+            if ent.get("device_id") and aliases:
+                mapped.setdefault(ent["device_id"], aliases[0])
+        by_device: dict[str, list[str]] = {}
+        for eid, c in out.items():  # out is in entity_id order
+            c["primary"], c["parent_alias"] = True, None
+            if c["device_id"]:
+                by_device.setdefault(c["device_id"], []).append(eid)
+        for device_id, eids in by_device.items():
+            parent = mapped.get(device_id)
+            if parent is None:
+                best = min(eids, key=lambda e: (DOMAIN_PRIORITY.get(e.split(".", 1)[0], len(DOMAIN_PRIORITY)), e))
+                eids = [e for e in eids if e != best]
+            for eid in eids:
+                out[eid]["primary"], out[eid]["parent_alias"] = False, parent
 
     def _publish_if_changed(self) -> None:
         sig = [{k: v for k, v in c.items() if k != "state"} for c in self._candidates.values()]
@@ -311,12 +337,16 @@ class DiscoveryService:
     # ---- views ----------------------------------------------------------------------
     def payload(self) -> dict[str, Any]:
         candidates = list(self._candidates.values())
-        return {"count": len(candidates), "candidates": candidates}
+        # count = new physical devices (UI badge); total = every candidate entity
+        return {"count": sum(c["primary"] for c in candidates), "total": len(candidates), "candidates": candidates}
 
     def body(self) -> dict[str, Any]:
         friendly = {st["entity_id"]: (st.get("attributes") or {}).get("friendly_name") for st in (self._raw or ([],) * 4)[3]}
+        pay = self.payload()
         return {
-            "candidates": list(self._candidates.values()),
+            "count": pay["count"],
+            "total": pay["total"],
+            "candidates": pay["candidates"],
             "ignored": [{"entity_id": e, "name": friendly.get(e)} for e in sorted(self._ignored)],
             "last_scan_at": self.last_scan_at,
             "scan_mode": self._mode,
@@ -357,6 +387,10 @@ class DiscoveryService:
                 raise Conflict(f"alias '{alias}' or entity '{entity_id}' is already stored") from exc
             s.mapper.add_device(alias, cfg)
             await self._watch([entity_id])
+            for _ in range(int(FIRST_STATE_WAIT_S / 0.05)):  # the live subscription's first event follows its result
+                if s.store.get_raw(entity_id) is not None:
+                    break
+                await asyncio.sleep(0.05)
             state = s.store.add_alias(alias)
             self._recompute()
         s.bus.publish("device_added", {"alias": alias, "state": state})

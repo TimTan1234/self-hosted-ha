@@ -397,7 +397,14 @@ export const useDevicesStore = defineStore('devices', () => {
     }
   }
 
-  function applyDeviceAdded(alias: string, incoming: Device): void {
+  function applyDeviceAdded(
+    alias: string,
+    incoming: Device,
+    options: { ifAbsent?: boolean } = {},
+  ): void {
+    if (options.ifAbsent && alias in byAlias.value) {
+      return;
+    }
     const cloned = cloneDevice(incoming);
     recordClimateMemory(cloned);
     byAlias.value[alias] = cloned;

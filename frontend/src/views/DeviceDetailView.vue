@@ -144,46 +144,58 @@ function goBack(): void {
 <template>
   <section class="detail-page">
     <header class="detail-bar">
-      <button type="button" class="back-btn" @click="goBack">
+      <button
+        type="button"
+        class="back-btn"
+        :class="{ 'is-icon-only': !ui.kioskMode }"
+        :aria-label="backLabel"
+        @click="goBack"
+      >
         <MdiIcon :path="mdiArrowLeft" :size="20" />
-        <span>{{ backLabel }}</span>
+        <span v-if="ui.kioskMode">{{ backLabel }}</span>
       </button>
 
       <div class="detail-titles">
         <div class="title-line">
           <h1>{{ device?.name ?? '设备不存在' }}</h1>
-          <button
-            v-if="device"
-            type="button"
-            class="edit-name-btn"
-            aria-label="编辑设备名称"
-            title="编辑"
-            @click="renameOpen = true"
-          >
-            <MdiIcon :path="mdiPencilOutline" :size="18" />
-          </button>
+          <span v-if="device && roomName" class="room-pill">{{ roomName }}</span>
+          <span v-if="device && isPending" class="status-pill" data-kind="pending">同步中</span>
+          <span v-else-if="device && hasError" class="status-pill" data-kind="error">失败</span>
+          <span v-else-if="device && isOffline" class="status-pill" data-kind="offline">离线</span>
+          <span v-else-if="device" class="status-pill" data-kind="online">
+            <span class="online-dot" aria-hidden="true" />
+            在线
+          </span>
         </div>
-        <p v-if="device" class="detail-sub">
-          <span>{{ roomName }}</span>
-          <span v-if="isPending" class="status-pill" data-kind="pending">同步中</span>
-          <span v-else-if="hasError" class="status-pill" data-kind="error">失败</span>
-          <span v-else-if="isOffline" class="status-pill" data-kind="offline">离线</span>
-        </p>
       </div>
 
-      <button
-        v-if="device && supportsHeaderPower"
-        type="button"
-        class="header-power-btn"
-        :data-on="isOn || undefined"
-        :data-mode="headerMode || undefined"
-        :disabled="isOffline"
-        :aria-pressed="isOn"
-        :aria-label="`${isOn ? '关闭' : '开启'}${device.name}`"
-        @click="devicesStore.toggleDevicePower(alias)"
-      >
-        <MdiIcon :path="mdiPower" :size="20" />
-      </button>
+      <div class="detail-bar-actions">
+        <button
+          v-if="device && supportsHeaderPower"
+          type="button"
+          class="header-power-btn"
+          :data-on="isOn || undefined"
+          :data-mode="headerMode || undefined"
+          :disabled="isOffline"
+          :aria-pressed="isOn"
+          :aria-label="`${isOn ? '关闭' : '开启'}${device.name}`"
+          @click="devicesStore.toggleDevicePower(alias)"
+        >
+          <MdiIcon :path="mdiPower" :size="18" />
+          <span class="header-power-label">{{ isOn ? '已开启' : '已关闭' }}</span>
+        </button>
+
+        <button
+          v-if="device"
+          type="button"
+          class="edit-name-btn"
+          aria-label="编辑设备名称"
+          title="编辑名称"
+          @click="renameOpen = true"
+        >
+          <MdiIcon :path="mdiPencilOutline" :size="18" />
+        </button>
+      </div>
     </header>
 
     <div v-if="!device" class="empty-card">
@@ -287,11 +299,20 @@ function goBack(): void {
 <style scoped>
 .detail-page {
   width: 100%;
-  max-width: 680px;
+  max-width: 960px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+@media (min-width: 820px) {
+  .detail-page {
+    padding: var(--space-5);
+    border-radius: var(--radius-xl);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+  }
 }
 
 .detail-bar {
@@ -301,9 +322,17 @@ function goBack(): void {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) 0;
+  padding: var(--space-2) 0 var(--space-3);
   background: var(--color-bg);
   border-bottom: 1px solid var(--color-border);
+}
+
+@media (min-width: 820px) {
+  .detail-bar {
+    position: static;
+    padding: 0 0 var(--space-4);
+    background: transparent;
+  }
 }
 
 .back-btn {
@@ -312,14 +341,21 @@ function goBack(): void {
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
+  min-width: var(--touch-min);
   min-height: var(--touch-min);
   padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  border: none;
+  background: var(--color-bg-subtle);
+  color: var(--color-ink);
   font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.2;
+}
+
+.back-btn.is-icon-only {
+  width: var(--touch-min);
+  padding: 0;
 }
 
 .back-btn > span {
@@ -333,55 +369,78 @@ function goBack(): void {
 
 .title-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  gap: 8px;
   min-width: 0;
 }
 
 .detail-titles h1 {
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 700;
   overflow-wrap: anywhere;
   min-width: 0;
+}
+
+.room-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle);
+  color: var(--color-ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.detail-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .edit-name-btn {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  margin: -8px 0 -8px -4px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   border: none;
-  border-radius: var(--radius-pill);
-  background: transparent;
+  border-radius: 50%;
+  background: var(--color-bg-subtle);
   color: var(--color-ink-muted);
 }
 
 .edit-name-btn:hover {
-  background: var(--color-surface);
+  background: var(--color-border);
   color: var(--color-ink);
-}
-
-.detail-sub {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: 4px;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
 }
 
 .status-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 8px;
+  gap: 5px;
+  padding: 3px 9px;
   border-radius: var(--radius-pill);
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1.2;
   text-box: trim-both cap alphabetic;
+}
+
+.status-pill[data-kind='online'] {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+}
+
+.online-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .status-pill[data-kind='pending'] {
@@ -401,14 +460,31 @@ function goBack(): void {
 
 .header-power-btn {
   flex-shrink: 0;
-  display: inline-grid;
-  place-items: center;
-  width: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--touch-min);
   height: var(--touch-min);
-  border-radius: 50%;
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
   color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.header-power-label {
+  display: none;
+  text-box: trim-both cap alphabetic;
+}
+
+@media (min-width: 520px) {
+  .header-power-label {
+    display: inline;
+  }
 }
 
 .header-power-btn[data-on] {

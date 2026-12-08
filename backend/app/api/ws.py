@@ -73,7 +73,7 @@ class WSHub:
             "kiosk_layouts": self.s.kiosk.snapshot() if self.s.kiosk is not None else {},
         }
         if admin:  # candidates are admin-only
-            snap["discovery"] = self.s.discovery.payload() if self.s.discovery is not None else {"count": 0, "candidates": []}
+            snap["discovery"] = self.s.discovery.payload() if self.s.discovery is not None else {"count": 0, "total": 0, "candidates": []}
         return snap
 
     def add(self, admin: bool = False) -> asyncio.Queue[dict[str, Any]]:

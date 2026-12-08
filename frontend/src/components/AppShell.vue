@@ -10,6 +10,8 @@ import {
   mdiHomeOutline,
   mdiLightningBoltOutline,
   mdiRefresh,
+  mdiWeatherNight,
+  mdiWhiteBalanceSunny,
   mdiWifi,
   mdiWifiAlert,
   mdiWifiOff,
@@ -70,6 +72,15 @@ const connectionMeta = computed(() => {
       };
   }
 });
+const isDarkActive = computed(() => {
+  if (ui.theme === 'dark') return true;
+  if (ui.theme === 'light') return false;
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  return false;
+});
+
 const statusAnnouncement = ref('');
 let hasSeenInitialStatus = false;
 
@@ -103,7 +114,9 @@ watch(
 
     <aside v-if="showRail" class="side-rail">
       <div class="rail-brand">
-        <span class="brand-mark" aria-hidden="true" />
+        <span class="brand-mark" aria-hidden="true">
+          <MdiIcon :path="mdiHomeOutline" :size="18" />
+        </span>
         <div>
           <p class="brand-title">家</p>
           <p class="brand-sub">智能家居</p>
@@ -124,10 +137,32 @@ watch(
         </RouterLink>
       </nav>
 
-      <div class="rail-status" :data-tone="connectionMeta.tone">
-        <span class="status-dot" aria-hidden="true" />
-        <MdiIcon :path="connectionMeta.icon" :size="16" />
-        <span>{{ connectionMeta.label }}</span>
+      <div class="rail-footer">
+        <div class="rail-theme-seg" role="group" aria-label="外观主题">
+          <button
+            type="button"
+            class="rail-theme-btn"
+            :aria-pressed="!isDarkActive"
+            @click="ui.setTheme('light')"
+          >
+            <MdiIcon :path="mdiWhiteBalanceSunny" :size="15" />
+            <span>浅色</span>
+          </button>
+          <button
+            type="button"
+            class="rail-theme-btn"
+            :aria-pressed="isDarkActive"
+            @click="ui.setTheme('dark')"
+          >
+            <MdiIcon :path="mdiWeatherNight" :size="15" />
+            <span>深色</span>
+          </button>
+        </div>
+
+        <div class="rail-status" :data-tone="connectionMeta.tone">
+          <span class="status-dot" aria-hidden="true" />
+          <span>{{ connectionMeta.label }}</span>
+        </div>
       </div>
     </aside>
 
@@ -357,38 +392,43 @@ watch(
     gap: var(--space-5);
     padding: var(--space-5) var(--space-3);
     padding-left: calc(var(--space-3) + env(safe-area-inset-left, 0px));
-    background: var(--color-bg-subtle);
+    background: var(--color-surface);
     border-right: 1px solid var(--color-border);
   }
 
   .rail-brand {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    padding: 0 var(--space-2);
+    gap: 10px;
+    padding: 2px var(--space-2);
   }
 
   .brand-mark {
-    width: 14px;
-    height: 14px;
-    border-radius: var(--radius-pill);
-    background: var(--color-accent);
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: var(--color-ink);
+    color: var(--color-surface);
+    flex-shrink: 0;
   }
 
   .brand-title {
     font-size: var(--text-lg);
-    font-weight: 600;
+    font-weight: 700;
+    line-height: 1.15;
   }
 
   .brand-sub {
     font-size: var(--text-xs);
-    color: var(--color-ink-muted);
+    color: var(--color-ink-subtle);
   }
 
   .rail-nav {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: 4px;
     flex: 1;
   }
 
@@ -402,37 +442,82 @@ watch(
     border-radius: var(--radius-sm);
     color: var(--color-ink-muted);
     font-size: var(--text-sm);
+    font-weight: 500;
     line-height: 1.2;
-    transition: background-color var(--duration-fast) var(--ease-out);
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
   }
 
   .rail-link span,
-  .rail-status span {
+  .rail-status span,
+  .rail-theme-btn span {
     text-box: trim-both cap alphabetic;
   }
 
   .rail-link:hover {
-    background: var(--color-surface);
+    background: var(--color-bg-subtle);
     color: var(--color-ink);
   }
 
   .rail-link[data-active] {
+    background: var(--color-accent-soft);
+    color: var(--color-accent-text);
+    font-weight: 600;
+  }
+
+  .rail-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .rail-theme-seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--color-bg-subtle);
+  }
+
+  .rail-theme-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 36px;
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 1.2;
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
+  }
+
+  .rail-theme-btn[aria-pressed='true'] {
     background: var(--color-surface-active);
     color: var(--color-ink);
     font-weight: 600;
-    border: 1px solid var(--color-border);
+    box-shadow: var(--shadow-control);
   }
 
   .rail-status {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-sm);
+    gap: 7px;
+    padding: 2px var(--space-2);
     font-size: var(--text-xs);
     line-height: 1.2;
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
+    color: var(--color-ink-subtle);
   }
 
   .status-dot {

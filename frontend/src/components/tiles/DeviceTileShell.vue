@@ -109,9 +109,15 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
 }
 
 .tile[data-on='true'] {
-  background: var(--color-surface-active);
-  border-color: color-mix(in srgb, var(--color-accent) 44%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-accent) 34%, var(--color-border));
   box-shadow: var(--shadow-tile-active);
+}
+
+.tile[data-type='binary_sensor'][data-on='true'] {
+  background: var(--color-surface);
+  border-color: color-mix(in srgb, var(--color-ok) 32%, var(--color-border));
+  box-shadow: none;
 }
 
 .tile[data-type='light']::before {
@@ -121,7 +127,7 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
   height: 54%;
   background: radial-gradient(
     ellipse at 32% 0%,
-    rgba(var(--tile-lamp-rgb, 232, 93, 42), 0.22) 0%,
+    rgba(var(--tile-lamp-rgb, 232, 93, 42), 0.16) 0%,
     transparent 72%
   );
   opacity: 0;
@@ -134,13 +140,13 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
 }
 
 .tile[data-type='climate'][data-mode='cool'] {
-  background: var(--color-surface-active);
-  border-color: color-mix(in srgb, var(--color-cool) 44%, var(--color-border));
+  background: color-mix(in srgb, var(--color-cool) 14%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-cool) 34%, var(--color-border));
 }
 
 .tile[data-type='climate'][data-mode='heat'] {
-  background: var(--color-surface-active);
-  border-color: color-mix(in srgb, var(--color-warm) 44%, var(--color-border));
+  background: color-mix(in srgb, var(--color-warm) 14%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-warm) 34%, var(--color-border));
 }
 
 .tile[data-pending='true'] {
@@ -181,18 +187,23 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
 }
 
 .tile[data-on='true'] .tile-icon {
-  background: var(--color-accent-soft);
-  color: var(--color-accent-text);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.tile[data-type='binary_sensor'][data-on='true'] .tile-icon {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
 }
 
 .tile[data-type='climate'][data-mode='cool'] .tile-icon {
-  background: var(--color-cool-soft);
-  color: var(--color-cool);
+  background: var(--color-cool);
+  color: var(--color-accent-ink);
 }
 
 .tile[data-type='climate'][data-mode='heat'] .tile-icon {
-  background: var(--color-warm-soft);
-  color: var(--color-warm);
+  background: var(--color-warm);
+  color: var(--color-accent-ink);
 }
 
 .tile-corner {
@@ -236,7 +247,6 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
 .state-badge[data-kind='readonly'] {
   background: var(--color-bg-subtle);
   color: var(--color-ink-subtle);
-  border: 1px solid var(--color-border);
 }
 
 .tile-body {
@@ -292,6 +302,11 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
   font-weight: 500;
 }
 
+.tile[data-type='binary_sensor'][data-on='true'] .tile-status {
+  color: var(--color-ok);
+  font-weight: 500;
+}
+
 .tile[data-type='climate'][data-mode='cool'] .tile-status {
   color: var(--color-cool);
   font-weight: 500;
@@ -342,19 +357,24 @@ const openAriaLabel = computed(() => `${props.name}，${props.statusText}，进�
 }
 
 :deep(.tile-power-btn[data-active='true']) {
-  background: var(--color-accent);
-  border-color: transparent;
-  color: var(--color-accent-ink);
+  background: var(--color-surface-active);
+  border-color: color-mix(in srgb, var(--color-accent) 26%, transparent);
+  color: var(--color-accent-text);
+  box-shadow: var(--shadow-control);
 }
 
 .tile[data-type='climate'] :deep(.tile-power-btn[data-active='true'][data-mode='cool']) {
-  background: var(--color-cool);
-  color: var(--color-accent-ink);
+  background: var(--color-surface-active);
+  border-color: color-mix(in srgb, var(--color-cool) 28%, transparent);
+  color: var(--color-cool);
+  box-shadow: var(--shadow-control);
 }
 
 .tile[data-type='climate'] :deep(.tile-power-btn[data-active='true'][data-mode='heat']) {
-  background: var(--color-warm);
-  color: var(--color-accent-ink);
+  background: var(--color-surface-active);
+  border-color: color-mix(in srgb, var(--color-warm) 28%, transparent);
+  color: var(--color-warm);
+  box-shadow: var(--shadow-control);
 }
 
 :deep(.tile-power-btn[data-pending='true'])::after {

@@ -402,6 +402,8 @@ export interface DiscoveryCandidate {
   model: string | null;
   first_seen: string | null;
   state: string | null;
+  primary: boolean;
+  parent_alias: string | null;
 }
 
 export interface DiscoveryIgnored {
@@ -441,6 +443,7 @@ export interface WsSnapshotMessage {
   kiosk_layouts?: Record<string, KioskLayout>;
   discovery?: {
     count: number;
+    total?: number;
     candidates: DiscoveryCandidate[];
   };
 }
@@ -465,6 +468,7 @@ export interface WsDeviceRemovedMessage {
 export interface WsDiscoveryMessage {
   type: 'discovery';
   count: number;
+  total?: number;
   candidates: DiscoveryCandidate[];
 }
 

@@ -75,7 +75,7 @@ function handleReject(): void {
         @click="handleConfirm"
       >
         <MdiIcon :path="mdiCheck" :size="16" />
-        <span>{{ isBusy ? '处理中…' : '确认' }}</span>
+        <span>{{ isBusy ? '处理中…' : '确认执行' }}</span>
       </button>
       <button
         type="button"
@@ -103,8 +103,8 @@ function handleReject(): void {
 }
 
 .pending-card[data-status='pending'] {
-  background: var(--color-surface-elevated);
-  border-color: color-mix(in srgb, var(--color-accent) 48%, var(--color-border));
+  background: var(--color-bg-subtle);
+  border-color: var(--color-border);
 }
 
 .pending-card[data-status='confirmed'] {
@@ -195,10 +195,9 @@ function handleReject(): void {
 }
 
 .pending-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
   margin-top: var(--space-1);
 }
 
@@ -210,7 +209,7 @@ function handleReject(): void {
   gap: var(--space-1);
   min-height: var(--touch-min);
   padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.2;
@@ -232,8 +231,8 @@ function handleReject(): void {
 }
 
 .reject-btn {
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-active);
   color: var(--color-ink);
 }
 

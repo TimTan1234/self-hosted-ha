@@ -167,6 +167,15 @@ async def seed_den(fake: FakeHA) -> None:
     await add_entity(fake, "automation.den_morning", "on", "Den morning")
     await add_entity(fake, "update.den_firmware", "off", "Den firmware")
     await add_entity(fake, "light.den_ignored", "on", "Den ignored")
+    # one physical device exposing three entities (xiaomi_miot style): primary is the fan (domain priority)
+    fake.registry[DEVICE_LIST].append(_device("dev_xiaomi_plug", "kitchen", "Xiaomi plug"))
+    await add_entity(fake, "fan.xiaomi_plug", "on", "Xiaomi plug fan", device_id="dev_xiaomi_plug")
+    await add_entity(fake, "switch.xiaomi_plug", "off", "Xiaomi plug", device_id="dev_xiaomi_plug")
+    await add_entity(fake, "light.xiaomi_plug_led", "off", "Xiaomi plug LED", device_id="dev_xiaomi_plug")
+    # two lights on one device: the tie goes to the lower entity_id
+    fake.registry[DEVICE_LIST].append(_device("dev_tie", "kitchen", "Tie device"))
+    await add_entity(fake, "light.tie_b", "on", "Tie B", device_id="dev_tie")
+    await add_entity(fake, "light.tie_a", "on", "Tie A", device_id="dev_tie")
 
 
 async def add_entity(fake: FakeHA, entity_id: str, state: str = "off", friendly: str | None = None, **reg: Any) -> None:
@@ -712,6 +721,94 @@ async def test_malformed_registry_rows_are_skipped_not_fatal(den_fake: FakeHA, c
         body = await discovery_body(h)
         assert body["scan_error"] is None
         assert "switch.den_plug" in {c["entity_id"] for c in body["candidates"]}
+
+
+# ============================================================================ 12. grouping, count/total, first state
+XIAOMI = "fan.xiaomi_plug"
+
+
+async def test_one_primary_per_device_follows_domain_priority(den: Hub):
+    c = await candidates(den)
+    assert c[XIAOMI]["primary"] is True and c[XIAOMI]["parent_alias"] is None
+    for eid in ("switch.xiaomi_plug", "light.xiaomi_plug_led"):
+        assert c[eid]["primary"] is False and c[eid]["parent_alias"] is None, eid
+
+
+async def test_group_tie_goes_to_lowest_entity_id(den: Hub):
+    c = await candidates(den)
+    assert c["light.tie_a"]["primary"] is True
+    assert c["light.tie_b"]["primary"] is False and c["light.tie_b"]["parent_alias"] is None
+
+
+async def test_candidate_without_device_is_primary(den: Hub):
+    c = await candidates(den)
+    for eid in ("light.den_lamp", "media_player.den_tv", "sensor.power_meter"):
+        assert c[eid]["device_id"] is None and c[eid]["primary"] is True and c[eid]["parent_alias"] is None, eid
+
+
+async def test_mapped_main_entity_points_siblings_at_its_alias(den_fake: FakeHA, config_dir: Path):
+    write_devices(config_dir, DEVICES_YAML + "  kitchen.xiaomi_fan:\n    entity: fan.xiaomi_plug\n    room: kitchen\n    type: fan\n")
+    async with hub(den_fake, config_dir) as h:
+        c = await candidates(h)
+        assert XIAOMI not in c
+        for eid in ("switch.xiaomi_plug", "light.xiaomi_plug_led"):
+            assert c[eid]["primary"] is False and c[eid]["parent_alias"] == "kitchen.xiaomi_fan", eid
+
+
+async def test_adding_main_entity_flips_siblings(den: Hub):
+    before = await discovery_body(den)
+    assert (await add(den, XIAOMI, {"alias": "kitchen.xiaomi_fan"})).status_code == 201
+    after = await discovery_body(den)
+    assert after["count"] == before["count"] - 1 and after["total"] == before["total"] - 1
+    c = {x["entity_id"]: x for x in after["candidates"]}
+    assert XIAOMI not in c
+    for eid in ("switch.xiaomi_plug", "light.xiaomi_plug_led"):
+        assert c[eid]["primary"] is False and c[eid]["parent_alias"] == "kitchen.xiaomi_fan", eid
+
+
+async def test_count_and_total_on_every_discovery_body(den: Hub):
+    for method, url in (("GET", "/api/discovery"), ("POST", "/api/discovery/refresh")):
+        body = (await req(den.http, method, url)).json()
+        assert body["total"] == len(body["candidates"])
+        assert body["count"] == sum(c["primary"] for c in body["candidates"]) and 0 < body["count"] < body["total"]
+    body = (await req(den.http, "POST", "/api/discovery/light.den_ignored/ignore")).json()
+    assert body["total"] == len(body["candidates"]) and body["count"] == sum(c["primary"] for c in body["candidates"])
+    body = (await req(den.http, "DELETE", "/api/discovery/light.den_ignored/ignore")).json()
+    assert body["total"] == len(body["candidates"]) and body["count"] == sum(c["primary"] for c in body["candidates"])
+
+
+async def test_ws_snapshot_and_discovery_carry_count_and_total(den: Hub):
+    body = await discovery_body(den)
+    async with connect(den.ws_url(), open_timeout=TIMEOUT) as ws:
+        snap = (await recv_until(ws, lambda m: m["type"] == "snapshot"))[-1]
+        assert (snap["discovery"]["count"], snap["discovery"]["total"]) == (body["count"], body["total"])
+        assert (await req(den.http, "POST", "/api/discovery/light.den_ignored/ignore")).status_code == 200
+        msg = (await recv_until(ws, lambda m: m["type"] == "discovery"))[-1]
+    assert msg["total"] == body["total"] - 1
+    assert msg["count"] == sum(c["primary"] for c in msg["candidates"])
+
+
+async def test_add_returns_available_state_when_first_state_is_prompt(den: Hub):
+    r = await add(den, "switch.den_plug")
+    assert r.status_code == 201, r.text
+    assert r.json()["available"] is True and r.json()["on"] is False
+
+
+async def test_add_returns_unavailable_within_wait_when_first_state_is_late(den: Hub):
+    den.fake.hold_entity_snapshots(3.0, match=lambda ids: "light.den_named" in ids)
+    loop = asyncio.get_running_loop()
+    async with connect(den.ws_url(), open_timeout=TIMEOUT) as ws:
+        await recv_until(ws, lambda m: m["type"] == "snapshot")
+        started = loop.time()
+        r = await add(den, "light.den_named", {"alias": "kitchen.den_named"})
+        elapsed = loop.time() - started
+        assert r.status_code == 201, r.text
+        assert r.json()["available"] is False
+        assert elapsed < 2.5, elapsed
+        assert (await device(den, "kitchen.den_named"))["available"] is False
+        seen = await recv_until(ws, lambda m: m["type"] == "device_update" and m["alias"] == "kitchen.den_named"
+                                and m["state"]["available"] is True, timeout=6.0)
+    assert seen[-1]["state"]["available"] is True
 
 
 # ============================================================================ 11. gen_devices CLI

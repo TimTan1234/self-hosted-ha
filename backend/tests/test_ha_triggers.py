@@ -312,7 +312,12 @@ async def test_late_subscribe_answer_is_unsubscribed_when_no_longer_wanted(fake_
         fake_ha.delay_trigger_results(0.5, match=same(A))
         handle = await client.subscribe_trigger(A, lambda _: None)
         await client.unsubscribe_trigger(handle)  # the rule gave the trigger up before the answer
-        await wait_until(lambda: fake_ha.received_messages("unsubscribe_events"), timeout=TIMEOUT, message="unsubscribe")
+        def gone() -> bool:
+            # the fake records a message before its dispatch task pops the subscription: wait for both
+            return ([m["subscription"] for m in fake_ha.received_messages("unsubscribe_events")] == sub_ids(fake_ha, A)
+                    and fake_ha.active_triggers() == [])
+
+        await wait_until(gone, timeout=TIMEOUT, message="late answer unsubscribed on the fake")
         assert [m["subscription"] for m in fake_ha.received_messages("unsubscribe_events")] == sub_ids(fake_ha, A)
         assert fake_ha.active_triggers() == []
     finally:

@@ -31,9 +31,11 @@ import {
   DISCOVERY_TYPE_OPTIONS,
   formatDiscoveryState,
   groupCandidatesByDevice,
-  isPrimaryCandidateType,
+  groupCandidatesByParent,
+  isCandidateDefaultSelected,
   resolveCandidateIcon,
   type DiscoveryDeviceGroup,
+  type DiscoveryParentGroup,
 } from '@/utils/discovery';
 
 interface AddDraftItem {
@@ -57,6 +59,7 @@ const refreshBusy = useMinBusy(() => discoveryStore.refreshing || discoveryStore
 const selectedIds = ref<Set<string>>(new Set());
 const seenIds = new Set<string>();
 const ignoringId = ref<string | null>(null);
+const ignoringParent = ref<string | null>(null);
 const unignoringId = ref<string | null>(null);
 
 const addDialogOpen = ref(false);
@@ -65,6 +68,10 @@ const addDrafts = ref<AddDraftItem[]>([]);
 const addSubmitting = ref(false);
 
 const groups = computed(() => groupCandidatesByDevice(discoveryStore.candidates));
+const parentGroups = computed(() => groupCandidatesByParent(discoveryStore.candidates));
+const parentCandidateTotal = computed(() =>
+  parentGroups.value.reduce((sum, g) => sum + g.candidates.length, 0),
+);
 
 const lastScanLabel = computed(() => {
   if (!discoveryStore.lastScanAt) return '尚未扫描';
@@ -80,7 +87,7 @@ watch(
       activeIds.add(cand.entity_id);
       if (!seenIds.has(cand.entity_id)) {
         seenIds.add(cand.entity_id);
-        if (isPrimaryCandidateType(cand.type)) {
+        if (isCandidateDefaultSelected(cand)) {
           next.add(cand.entity_id);
         }
       }
@@ -103,8 +110,16 @@ function toggleSelection(entityId: string): void {
   selectedIds.value = next;
 }
 
+function selectedInList(candidates: DiscoveryCandidate[]): DiscoveryCandidate[] {
+  return candidates.filter((c) => selectedIds.value.has(c.entity_id));
+}
+
 function selectedInGroup(group: DiscoveryDeviceGroup): DiscoveryCandidate[] {
-  return group.candidates.filter((c) => selectedIds.value.has(c.entity_id));
+  return selectedInList(group.candidates);
+}
+
+function parentDeviceName(parentAlias: string): string {
+  return devicesStore.byAlias[parentAlias]?.name ?? parentAlias;
 }
 
 function roomLabel(roomId: string | null): string {
@@ -119,10 +134,9 @@ function typeOptionsFor(currentType: string): ReadonlyArray<{ id: string; label:
   return [{ id: currentType, label: formatDisplayAs(currentType) }, ...DISCOVERY_TYPE_OPTIONS];
 }
 
-function openAddDialog(group: DiscoveryDeviceGroup): void {
-  const chosen = selectedInGroup(group);
+function openAddDialogFor(title: string, chosen: DiscoveryCandidate[]): void {
   if (chosen.length === 0) return;
-  addGroupTitle.value = group.title;
+  addGroupTitle.value = title;
   addDrafts.value = chosen.map((c) => ({
     entityId: c.entity_id,
     candidate: c,
@@ -134,6 +148,31 @@ function openAddDialog(group: DiscoveryDeviceGroup): void {
     added: false,
   }));
   addDialogOpen.value = true;
+}
+
+function openAddDialog(group: DiscoveryDeviceGroup): void {
+  openAddDialogFor(group.title, selectedInGroup(group));
+}
+
+function openParentAddDialog(group: DiscoveryParentGroup): void {
+  openAddDialogFor(parentDeviceName(group.parentAlias), selectedInList(group.candidates));
+}
+
+const totalSelectedCandidates = computed(() =>
+  discoveryStore.candidates.filter((c) => selectedIds.value.has(c.entity_id)),
+);
+
+function clearSelection(): void {
+  selectedIds.value = new Set();
+}
+
+function openBatchAddDialog(): void {
+  const chosen = totalSelectedCandidates.value;
+  if (chosen.length === 0) return;
+  openAddDialogFor(
+    chosen.length === 1 ? chosen[0]!.name : `批量添加 ${chosen.length} 项设备`,
+    chosen,
+  );
 }
 
 function formatAddError(err: unknown): string {
@@ -181,7 +220,7 @@ async function confirmAddBatch(): Promise<void> {
           type: draft.type,
           alias: trimmedAlias,
         });
-        devicesStore.applyDeviceAdded(created.alias, created);
+        devicesStore.applyDeviceAdded(created.alias, created, { ifAbsent: true });
         draft.added = true;
         addedCount += 1;
       } catch (err) {
@@ -205,7 +244,7 @@ async function confirmAddBatch(): Promise<void> {
 }
 
 async function ignoreOne(entityId: string): Promise<void> {
-  if (ignoringId.value) return;
+  if (ignoringId.value || ignoringParent.value) return;
   ignoringId.value = entityId;
   try {
     await discoveryStore.ignoreCandidate(entityId);
@@ -214,6 +253,20 @@ async function ignoreOne(entityId: string): Promise<void> {
     ui.pushToast(err instanceof Error ? err.message : '忽略失败', 'error');
   } finally {
     ignoringId.value = null;
+  }
+}
+
+async function ignoreParentGroup(group: DiscoveryParentGroup): Promise<void> {
+  if (ignoringId.value || ignoringParent.value) return;
+  ignoringParent.value = group.parentAlias;
+  try {
+    const ids = group.candidates.map((c) => c.entity_id);
+    const done = await discoveryStore.ignoreMany(ids);
+    ui.pushToast(`已忽略 ${done} 个附属实体`, 'info');
+  } catch (err) {
+    ui.pushToast(err instanceof Error ? err.message : '批量忽略失败', 'error');
+  } finally {
+    ignoringParent.value = null;
   }
 }
 
@@ -259,32 +312,33 @@ onMounted(() => {
 <template>
   <section class="discovery-page">
     <header class="discovery-bar">
-      <button type="button" class="back-btn" @click="goBack">
-        <MdiIcon :path="mdiArrowLeft" :size="20" />
-        <span>返回</span>
-      </button>
-
       <div class="bar-titles">
-        <h1>新设备发现</h1>
+        <button type="button" class="back-link" @click="goBack">
+          <MdiIcon :path="mdiArrowLeft" :size="16" />
+          <span>返回</span>
+        </button>
+        <h1>发现新设备</h1>
+      </div>
+
+      <div class="bar-right">
         <p class="bar-sub tabular-nums">
           <span>上次扫描：{{ lastScanLabel }}</span>
           <span v-if="discoveryStore.scanMode === 'poll'"> · 定时轮询</span>
         </p>
+        <button
+          v-if="!discoveryStore.disabled && discoveryStore.isAdmin"
+          type="button"
+          class="refresh-btn"
+          :disabled="refreshBusy"
+          :aria-busy="refreshBusy"
+          @click="handleRefresh"
+        >
+          <span class="refresh-icon" :data-busy="refreshBusy">
+            <MdiIcon :path="mdiRefresh" :size="17" />
+          </span>
+          <span>刷新</span>
+        </button>
       </div>
-
-      <button
-        v-if="!discoveryStore.disabled && discoveryStore.isAdmin"
-        type="button"
-        class="refresh-btn"
-        :disabled="refreshBusy"
-        :aria-busy="refreshBusy"
-        @click="handleRefresh"
-      >
-        <span class="refresh-icon" :data-busy="refreshBusy">
-          <MdiIcon :path="mdiRefresh" :size="18" />
-        </span>
-        <span>刷新</span>
-      </button>
     </header>
 
     <div v-if="discoveryStore.disabled" class="empty-card">
@@ -320,12 +374,17 @@ onMounted(() => {
       </p>
 
       <div v-else-if="groups.length === 0" class="empty-card">
-        <p>暂未发现未纳管的 HA 新设备。</p>
+        <p>暂未发现新的 HA 设备。</p>
         <p class="hint">在 Home Assistant 配对新设备后会自动出现，也可点击右上角刷新立即扫描。</p>
       </div>
 
       <div v-else class="group-list">
-        <article v-for="group in groups" :key="group.key" class="device-card">
+        <article
+          v-for="group in groups"
+          :key="group.key"
+          class="device-card"
+          :data-selected="selectedInGroup(group).length > 0 || undefined"
+        >
           <header class="card-head">
             <div class="card-titles">
               <h2>{{ group.title }}</h2>
@@ -340,7 +399,7 @@ onMounted(() => {
               <MdiIcon :path="mdiPlus" :size="18" />
               <span>
                 {{
-                  group.candidates.length === 1
+                  selectedInGroup(group).length <= 1
                     ? '添加设备'
                     : `添加选中 (${selectedInGroup(group).length})`
                 }}
@@ -349,7 +408,7 @@ onMounted(() => {
           </header>
 
           <ul class="entity-list">
-            <li v-for="cand in group.candidates" :key="cand.entity_id" class="entity-row">
+            <li v-for="cand in group.primaryCandidates" :key="cand.entity_id" class="entity-row">
               <label class="entity-check">
                 <input
                   type="checkbox"
@@ -366,9 +425,13 @@ onMounted(() => {
               <div class="entity-info">
                 <p class="entity-name">{{ cand.name }}</p>
                 <p class="entity-meta">
+                  <span class="entity-id-chip">
+                    <span class="entity-dot" aria-hidden="true" />
+                    <span>{{ cand.entity_id }}</span>
+                  </span>
                   <span class="type-tag">{{ formatDisplayAs(cand.type) }}</span>
                   <span>{{ formatDiscoveryState(cand.state) }}</span>
-                  <span v-if="cand.room">· 建议房间：{{ roomLabel(cand.room) }}</span>
+                  <span v-if="cand.room">· {{ roomLabel(cand.room) }}</span>
                 </p>
               </div>
 
@@ -383,8 +446,123 @@ onMounted(() => {
               </button>
             </li>
           </ul>
+
+          <details v-if="group.extraCandidates.length" class="extra-entities">
+            <summary class="extra-summary">
+              更多实体（{{ group.extraCandidates.length }}）
+            </summary>
+            <ul class="entity-list extra-list">
+              <li v-for="cand in group.extraCandidates" :key="cand.entity_id" class="entity-row">
+                <label class="entity-check">
+                  <input
+                    type="checkbox"
+                    :checked="selectedIds.has(cand.entity_id)"
+                    :aria-label="`选择 ${cand.name}`"
+                    @change="toggleSelection(cand.entity_id)"
+                  />
+                </label>
+
+                <span class="entity-icon" aria-hidden="true">
+                  <MdiIcon :path="resolveCandidateIcon(cand.type)" :size="20" />
+                </span>
+
+                <div class="entity-info">
+                  <p class="entity-name">{{ cand.name }}</p>
+                  <p class="entity-meta">
+                    <span class="type-tag">{{ formatDisplayAs(cand.type) }}</span>
+                    <span>{{ formatDiscoveryState(cand.state) }}</span>
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  class="ignore-btn"
+                  :disabled="ignoringId === cand.entity_id"
+                  @click="ignoreOne(cand.entity_id)"
+                >
+                  <MdiIcon :path="mdiEyeOffOutline" :size="16" />
+                  <span>忽略</span>
+                </button>
+              </li>
+            </ul>
+          </details>
         </article>
       </div>
+
+      <details v-if="parentGroups.length" class="parent-section">
+        <summary class="ignored-summary">
+          已有设备的附属实体（{{ parentCandidateTotal }}）
+        </summary>
+        <div class="parent-group-list">
+          <article
+            v-for="pGroup in parentGroups"
+            :key="pGroup.parentAlias"
+            class="parent-card"
+          >
+            <header class="card-head">
+              <div class="card-titles">
+                <h3>{{ parentDeviceName(pGroup.parentAlias) }}</h3>
+                <p class="card-sub">{{ pGroup.candidates.length }} 个未添加的附属实体</p>
+              </div>
+              <div class="parent-actions">
+                <button
+                  v-if="selectedInList(pGroup.candidates).length > 0"
+                  type="button"
+                  class="primary-btn"
+                  @click="openParentAddDialog(pGroup)"
+                >
+                  <MdiIcon :path="mdiPlus" :size="18" />
+                  <span>添加选中 ({{ selectedInList(pGroup.candidates).length }})</span>
+                </button>
+                <button
+                  type="button"
+                  class="ghost-btn"
+                  :disabled="ignoringParent === pGroup.parentAlias"
+                  @click="ignoreParentGroup(pGroup)"
+                >
+                  <MdiIcon :path="mdiEyeOffOutline" :size="16" />
+                  <span>{{ ignoringParent === pGroup.parentAlias ? '忽略中…' : '全部忽略' }}</span>
+                </button>
+              </div>
+            </header>
+
+            <ul class="entity-list">
+              <li v-for="cand in pGroup.candidates" :key="cand.entity_id" class="entity-row">
+                <label class="entity-check">
+                  <input
+                    type="checkbox"
+                    :checked="selectedIds.has(cand.entity_id)"
+                    :aria-label="`选择 ${cand.name}`"
+                    @change="toggleSelection(cand.entity_id)"
+                  />
+                </label>
+
+                <span class="entity-icon" aria-hidden="true">
+                  <MdiIcon :path="resolveCandidateIcon(cand.type)" :size="20" />
+                </span>
+
+                <div class="entity-info">
+                  <p class="entity-name">{{ cand.name }}</p>
+                  <p class="entity-meta">
+                    <span class="type-tag">{{ formatDisplayAs(cand.type) }}</span>
+                    <span>{{ formatDiscoveryState(cand.state) }}</span>
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  class="ignore-btn"
+                  :disabled="ignoringId === cand.entity_id || ignoringParent === pGroup.parentAlias"
+                  @click="ignoreOne(cand.entity_id)"
+                >
+                  <MdiIcon :path="mdiEyeOffOutline" :size="16" />
+                  <span>忽略</span>
+                </button>
+              </li>
+            </ul>
+          </article>
+        </div>
+      </details>
 
       <details v-if="discoveryStore.ignored.length" class="ignored-section">
         <summary class="ignored-summary">
@@ -408,6 +586,16 @@ onMounted(() => {
           </li>
         </ul>
       </details>
+      <div v-if="totalSelectedCandidates.length > 0" class="batch-bar" role="region" aria-label="批量操作">
+        <div class="batch-bar-left">
+          <span class="batch-count tabular-nums">已选 {{ totalSelectedCandidates.length }} 项</span>
+          <button type="button" class="batch-clear-btn" @click="clearSelection">取消选择</button>
+        </div>
+        <button type="button" class="primary-btn batch-submit-btn" @click="openBatchAddDialog">
+          <MdiIcon :path="mdiPlus" :size="18" />
+          <span>批量添加</span>
+        </button>
+      </div>
     </template>
 
     <Dialog v-if="addDialogOpen" v-model:open="addDialogOpen" presentation="auto">
@@ -524,7 +712,7 @@ onMounted(() => {
 <style scoped>
 .discovery-page {
   width: 100%;
-  max-width: 780px;
+  max-width: 840px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -532,31 +720,55 @@ onMounted(() => {
 }
 
 .discovery-bar {
-  position: sticky;
-  top: 0;
-  z-index: 15;
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) 0;
-  background: var(--color-bg);
+  padding: var(--space-1) 0 var(--space-3);
   border-bottom: 1px solid var(--color-border);
 }
 
 .bar-titles {
-  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
 }
 
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.back-link:hover {
+  color: var(--color-ink);
+}
+
 .bar-titles h1 {
-  font-size: var(--text-lg);
-  font-weight: 600;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .bar-sub {
-  margin-top: 2px;
   font-size: var(--text-xs);
-  color: var(--color-ink-muted);
+  color: var(--color-ink-subtle);
 }
 
 .back-btn,
@@ -676,8 +888,16 @@ onMounted(() => {
   gap: var(--space-3);
   padding: var(--space-4);
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface-active);
+  transition:
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.device-card[data-selected] {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-tile-active);
 }
 
 .card-head {
@@ -770,6 +990,28 @@ onMounted(() => {
   color: var(--color-ink-muted);
 }
 
+.entity-id-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-subtle);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.entity-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-ok);
+  flex-shrink: 0;
+}
+
 .type-tag {
   display: inline-flex;
   align-items: center;
@@ -780,11 +1022,105 @@ onMounted(() => {
   font-weight: 500;
 }
 
+.batch-bar {
+  position: sticky;
+  bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px 14px 12px 18px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-active);
+  box-shadow: var(--shadow-sheet);
+}
+
+.batch-bar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.batch-count {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.batch-clear-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 4px;
+  color: var(--color-ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.batch-clear-btn:hover {
+  color: var(--color-ink);
+}
+
+.batch-submit-btn {
+  border-radius: 12px;
+}
+
+.extra-entities {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+.extra-summary {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  cursor: pointer;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.extra-list {
+  margin-top: var(--space-2);
+}
+
+.parent-section,
 .ignored-section {
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   padding: var(--space-3) var(--space-4);
+}
+
+.parent-group-list {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.parent-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.parent-card h3 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.parent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .ignored-summary {

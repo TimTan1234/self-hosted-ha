@@ -30,8 +30,21 @@ export function isPrimaryCandidateType(type: string): boolean {
   return type !== 'sensor' && type !== 'binary_sensor';
 }
 
+export function isCandidateDefaultSelected(cand: DiscoveryCandidate): boolean {
+  if (!cand.primary || cand.parent_alias) return false;
+  return isPrimaryCandidateType(cand.type);
+}
+
+export function countPrimaryCandidates(candidates: DiscoveryCandidate[]): number {
+  let count = 0;
+  for (const cand of candidates) {
+    if (cand.primary) count += 1;
+  }
+  return count;
+}
+
 export function defaultSelectedEntityIds(candidates: DiscoveryCandidate[]): string[] {
-  return candidates.filter((c) => isPrimaryCandidateType(c.type)).map((c) => c.entity_id);
+  return candidates.filter((c) => isCandidateDefaultSelected(c)).map((c) => c.entity_id);
 }
 
 export interface DiscoveryDeviceGroup {
@@ -42,6 +55,13 @@ export interface DiscoveryDeviceGroup {
   area: string | null;
   manufacturer: string | null;
   model: string | null;
+  primaryCandidates: DiscoveryCandidate[];
+  extraCandidates: DiscoveryCandidate[];
+  candidates: DiscoveryCandidate[];
+}
+
+export interface DiscoveryParentGroup {
+  parentAlias: string;
   candidates: DiscoveryCandidate[];
 }
 
@@ -52,6 +72,7 @@ export function groupCandidatesByDevice(
   const ordered: DiscoveryDeviceGroup[] = [];
 
   for (const cand of candidates) {
+    if (cand.parent_alias) continue;
     const key = cand.device_id ? `dev:${cand.device_id}` : `ent:${cand.entity_id}`;
     let group = byDevice.get(key);
     if (!group) {
@@ -65,9 +86,46 @@ export function groupCandidatesByDevice(
         area: cand.area,
         manufacturer: cand.manufacturer,
         model: cand.model,
+        primaryCandidates: [],
+        extraCandidates: [],
         candidates: [],
       };
       byDevice.set(key, group);
+      ordered.push(group);
+    }
+    if (cand.primary) {
+      group.primaryCandidates.push(cand);
+    } else {
+      group.extraCandidates.push(cand);
+    }
+  }
+
+  for (const group of ordered) {
+    if (group.primaryCandidates.length === 0 && group.extraCandidates.length > 0) {
+      const first = group.extraCandidates.shift()!;
+      group.primaryCandidates.push(first);
+    }
+    group.candidates = [...group.primaryCandidates, ...group.extraCandidates];
+  }
+
+  return ordered;
+}
+
+export function groupCandidatesByParent(
+  candidates: DiscoveryCandidate[],
+): DiscoveryParentGroup[] {
+  const byParent = new Map<string, DiscoveryParentGroup>();
+  const ordered: DiscoveryParentGroup[] = [];
+
+  for (const cand of candidates) {
+    if (!cand.parent_alias) continue;
+    let group = byParent.get(cand.parent_alias);
+    if (!group) {
+      group = {
+        parentAlias: cand.parent_alias,
+        candidates: [],
+      };
+      byParent.set(cand.parent_alias, group);
       ordered.push(group);
     }
     group.candidates.push(cand);

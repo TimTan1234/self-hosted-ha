@@ -885,6 +885,7 @@ class FakeHA:
         self._bg: set[asyncio.Task[Any]] = set()  # simulation loop and cover transitions
         self._transition_gen: dict[str, int] = {}
         self._event_rejects: dict[str, tuple[str, str]] = {}  # event_type -> (code, message) for subscribe_events
+        self._snapshot_holds: list[tuple[Any, float]] = []  # (match on entity-id set or None, seconds)
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -1031,6 +1032,14 @@ class FakeHA:
 
     def clear_event_rejects(self) -> None:
         self._event_rejects.clear()
+
+    def hold_entity_snapshots(self, seconds: float, match: Callable[[frozenset[str]], bool] | None = None) -> None:
+        """Send the initial snapshot event of matching ``subscribe_entities`` requests ``seconds`` after the result
+        (the result itself is immediate). Until it arrives the entities have no state on the client."""
+        self._snapshot_holds.append((match, seconds))
+
+    def clear_entity_snapshot_holds(self) -> None:
+        self._snapshot_holds.clear()
 
     async def fire_event(self, event_type: str, data: dict[str, Any] | None = None) -> int:
         """Push a bus event (e.g. ``entity_registry_updated``) to each live ``subscribe_events`` subscription
@@ -1393,19 +1402,27 @@ class FakeHA:
         msg_id = msg.get("id")
         entity_ids = msg.get("entity_ids")
         filt = None if entity_ids is None else frozenset(_as_list(entity_ids))
+        hold = max((sec for match, sec in self._snapshot_holds if match is None or match(filt)), default=0.0)
         async with conn.lock:
             # Register and snapshot before any concurrent broadcast can be sent
             # to this connection (broadcasts wait on conn.lock).
             conn.entity_subs[msg_id] = filt
-            snapshot = {
-                "a": {
-                    eid: _compressed(st)
-                    for eid, st in self._states.items()
-                    if filt is None or eid in filt
-                }
-            }
             await self._send_locked(conn, _result(msg_id, None))
-            await self._send_locked(conn, {"id": msg_id, "type": "event", "event": snapshot})
+            if hold > 0:
+                self._spawn(self._late_snapshot(conn, msg_id, filt, hold))
+                return
+            await self._send_locked(conn, self._snapshot_event(msg_id, filt))
+
+    def _snapshot_event(self, msg_id: Any, filt: frozenset[str] | None) -> dict[str, Any]:
+        snapshot = {"a": {eid: _compressed(st) for eid, st in self._states.items() if filt is None or eid in filt}}
+        return {"id": msg_id, "type": "event", "event": snapshot}
+
+    async def _late_snapshot(self, conn: _Connection, msg_id: Any, filt: frozenset[str] | None, delay: float) -> None:
+        await asyncio.sleep(delay)
+        if msg_id not in conn.entity_subs:  # unsubscribed meanwhile
+            return
+        async with conn.lock:
+            await self._send_locked(conn, self._snapshot_event(msg_id, filt))
 
     async def _subscribe_trigger(self, conn: _Connection, msg: dict[str, Any]) -> None:
         msg_id, trigger = msg.get("id"), msg.get("trigger")

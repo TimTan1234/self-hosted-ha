@@ -38,6 +38,7 @@ Replace this placeholder with a concise description of what this project does, w
 - New feature: Add real-home config (config.home) selectable via CONFIG_PATH [config.home/devices.yaml]
 - gotcha: websockets.client logs handshake headers (x-goog-api-key) at DEBUG; app/api/auth.py CredentialLogFilter on that logger is what prevents the leak. Keep the filter if the logger setup changes. [backend/app/api/auth.py:168-172]
 - gotcha: frontend/public files keep NAS checkout modes in the image; strict umask made nginx 403 icons/worklets and broke PWA install. Dockerfile now runs chmod -R a+rX on html dir [frontend/Dockerfile]
+- New feature: Add frontend device auto-discovery, batch add, and removal flow [frontend/src/api/http.ts]
 
 ## Key files
 - `backend/app/core/discovery.py`

@@ -214,11 +214,19 @@ and not ignored. Settings: `DISCOVERY_ENABLED` (default `true`; off: the `/api/d
 
 All routes need the admin token.
 
-* `GET /api/discovery` and `POST /api/discovery/refresh` (scan now): `{"candidates": [{entity_id, type, alias, name, room,
+* `GET /api/discovery` and `POST /api/discovery/refresh` (scan now): `{"count", "total", "candidates": [{entity_id, type, alias, name, room,
   area, device_id, device_name, manufacturer, model, first_seen, state}], "ignored": [{entity_id, name}],
   "last_scan_at", "scan_mode": "event"|"poll", "scan_error"}`. `alias`/`name`/`room` are suggestions (`<room>.<slug>`
   or `unassigned.<slug>`, unique; `room` is an existing hub room matched with the HA area, else null); siblings of one
   physical device share `device_id`.
+  Each candidate also has `primary` and `parent_alias`: HA integrations such as xiaomi_miot expose every property of
+  one physical device as its own entity. Per `device_id`, if an entity is already mapped, all candidates of that device
+  are `primary: false` with `parent_alias` = that alias; otherwise one candidate is `primary` (domain priority climate >
+  fan > cover > light > media_player > camera > switch > sensor > binary_sensor, then entity_id) and the rest are
+  `primary: false, parent_alias: null`. Candidates without `device_id` are primary. Adding a non-primary one is allowed.
+  The WS `discovery` message and snapshot key are `{count, total, candidates}`: `count` = primary candidates (new
+  physical devices, for the badge), `total` = all candidates. The REST bodies carry the same top-level `count` and `total`. `add` waits up to 2 s for the entity's first state, so the
+  201 body is not stale-offline.
 * `POST /api/discovery/{entity_id}/add` body `{alias?, name?, room?, type?}` (omitted `room` = suggested, `null` = none):
   201 with the new device state; 404 not a candidate, 409 alias taken, 422 invalid (alias `^[a-z0-9_]+\.[a-z0-9_]+$`,
   unknown room/type, type not valid for the domain, name 1-64 chars).

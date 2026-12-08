@@ -770,3 +770,18 @@ auto_status: null | {last_fired, last_result: "ok"|"error", last_error}   // 仅
 - 在 HA 新配对一台设备后，几秒内（HA 令牌不能订阅事件时最多 5 分钟）管理员看到角标；添加后所有已打开的浏览器 1 秒内出现该设备且可控制，无需刷新。
 - 忽略 / 取消忽略、移除（含 409 引用提示）都正确；非管理员看不到任何发现入口。
 - Vitest 覆盖：按 `device_id` 分组、默认勾选规则、WS `device_added`/`device_removed`/`discovery` 对 store 的更新、409 引用提示。
+
+#### 13.16 补充（2026-12-07，真实 HA 上发现的问题）
+- **问题**：米家（xiaomi_miot）设备把每个属性都做成单独实体（提示音、童锁、左右摇头、挂灯的双击/长按/延时关等开关），而且没有标为诊断/配置类。批量添加后，一台塔扇、一盏挂灯变成了很多张卡片。
+- **后端新增字段**（README “Device discovery”）：每个候选有 `primary: boolean` 和 `parent_alias: string | null`；`count` 现在只数 `primary` 候选（= 新的物理设备数），`total` 是全部候选数。
+  - 同一 `device_id` 只有一个 `primary`（按 空调 > 风扇 > 窗帘 > 灯 > 媒体 > 摄像头 > 开关 > 传感器 选）。
+  - 该物理设备的主实体已经在 hub 里时，它的所有剩余候选都是 `primary: false`，`parent_alias` = 已有设备的别名。
+- **UI 要求**：
+  - 角标用 `count`。
+  - 每张设备卡片只显示 `primary` 实体并默认勾选；非 primary 实体收进“更多实体（N）”折叠区，**永不默认勾选**。
+  - `parent_alias` 非空的候选不单独成卡，放在页面底部“已有设备的附属实体”分组里（标题写已有设备名字），默认折叠，并提供“全部忽略”按钮。
+- **前端 bug，必须修**：`DiscoveryView.vue` 在 add 成功后调用 `devicesStore.applyDeviceAdded(created.alias, created)`，用 HTTP 返回体覆盖设备。如果 WS 的 `device_added` / `device_update` 已经先到，这会把较新的在线状态覆盖成旧的“离线”。
+  - 修法：设备已存在于 store 时不要用 HTTP 返回体覆盖，以 WS 为准。
+  - 另外检查 `api/session.ts` 收到未知 alias 的 `device_update` 时的处理：应当忽略，等待 `device_added`，不能报错。
+  - 后端也改为添加时最多等 2 秒拿到首个状态再返回，但前端仍要按上面修。
+- 验收：在真实 HA 上打开“新设备”，塔扇、挂灯这类已有设备的附属开关不再作为新设备出现在角标和主列表里；添加任意设备后卡片 1 秒内显示真实状态，不是“离线”。

@@ -6,9 +6,12 @@ import type { DiscoveryCandidate, LightDevice, SwitchDevice } from '@/api/types'
 import { useDevicesStore } from '@/stores/devices';
 import { useDiscoveryStore } from '@/stores/discovery';
 import {
+  countPrimaryCandidates,
   defaultSelectedEntityIds,
   formatRemoveConflictMessage,
   groupCandidatesByDevice,
+  groupCandidatesByParent,
+  isCandidateDefaultSelected,
   isPrimaryCandidateType,
 } from '@/utils/discovery';
 
@@ -36,11 +39,13 @@ function makeCandidate(overrides: Partial<DiscoveryCandidate> = {}): DiscoveryCa
     model: 'ZNCZ05CM',
     first_seen: '2026-12-07T08:00:00Z',
     state: 'on',
+    primary: true,
+    parent_alias: null,
     ...overrides,
   };
 }
 
-function makeLight(alias = 'living.new_lamp'): LightDevice {
+function makeLight(alias = 'living.new_lamp', available = true): LightDevice {
   return {
     alias,
     name: '落地灯',
@@ -51,12 +56,12 @@ function makeLight(alias = 'living.new_lamp'): LightDevice {
     icon: null,
     options: {},
     actions: ['turn_on', 'turn_off', 'toggle'],
-    available: true,
+    available,
     last_changed: null,
     pending: false,
-    on: true,
-    brightness: 80,
-    color_temp_k: 4000,
+    on: available,
+    brightness: available ? 80 : null,
+    color_temp_k: available ? 4000 : null,
     rgb: null,
     min_color_temp_k: 2700,
     max_color_temp_k: 6500,
@@ -65,29 +70,44 @@ function makeLight(alias = 'living.new_lamp'): LightDevice {
 }
 
 describe('discovery utils', () => {
-  it('groups candidates by device_id and keeps null device_id standalone', () => {
-    const c1 = makeCandidate({
-      entity_id: 'switch.desk_plug',
+  it('groups new devices by device_id into primary vs extra and separates parent_alias siblings', () => {
+    const fanPrimary = makeCandidate({
+      entity_id: 'fan.tower_fan',
+      type: 'fan',
+      alias: 'living.tower_fan',
+      name: '米家塔扇',
+      device_id: 'dev-fan-1',
+      device_name: '米家直流变频塔扇',
+      manufacturer: 'Xiaomi',
+      model: 'BPTS01DM',
+      area: '客厅',
+      primary: true,
+      parent_alias: null,
+    });
+    const fanBeep = makeCandidate({
+      entity_id: 'switch.tower_fan_beep',
       type: 'switch',
-      device_id: 'dev-plug-1',
-      device_name: '米家智能插座 3',
+      alias: 'living.tower_fan_beep',
+      name: '塔扇提示音',
+      device_id: 'dev-fan-1',
+      device_name: '米家直流变频塔扇',
       manufacturer: 'Xiaomi',
-      model: 'ZNCZ05CM',
-      area: '书房',
+      model: 'BPTS01DM',
+      area: '客厅',
+      primary: false,
+      parent_alias: null,
     });
-    const c2 = makeCandidate({
-      entity_id: 'sensor.desk_plug_power',
-      type: 'sensor',
-      alias: 'study.desk_plug_power',
-      name: '书桌插座功率',
-      device_id: 'dev-plug-1',
-      device_name: '米家智能插座 3',
-      manufacturer: 'Xiaomi',
-      model: 'ZNCZ05CM',
-      area: '书房',
-      state: '18.5',
+    const lampSibling = makeCandidate({
+      entity_id: 'switch.screen_bar_delay',
+      type: 'switch',
+      alias: 'study.screen_bar_delay',
+      name: '挂灯延时关',
+      device_id: 'dev-lamp-existing',
+      device_name: '米家屏幕挂灯',
+      primary: false,
+      parent_alias: 'study.monitor_bar',
     });
-    const c3 = makeCandidate({
+    const standalone = makeCandidate({
       entity_id: 'light.standalone',
       type: 'light',
       alias: 'living.standalone',
@@ -97,38 +117,49 @@ describe('discovery utils', () => {
       manufacturer: null,
       model: null,
       area: '客厅',
+      primary: true,
+      parent_alias: null,
     });
 
-    const groups = groupCandidatesByDevice([c1, c2, c3]);
+    const all = [fanPrimary, fanBeep, lampSibling, standalone];
+    const groups = groupCandidatesByDevice(all);
     expect(groups).toHaveLength(2);
-    expect(groups[0]?.title).toBe('米家智能插座 3');
-    expect(groups[0]?.subtitle).toBe('Xiaomi ZNCZ05CM · 书房');
-    expect(groups[0]?.candidates.map((c) => c.entity_id)).toEqual([
-      'switch.desk_plug',
-      'sensor.desk_plug_power',
-    ]);
+    expect(groups[0]?.title).toBe('米家直流变频塔扇');
+    expect(groups[0]?.subtitle).toBe('Xiaomi BPTS01DM · 客厅');
+    expect(groups[0]?.primaryCandidates.map((c) => c.entity_id)).toEqual(['fan.tower_fan']);
+    expect(groups[0]?.extraCandidates.map((c) => c.entity_id)).toEqual(['switch.tower_fan_beep']);
     expect(groups[1]?.title).toBe('独立灯带');
-    expect(groups[1]?.subtitle).toBe('客厅');
-    expect(groups[1]?.candidates).toHaveLength(1);
+    expect(groups[1]?.extraCandidates).toHaveLength(0);
+
+    const parentGroups = groupCandidatesByParent(all);
+    expect(parentGroups).toHaveLength(1);
+    expect(parentGroups[0]?.parentAlias).toBe('study.monitor_bar');
+    expect(parentGroups[0]?.candidates.map((c) => c.entity_id)).toEqual([
+      'switch.screen_bar_delay',
+    ]);
+
+    expect(countPrimaryCandidates(all)).toBe(2);
   });
 
-  it('defaults primary controllable entities checked and sensors unchecked', () => {
+  it('defaults only primary controllable entities checked; never checks non-primary, siblings, or sensors', () => {
     expect(isPrimaryCandidateType('light')).toBe(true);
     expect(isPrimaryCandidateType('switch')).toBe(true);
     expect(isPrimaryCandidateType('climate')).toBe(true);
     expect(isPrimaryCandidateType('cover')).toBe(true);
     expect(isPrimaryCandidateType('fan')).toBe(true);
-    expect(isPrimaryCandidateType('media_player')).toBe(true);
     expect(isPrimaryCandidateType('sensor')).toBe(false);
     expect(isPrimaryCandidateType('binary_sensor')).toBe(false);
 
     const list = [
-      makeCandidate({ entity_id: 'switch.a', type: 'switch' }),
-      makeCandidate({ entity_id: 'sensor.a_power', type: 'sensor' }),
-      makeCandidate({ entity_id: 'binary_sensor.a_motion', type: 'binary_sensor' }),
-      makeCandidate({ entity_id: 'light.b', type: 'light' }),
+      makeCandidate({ entity_id: 'fan.a', type: 'fan', primary: true, parent_alias: null }),
+      makeCandidate({ entity_id: 'switch.a_beep', type: 'switch', primary: false, parent_alias: null }),
+      makeCandidate({ entity_id: 'switch.b_lock', type: 'switch', primary: false, parent_alias: 'study.bar' }),
+      makeCandidate({ entity_id: 'sensor.a_power', type: 'sensor', primary: true, parent_alias: null }),
+      makeCandidate({ entity_id: 'light.c', type: 'light', primary: true, parent_alias: null }),
     ];
-    expect(defaultSelectedEntityIds(list)).toEqual(['switch.a', 'light.b']);
+    expect(isCandidateDefaultSelected(list[1]!)).toBe(false);
+    expect(isCandidateDefaultSelected(list[2]!)).toBe(false);
+    expect(defaultSelectedEntityIds(list)).toEqual(['fan.a', 'light.c']);
   });
 
   it('formats 409 removal conflict detail with scenes, schedules, and kiosk rooms', () => {
@@ -159,9 +190,20 @@ describe('discovery and device lifecycle WS store updates', () => {
     vi.clearAllMocks();
   });
 
-  it('updates discovery store from admin snapshot and discovery WS event, and hides for non-admin', () => {
+  it('tracks primary count vs total from WS and REST, and hides for non-admin', async () => {
     const discovery = useDiscoveryStore();
-    const cand = makeCandidate();
+    const primaryCand = makeCandidate({ entity_id: 'fan.tower', type: 'fan', primary: true });
+    const extraCand = makeCandidate({
+      entity_id: 'switch.tower_beep',
+      type: 'switch',
+      primary: false,
+    });
+    const siblingCand = makeCandidate({
+      entity_id: 'switch.bar_lock',
+      type: 'switch',
+      primary: false,
+      parent_alias: 'study.monitor_bar',
+    });
 
     handleWsMessage({
       type: 'snapshot',
@@ -170,21 +212,32 @@ describe('discovery and device lifecycle WS store updates', () => {
       ha_connected: true,
       scenes: [],
       schedules: [],
-      discovery: { count: 1, candidates: [cand] },
+      discovery: { count: 1, total: 3, candidates: [primaryCand, extraCand, siblingCand] },
     });
 
     expect(discovery.isAdmin).toBe(true);
     expect(discovery.count).toBe(1);
-    expect(discovery.candidates).toHaveLength(1);
+    expect(discovery.total).toBe(3);
+
+    vi.mocked(httpApi.getDiscovery).mockResolvedValueOnce({
+      candidates: [primaryCand, extraCand, siblingCand],
+      ignored: [],
+      last_scan_at: '2026-12-07T09:00:00Z',
+      scan_mode: 'event',
+      scan_error: null,
+    });
+    await discovery.fetchDiscovery();
+    expect(discovery.count).toBe(1);
+    expect(discovery.total).toBe(3);
 
     handleWsMessage({
       type: 'discovery',
       count: 0,
-      candidates: [],
+      total: 1,
+      candidates: [siblingCand],
     });
-
     expect(discovery.count).toBe(0);
-    expect(discovery.candidates).toHaveLength(0);
+    expect(discovery.total).toBe(1);
 
     // Non-admin snapshot omits discovery field
     handleWsMessage({
@@ -195,14 +248,15 @@ describe('discovery and device lifecycle WS store updates', () => {
       scenes: [],
       schedules: [],
     });
-
     expect(discovery.isAdmin).toBe(false);
     expect(discovery.count).toBe(0);
+    expect(discovery.total).toBe(0);
   });
 
-  it('handles device_added and device_removed WS events on devices store', () => {
+  it('handles device_added, device_removed, ignores unknown device_update, and never overwrites WS state with stale HTTP add', () => {
     const devices = useDevicesStore();
-    const lamp = makeLight('living.new_lamp');
+    const onlineLamp = makeLight('living.new_lamp', true);
+    const staleOfflineLamp = makeLight('living.new_lamp', false);
     const plug: SwitchDevice = {
       alias: 'study.plug',
       name: '书房插座',
@@ -219,15 +273,24 @@ describe('discovery and device lifecycle WS store updates', () => {
       on: false,
     };
 
-    handleWsMessage({ type: 'device_added', alias: lamp.alias, state: lamp });
-    handleWsMessage({ type: 'device_added', alias: plug.alias, state: plug });
+    // Unknown alias device_update before device_added must be ignored without error
+    handleWsMessage({ type: 'device_update', alias: 'living.new_lamp', state: onlineLamp });
+    expect(devices.byAlias['living.new_lamp']).toBeUndefined();
 
-    expect(devices.byAlias['living.new_lamp']?.name).toBe('落地灯');
-    expect(devices.byAlias['living.new_lamp']?.discovered).toBe(true);
+    // WS device_added arrives first with online state
+    handleWsMessage({ type: 'device_added', alias: onlineLamp.alias, state: onlineLamp });
+    expect(devices.byAlias['living.new_lamp']?.available).toBe(true);
+
+    // Stale HTTP 201 response arrives after WS: ifAbsent keeps fresher WS state
+    devices.applyDeviceAdded(staleOfflineLamp.alias, staleOfflineLamp, { ifAbsent: true });
+    expect(devices.byAlias['living.new_lamp']?.available).toBe(true);
+    expect((devices.byAlias['living.new_lamp'] as LightDevice).on).toBe(true);
+
+    // If HTTP arrives before WS, ifAbsent still populates the device
+    devices.applyDeviceAdded(plug.alias, plug, { ifAbsent: true });
     expect(devices.byAlias['study.plug']?.name).toBe('书房插座');
 
     handleWsMessage({ type: 'device_removed', alias: 'living.new_lamp' });
-
     expect(devices.byAlias['living.new_lamp']).toBeUndefined();
     expect(devices.lastRemovedEvent?.alias).toBe('living.new_lamp');
     expect(devices.lastRemovedEvent?.local).toBe(false);
@@ -244,5 +307,6 @@ describe('discovery and device lifecycle WS store updates', () => {
     expect(res).toBeNull();
     expect(discovery.disabled).toBe(true);
     expect(discovery.count).toBe(0);
+    expect(discovery.total).toBe(0);
   });
 });
