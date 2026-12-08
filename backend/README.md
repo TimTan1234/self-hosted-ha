@@ -76,7 +76,8 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
   `device_update`. Main = the stored override if it is still in the group, else the lowest rank (ties by entity_id, then
   alias): 0 climate/fan/cover/media_player/camera/light (a light with `indicator` in its entity_id ranks 99), 1
   binary_sensor with device_class occupancy/presence/motion/moisture/door/window/smoke/gas, 2 switch, 3 sensor with
-  device_class pm25/temperature/humidity/co2/illuminance, 4 anything else. Only members of a strictly worse
+  device_class pm25/temperature/humidity/co2/illuminance, 4 `event` entities, 5 anything else. Event members of an
+  event main are the exception to the same-class rule: all become children of the main event (one button = one card). Only other members of a strictly worse
   class than the main get `parent` (e.g. fan + child-lock switch, light + power sensor); members of the main's own class (a
   3-gang switch's three lights) or a better class stay independent (`parent` null). Needs discovery (`DISCOVERY_ENABLED=true`):
   when it is disabled `parent` is always null.
@@ -120,7 +121,11 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
   writes a `display` activity entry (`user:<name>`).
 * Scene auto-run: a scene may carry `auto` (default `null`; saved by POST/PUT like the rest, PUT replaces it):
   `{"enabled":true, "triggers":[{"device","kind":"state","to":true|false|"str","for_minutes":0-1440} |
-  {"device","kind":"above"|"below","value":<number>,"attr":"<state key>"?,"for_minutes":0-1440}] (1-10, any one fires),
+  {"device","kind":"above"|"below","value":<number>,"attr":"<state key>"?,"for_minutes":0-1440} |
+  {"device","kind":"event","event_type":"<string>"?}] (1-10, any one fires; kind `event` is only for event devices and
+  they only support it: it fires when `last_event_at` changes to a new timestamp and `event_type` is null or equals
+  `last_event`; never on the initial snapshot / resync and never when the previous state was unavailable; no
+  `to`/`value`/`attr`/`for_minutes`; `event_type` must be one of the device's current `event_types` when it reports any),
   "conditions":{"between":{"from":"HH:MM","to":"HH:MM"} (may cross midnight), "days":[1-7],
   "devices":[{"device","kind","to"|"value","attr"?}] (max 5)} (all given must hold at fire time),
   "cooldown_minutes":0-1440 (default 5)}`. Each enabled block is registered as a hidden automation-engine rule
@@ -241,7 +246,7 @@ All routes need the admin token.
   Each candidate also has `primary` and `parent_alias`: HA integrations such as xiaomi_miot expose every property of
   one physical device as its own entity. Per `device_id`, if an entity is already mapped, all candidates of that device
   are `primary: false` with `parent_alias` = that alias; otherwise one candidate is `primary` (domain priority climate >
-  fan > cover > light > media_player > camera > switch > sensor > binary_sensor, then entity_id) and the rest are
+  fan > cover > light > media_player > camera > switch > sensor > binary_sensor > event, then entity_id) and the rest are
   `primary: false, parent_alias: null`. Candidates without `device_id` are primary. Adding a non-primary one is allowed.
   The WS `discovery` message and snapshot key are `{count, total, candidates}`: `count` = primary candidates (new
   physical devices, for the badge), `total` = all candidates. The REST bodies carry the same top-level `count` and `total`. `add` waits up to 2 s for the entity's first state, so the
@@ -261,7 +266,10 @@ Generated typed aliases (`app.tools.gen_types`) only cover `devices.yaml`.
 
 ### Device types and actions
 
-Types: `switch`, `light`, `climate`, `cover`, `fan`, `sensor`, `binary_sensor`, `media_player`, `camera`, `ev_charger`, `vehicle`.
+Types: `switch`, `light`, `climate`, `cover`, `fan`, `sensor`, `binary_sensor`, `event`, `media_player`, `camera`, `ev_charger`, `vehicle`.
+`event` = HA `event` entity (e.g. a wireless button), no actions (a scene action targeting it is rejected with 422). State:
+`last_event` (attributes.event_type or null), `last_event_at` (the entity state when it is a timestamp, else null),
+`event_types` (list), `device_class`. State `unknown` (never pressed) counts as available; `unavailable` does not.
 Each device's `actions` list is computed from HA's `supported_features` / `supported_color_modes`;
 the frontend should only offer controls listed there. An action not in the list is rejected with
 `unknown_action` before HA is called. Parameters unsupported by the device (e.g. `brightness` on an

@@ -334,3 +334,42 @@ async def test_set_main_before_first_scan_is_503_not_ready(grp_fake: FakeHA, con
         r = await set_main(env, FS_FAN)
         assert r.status_code == 503, r.text
         assert r.json() == {"detail": "discovery_not_ready"}
+
+
+SW_YAML = """\
+rooms:
+  - id: living_room
+    name: Living room
+    order: 1
+devices:
+  living_room.sw_switch:
+    entity: switch.sw_switch
+    room: living_room
+    type: switch
+  living_room.sw_power:
+    entity: sensor.sw_power
+    room: living_room
+    type: sensor
+"""
+
+
+async def test_unmapped_candidate_parent_is_main_not_first_sensor(grp_fake: FakeHA, config_dir: Path):
+    """Sensor sorts before the switch but the switch is the main: an unmapped sibling candidate points at the main."""
+    fake = grp_fake
+    fake.registry[DEVICE_LIST].append(_device("dev_sw", "living_room", "Switch box"))
+    for eid in ("sensor.sw_power", "switch.sw_switch", "sensor.sw_extra"):
+        fake.registry[ENTITY_LIST].append(registry_entity(eid, device_id="dev_sw"))
+        await asyncio.wait_for(fake.set_state(eid, "off" if eid.startswith("switch.") else "1"), TIMEOUT)
+    write_devices(config_dir, SW_YAML)
+    sw, sensor = "living_room.sw_switch", "living_room.sw_power"
+    async with hub(fake, config_dir) as h:
+        got = await parents(h)
+        assert got[sw] is None and got[sensor] == sw
+        r = await req(h.http, "GET", "/api/discovery")
+        assert r.status_code == 200, r.text
+        cands = {c["entity_id"]: c for c in r.json()["candidates"]}
+        assert cands["sensor.sw_extra"]["parent_alias"] == sw
+        assert (await set_main(h, sensor)).status_code == 200
+        r = await req(h.http, "GET", "/api/discovery")
+        cands = {c["entity_id"]: c for c in r.json()["candidates"]}
+        assert cands["sensor.sw_extra"]["parent_alias"] == sensor

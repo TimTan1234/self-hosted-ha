@@ -3,12 +3,13 @@ import type {
   AttachedEntity,
   BinarySensorDevice,
   Device,
+  EventDevice,
   FanDevice,
   LightDevice,
   SensorDevice,
   SwitchDevice,
 } from '@/api/types';
-import { formatBinarySensorState, formatSensorValue } from './deviceMeta';
+import { formatBinarySensorState, formatEventType, formatSensorValue } from './deviceMeta';
 
 export const TILE_CHILD_SUMMARY_KEY: InjectionKey<ComputedRef<string[]>> = Symbol(
   'tile-child-summary',
@@ -138,6 +139,10 @@ export function formatHubChildValue(device: Device): string {
   }
   if (device.type === 'binary_sensor') {
     return formatBinarySensorState(device as BinarySensorDevice);
+  }
+  if (device.type === 'event') {
+    const ev = device as EventDevice;
+    return ev.last_event ? formatEventType(ev.last_event) : '尚未按过';
   }
   if (device.type === 'switch') {
     return (device as SwitchDevice).on ? '开' : '关';

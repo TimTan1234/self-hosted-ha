@@ -79,7 +79,9 @@ class ServiceCall:
 
 
 # ----------------------------------------------------------------------------- helpers
-def is_available(raw: "EntityState | None") -> bool:
+def is_available(raw: "EntityState | None", type_: str | None = None) -> bool:
+    if type_ == "event":  # "unknown" = never pressed yet; only "unavailable" means offline
+        return raw is not None and raw.state != "unavailable"
     return raw is not None and raw.state not in UNAVAILABLE_STATES
 
 
@@ -513,6 +515,32 @@ class BinarySensorCapability(Capability):
         return {"active": raw.state == "on", "device_class": raw.attributes.get("device_class")}
 
 
+class EventCapability(Capability):
+    """HA ``event`` entity (e.g. a wireless button): state = ISO timestamp of the last event. No actions."""
+
+    type = "event"
+    domains = ("event",)
+
+    def empty(self):
+        return {"last_event": None, "last_event_at": None, "event_types": [], "device_class": None}
+
+    def state(self, raw, options):
+        a = raw.attributes
+        try:
+            datetime.fromisoformat(raw.state)
+            at: str | None = raw.state
+        except (TypeError, ValueError):  # "unknown": never pressed
+            at = None
+        last = a.get("event_type")
+        types = a.get("event_types")
+        return {
+            "last_event": last if isinstance(last, str) else None,
+            "last_event_at": at,
+            "event_types": [t for t in types if isinstance(t, str)] if isinstance(types, list) else [],
+            "device_class": a.get("device_class"),
+        }
+
+
 class MediaPlayerCapability(Capability):
     type = "media_player"
     domains = ("media_player",)
@@ -638,6 +666,7 @@ CAPABILITIES: dict[str, Capability] = {
         FanCapability(),
         SensorCapability(),
         BinarySensorCapability(),
+        EventCapability(),
         MediaPlayerCapability(),
         CameraCapability(),
         EVChargerCapability(),
@@ -655,6 +684,7 @@ DOMAIN_TO_TYPE: dict[str, str] = {
     "fan": "fan",
     "sensor": "sensor",
     "binary_sensor": "binary_sensor",
+    "event": "event",
     "media_player": "media_player",
     "camera": "camera",
 }
@@ -667,9 +697,9 @@ def get_capability(type_: str) -> Capability:
         raise ValueError(f"unknown device type '{type_}' (known: {', '.join(CAPABILITIES)})") from None
 
 
-def common_fields(raw: "EntityState | None") -> dict[str, Any]:
+def common_fields(raw: "EntityState | None", type_: str | None = None) -> dict[str, Any]:
     return {
-        "available": is_available(raw),
+        "available": is_available(raw, type_),
         "last_changed": iso_ts(raw.last_changed) if raw is not None else None,
         "pending": False,
     }
@@ -677,7 +707,12 @@ def common_fields(raw: "EntityState | None") -> dict[str, Any]:
 
 def build_state(type_: str, raw: "EntityState | None", options: dict[str, Any]) -> dict[str, Any]:
     cap = get_capability(type_)
-    fields = cap.state(raw, options) if is_available(raw) else cap.empty()  # type: ignore[arg-type]
-    if not is_available(raw) and raw is not None and type_ == "sensor":
+    ok = is_available(raw, type_)
+    fields = cap.state(raw, options) if ok else cap.empty()  # type: ignore[arg-type]
+    if not ok and raw is not None and type_ == "event":  # an offline button keeps what the entity declares
+        a = raw.attributes
+        types = a.get("event_types")
+        fields = {**fields, "event_types": [t for t in types if isinstance(t, str)] if isinstance(types, list) else [], "device_class": a.get("device_class")}
+    if not ok and raw is not None and type_ == "sensor":
         fields = {**fields, "unit": options.get("unit", raw.attributes.get("unit_of_measurement"))}
-    return {**common_fields(raw), **fields}
+    return {**common_fields(raw, type_), **fields}

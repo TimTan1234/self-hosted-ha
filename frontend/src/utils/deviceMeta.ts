@@ -18,6 +18,7 @@ import {
   mdiFloorLampOutline,
   mdiGarage,
   mdiGauge,
+  mdiGestureTapButton,
   mdiHomeExportOutline,
   mdiHomeOutline,
   mdiLamp,
@@ -185,11 +186,22 @@ const DISPLAY_AS_LABELS: Record<string, string> = {
   cover: '窗帘',
   sensor: '传感器',
   binary_sensor: '状态传感器',
+  event: '无线按钮',
   ev_charger: '充电桩',
   vehicle: '车辆',
   media_player: '媒体播放',
   camera: '摄像头',
 };
+
+export function formatEventType(eventType: string | null | undefined): string {
+  if (!eventType) return '';
+  const trimmed = eventType.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'click') return '单击';
+  if (lower === 'double click') return '双击';
+  if (lower === 'long press') return '长按';
+  return trimmed;
+}
 
 export function formatDisplayAs(val: string | null | undefined): string {
   if (!val) return '默认';
@@ -373,6 +385,8 @@ export function resolveDeviceIcon(
       if (dc === 'smoke' || dc === 'gas') return mdiSmokeDetectorVariant;
       return mdiRadioboxMarked;
     }
+    case 'event':
+      return mdiGestureTapButton;
     default:
       return mdiDevices;
   }

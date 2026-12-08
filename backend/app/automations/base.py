@@ -55,6 +55,7 @@ PRIMARY_KEYS = {
     "switch": "on",
     "fan": "on",
     "binary_sensor": "active",
+    "event": "last_event_at",
     "cover": "state",
     "climate": "mode",
     "sensor": "value",
@@ -119,6 +120,7 @@ class StateTrigger:
     #: a change means "crossed" and for_ is not restarted by every reading)
     norm: Callable[[Any], Any] | None = None
     label: str | None = None  # summary override
+    event_type: str | None = None  # kind "event": only this event type fires (None = any)
 
     def summary(self) -> str:
         if self.label:

@@ -15,6 +15,7 @@ import type {
   ClimateDevice,
   CoverDevice,
   EVChargerDevice,
+  EventDevice,
   FanDevice,
   LightDevice,
   SensorDevice,
@@ -27,6 +28,7 @@ import DeviceMetaBar from '@/components/controls/DeviceMetaBar.vue';
 import ClimateDetailPanel from '@/components/details/ClimateDetailPanel.vue';
 import CoverDetailPanel from '@/components/details/CoverDetailPanel.vue';
 import EVChargerDetailPanel from '@/components/details/EVChargerDetailPanel.vue';
+import EventDetailPanel from '@/components/details/EventDetailPanel.vue';
 import FanDetailPanel from '@/components/details/FanDetailPanel.vue';
 import GenericDetailPanel from '@/components/details/GenericDetailPanel.vue';
 import LightDetailPanel from '@/components/details/LightDetailPanel.vue';
@@ -292,6 +294,10 @@ function goBack(): void {
       <SensorDetailPanel
         v-else-if="device.type === 'sensor' || device.type === 'binary_sensor'"
         :device="device as SensorDevice | BinarySensorDevice"
+      />
+      <EventDetailPanel
+        v-else-if="device.type === 'event'"
+        :device="device as EventDevice"
       />
       <GenericDetailPanel v-else :device="device" />
 

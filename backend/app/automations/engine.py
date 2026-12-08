@@ -120,6 +120,14 @@ def required_entities(rules: list[Rule], *, reload_enabled: bool = False) -> set
 
 
 # --------------------------------------------------------------------------- runtime
+def _same_instant(a: Any, b: Any) -> bool:
+    """Equal timestamps compared as instants ("Z" and "+00:00" are the same); unparsable values compare as text."""
+    try:
+        return datetime.fromisoformat(a) == datetime.fromisoformat(b)
+    except (TypeError, ValueError):
+        return a == b
+
+
 @dataclass
 class RunResult:
     rule: str
@@ -664,13 +672,17 @@ class AutomationEngine:
             return
         if not aliases or (old_raw is None and not sync):  # initial sync never triggers
             return
+        fired_events: set[str] = set()  # a rule fires at most once per press, however many event triggers match
         for alias in aliases:
             old_s = self.mapper.device_state(alias, old_raw)
             new_s = self.mapper.device_state(alias, new_raw)
             for rt in runtimes:
                 for idx, trig in enumerate(rt.rule.triggers):
                     if isinstance(trig, StateTrigger) and trig.alias == alias:
-                        self._on_state_trigger(rt, idx, trig, entity_id, old_s, new_s, p, sync)
+                        if trig.kind == "event" and (rt.rule.name, alias) in fired_events:
+                            continue
+                        if self._on_state_trigger(rt, idx, trig, entity_id, old_s, new_s, p, sync) is True:
+                            fired_events.add((rt.rule.name, alias))
 
     def _on_norm_trigger(self, rt, idx, trig, entity_id, old_s, new_s, p, sync) -> None:
         """Scene auto triggers: fire when the predicate goes False -> True across real values.
@@ -718,7 +730,30 @@ class AutomationEngine:
         elif not sync:
             self._dispatch(rt, summary, event)
 
+    def _on_event_trigger(self, rt, trig, entity_id, old_s, new_s, p, sync) -> bool:
+        """Fire when ``last_event_at`` changes to a new timestamp. Never on a snapshot (``sync``: initial / resync),
+        and never when the previous state was unavailable (HA restart restores the old timestamp)."""
+        if sync or p.get("old_state") is None or not rt.enabled:
+            return False
+        if not old_s.get("available") or not new_s.get("available"):
+            return False
+        at = new_s.get("last_event_at")
+        if at is None or _same_instant(at, old_s.get("last_event_at")):
+            return False
+        if trig.event_type is not None and new_s.get("last_event") != trig.event_type:
+            return False
+        origin = p.get("origin")
+        if any(fnmatch.fnmatchcase(origin or "physical", pat) for pat in trig.ignore_origins):
+            return False
+        event = StateEvent(
+            trig.alias, entity_id, old_s.get("last_event_at"), at, old_s, new_s, origin, p.get("context_id"), p.get("user_id")
+        )
+        self._dispatch(rt, trig.summary(), event)
+        return True
+
     def _on_state_trigger(self, rt, idx, trig, entity_id, old_s, new_s, p, sync=False) -> None:
+        if trig.kind == "event":
+            return self._on_event_trigger(rt, trig, entity_id, old_s, new_s, p, sync)  # type: ignore[return-value]
         if trig.norm is not None:
             return self._on_norm_trigger(rt, idx, trig, entity_id, old_s, new_s, p, sync)
         key = (rt.rule.name, idx)

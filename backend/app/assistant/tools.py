@@ -30,7 +30,7 @@ _STATE_FIELDS: dict[str, tuple[str, ...]] = {
     "climate": ("mode", "current_temp", "target_temp", "target_temp_low", "target_temp_high", "fan_mode", "hvac_action"),
     "cover": ("position", "moving", "state"), "sensor": ("value", "unit", "device_class"),
     "binary_sensor": ("active", "device_class"), "media_player": ("playing", "volume", "title", "state"),
-    "camera": ("streaming",),
+    "camera": ("streaming",), "event": ("last_event", "last_event_at", "event_types"),
     "ev_charger": ("status", "power_kw", "current_a", "current_limit_a", "session_energy_kwh", "charge_duration_s", "duration_limit_hours"),
     "vehicle": ("soc", "range_km", "target_soc", "charging"),
 }

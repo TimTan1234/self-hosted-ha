@@ -85,6 +85,8 @@ def validate_action(
     cap = get_capability(cfg.type)
     raw = store.get_raw(cfg.entity) if store is not None else None
     supported = cap.actions_for(raw, cfg.options)
+    if not cap.actions:
+        return f"{where}: device '{alias}' ({cfg.type}) has no actions and cannot be a scene action target"
     if action not in supported:
         return f"{where}: device '{alias}' ({cfg.type}) does not support action '{action}' (supported: {', '.join(supported) or 'none'})"
     unknown = sorted(set(params) - ACCEPTED_PARAMS.get((cfg.type, action), frozenset()))

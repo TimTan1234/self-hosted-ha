@@ -6,6 +6,7 @@ import type {
   CoverDevice,
   Device,
   EVChargerDevice,
+  EventDevice,
   FanDevice,
   LightDevice,
   SensorDevice,
@@ -18,6 +19,7 @@ import BinarySensorTile from './BinarySensorTile.vue';
 import ClimateTile from './ClimateTile.vue';
 import CoverTile from './CoverTile.vue';
 import EVChargerTile from './EVChargerTile.vue';
+import EventTile from './EventTile.vue';
 import FanTile from './FanTile.vue';
 import GenericDeviceTile from './GenericDeviceTile.vue';
 import LightTile from './LightTile.vue';
@@ -124,6 +126,13 @@ provide(TILE_CHILD_SUMMARY_KEY, childSummary);
   <BinarySensorTile
     v-else-if="device.type === 'binary_sensor'"
     :device="device as BinarySensorDevice"
+    :context="context"
+    :force-offline="forceOffline"
+    @open="emit('open', $event)"
+  />
+  <EventTile
+    v-else-if="device.type === 'event'"
+    :device="device as EventDevice"
     :context="context"
     :force-offline="forceOffline"
     @open="emit('open', $event)"

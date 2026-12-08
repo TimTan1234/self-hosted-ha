@@ -33,11 +33,12 @@ log = logging.getLogger(__name__)
 UNASSIGNED = "unassigned"
 #: which entity stands for a physical device (e.g. xiaomi_miot exposes every property as an entity)
 DOMAIN_PRIORITY = {d: i for i, d in enumerate(
-    ("climate", "fan", "cover", "light", "media_player", "camera", "switch", "sensor", "binary_sensor")
+    ("climate", "fan", "cover", "light", "media_player", "camera", "switch", "sensor", "binary_sensor", "event")
 )}
 MAIN_DOMAINS = {"climate": 0, "fan": 0, "cover": 0, "media_player": 0, "camera": 0, "light": 0}
 MAIN_BINARY_CLASSES = {"occupancy", "presence", "motion", "moisture", "door", "window", "smoke", "gas"}
 MAIN_SENSOR_CLASSES = {"pm25", "temperature", "humidity", "co2", "illuminance"}
+EVENT_RANK = 4  # after the sensor classes (rank 3), before "everything else"
 ALIAS_RE = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 SCAN_TIMEOUT_S = 15.0
 FIRST_STATE_WAIT_S = 2.0
@@ -315,9 +316,9 @@ class DiscoveryService:
                 "first_seen": self._seen[eid],
                 "state": st.get("state"),
             }
+        self._regroup()  # first: candidate parents point at the group's main card
         self._group(out, entities)
         self._candidates = out
-        self._regroup()
 
     def _groups(self) -> dict[str, list[str]]:
         """HA device_id -> hub aliases (source ha) on it, only devices with at least two aliases."""
@@ -345,8 +346,10 @@ class DiscoveryService:
             rank = 2
         elif domain == "sensor" and dclass in MAIN_SENSOR_CLASSES:
             rank = 3
+        elif domain == "event":
+            rank = EVENT_RANK
         else:
-            rank = 4
+            rank = EVENT_RANK + 1
         return rank, eid, alias
 
     def _regroup(self) -> None:
@@ -361,7 +364,9 @@ class DiscoveryService:
             main = min(chosen or aliases, key=lambda a: self._main_rank(a, reg, by_state))
             self.group_members[device_id] = (main, aliases)
             main_rank = self._main_rank(main, reg, by_state)[0]  # only strictly worse classes become children
-            parents.update({a: main for a in aliases if a != main and self._main_rank(a, reg, by_state)[0] > main_rank})
+            parents.update({a: main for a in aliases if a != main and (
+                (r := self._main_rank(a, reg, by_state)[0]) > main_rank or r == main_rank == EVENT_RANK  # one button = one card
+            )})
         old = self._parents
         self._parents = parents
         self.s.mapper.set_parents(parents)
@@ -376,6 +381,8 @@ class DiscoveryService:
             aliases = self.s.mapper.aliases_for_entity(ent["entity_id"])
             if ent.get("device_id") and aliases:
                 mapped.setdefault(ent["device_id"], aliases[0])
+        for device_id, (main, _) in self.group_members.items():
+            mapped[device_id] = main
         by_device: dict[str, list[str]] = {}
         for eid, c in out.items():  # out is in entity_id order
             c["primary"], c["parent_alias"] = True, None

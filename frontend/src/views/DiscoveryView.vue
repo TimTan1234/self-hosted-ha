@@ -28,11 +28,11 @@ import { useUiStore } from '@/stores/ui';
 import { formatDisplayAs } from '@/utils/deviceMeta';
 import {
   ALIAS_PATTERN,
+  defaultSelectedEntityIds,
   DISCOVERY_TYPE_OPTIONS,
   formatDiscoveryState,
   groupCandidatesByDevice,
   groupCandidatesByParent,
-  isCandidateDefaultSelected,
   resolveCandidateIcon,
   type DiscoveryDeviceGroup,
   type DiscoveryParentGroup,
@@ -83,11 +83,12 @@ watch(
   (list) => {
     const next = new Set(selectedIds.value);
     const activeIds = new Set<string>();
+    const defaultSet = new Set(defaultSelectedEntityIds(list));
     for (const cand of list) {
       activeIds.add(cand.entity_id);
       if (!seenIds.has(cand.entity_id)) {
         seenIds.add(cand.entity_id);
-        if (isCandidateDefaultSelected(cand)) {
+        if (defaultSet.has(cand.entity_id)) {
           next.add(cand.entity_id);
         }
       }

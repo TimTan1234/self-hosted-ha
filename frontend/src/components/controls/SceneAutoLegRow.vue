@@ -2,10 +2,13 @@
 import { computed } from 'vue';
 import type {
   Device,
+  EventDevice,
   SceneAutoDeviceCondition,
   SceneAutoTrigger,
 } from '@/api/types';
 import { useRoomsStore } from '@/stores/rooms';
+import { stripDeviceNamePrefix } from '@/utils/deviceGroups';
+import { formatEventType } from '@/utils/deviceMeta';
 import {
   getTriggerFieldsForDevice,
   makeDefaultAutoTrigger,
@@ -46,12 +49,46 @@ const devicesByAlias = computed<Record<string, Device>>(() => {
 });
 
 const selectedDevice = computed(() => devicesByAlias.value[props.modelValue.device]);
+const isEventLeg = computed(
+  () => props.modelValue.kind === 'event' || selectedDevice.value?.type === 'event',
+);
+const eventTypeChoices = computed<string[]>(() => {
+  if (selectedDevice.value?.type !== 'event') return [];
+  return (selectedDevice.value as EventDevice).event_types ?? [];
+});
 const fieldOptions = computed(() => getTriggerFieldsForDevice(selectedDevice.value));
-const activeField = computed(() => resolveFieldForLeg(selectedDevice.value, props.modelValue.attr));
+const activeField = computed(() =>
+  resolveFieldForLeg(
+    selectedDevice.value,
+    'attr' in props.modelValue ? props.modelValue.attr : null,
+  ),
+);
 
 function deviceOptionLabel(dev: Device): string {
+  if (dev.type === 'event') {
+    const ev = dev as EventDevice;
+    const parentDev = ev.parent ? devicesByAlias.value[ev.parent] : undefined;
+    const baseName = parentDev?.name ?? ev.name;
+    let suffix = '';
+    if (ev.event_types.length === 1) {
+      suffix = formatEventType(ev.event_types[0]);
+    } else if (parentDev) {
+      const stripped = stripDeviceNamePrefix(ev.name, parentDev.name);
+      suffix = stripped !== ev.name ? formatEventType(stripped) : '';
+    }
+    return suffix ? `${baseName} · ${suffix}` : baseName;
+  }
   const room = roomsStore.roomById(dev.room)?.name ?? dev.room;
   return room ? `${room} · ${dev.name}` : dev.name;
+}
+
+function onEventTypeChange(event: Event): void {
+  const raw = (event.target as HTMLSelectElement).value;
+  emit('update:modelValue', {
+    device: props.modelValue.device,
+    kind: 'event',
+    event_type: raw || null,
+  });
 }
 
 function buildDefaultForField(dev: Device | undefined, attr: string | null): AutoLeg {
@@ -75,13 +112,14 @@ function onAttrChange(event: Event): void {
 function onNumericKindChange(event: Event): void {
   const kind = (event.target as HTMLSelectElement).value === 'below' ? 'below' : 'above';
   const cur = props.modelValue;
+  const attr = 'attr' in cur ? cur.attr : undefined;
   const val = cur.kind === 'above' || cur.kind === 'below' ? cur.value : 0;
   emit('update:modelValue', {
     device: cur.device,
     kind,
     value: val,
-    ...(cur.attr ? { attr: cur.attr } : {}),
-    ...(props.withFor ? { for_minutes: (cur as SceneAutoTrigger).for_minutes ?? 0 } : {}),
+    ...(attr ? { attr } : {}),
+    ...(props.withFor && 'for_minutes' in cur ? { for_minutes: cur.for_minutes ?? 0 } : props.withFor ? { for_minutes: 0 } : {}),
   });
 }
 
@@ -91,37 +129,40 @@ function onStateOptionChange(event: Event): void {
   if (raw === '__bool_true__') parsed = true;
   else if (raw === '__bool_false__') parsed = false;
   const cur = props.modelValue;
+  const attr = 'attr' in cur ? cur.attr : undefined;
   emit('update:modelValue', {
     device: cur.device,
     kind: 'state',
     to: parsed,
-    ...(cur.attr ? { attr: cur.attr } : {}),
-    ...(props.withFor ? { for_minutes: (cur as SceneAutoTrigger).for_minutes ?? 0 } : {}),
+    ...(attr ? { attr } : {}),
+    ...(props.withFor && 'for_minutes' in cur ? { for_minutes: cur.for_minutes ?? 0 } : props.withFor ? { for_minutes: 0 } : {}),
   });
 }
 
 function onStateTextInput(event: Event): void {
   const raw = (event.target as HTMLInputElement).value;
   const cur = props.modelValue;
+  const attr = 'attr' in cur ? cur.attr : undefined;
   emit('update:modelValue', {
     device: cur.device,
     kind: 'state',
     to: raw,
-    ...(cur.attr ? { attr: cur.attr } : {}),
-    ...(props.withFor ? { for_minutes: (cur as SceneAutoTrigger).for_minutes ?? 0 } : {}),
+    ...(attr ? { attr } : {}),
+    ...(props.withFor && 'for_minutes' in cur ? { for_minutes: cur.for_minutes ?? 0 } : props.withFor ? { for_minutes: 0 } : {}),
   });
 }
 
 function onNumericValueInput(event: Event): void {
   const raw = Number((event.target as HTMLInputElement).value);
   const cur = props.modelValue;
+  const attr = 'attr' in cur ? cur.attr : undefined;
   const kind = cur.kind === 'below' ? 'below' : 'above';
   emit('update:modelValue', {
     device: cur.device,
     kind,
     value: Number.isFinite(raw) ? raw : 0,
-    ...(cur.attr ? { attr: cur.attr } : {}),
-    ...(props.withFor ? { for_minutes: (cur as SceneAutoTrigger).for_minutes ?? 0 } : {}),
+    ...(attr ? { attr } : {}),
+    ...(props.withFor && 'for_minutes' in cur ? { for_minutes: cur.for_minutes ?? 0 } : props.withFor ? { for_minutes: 0 } : {}),
   });
 }
 
@@ -172,7 +213,7 @@ const currentForMinutes = computed(() =>
         </select>
       </div>
 
-      <div v-if="fieldOptions.length > 1" class="leg-field">
+      <div v-if="!isEventLeg && fieldOptions.length > 1" class="leg-field">
         <label :for="`${idPrefix}-attr`" class="leg-label">监控属性</label>
         <select
           :id="`${idPrefix}-attr`"
@@ -189,7 +230,25 @@ const currentForMinutes = computed(() =>
     </div>
 
     <div class="leg-cond-row">
-      <template v-if="activeField.valueKind === 'num'">
+      <template v-if="isEventLeg">
+        <div class="leg-field leg-val">
+          <label :for="`${idPrefix}-event-type`" class="leg-label">按钮被按下（按法）</label>
+          <select
+            :id="`${idPrefix}-event-type`"
+            class="leg-select"
+            :value="modelValue.kind === 'event' ? (modelValue.event_type ?? '') : ''"
+            :disabled="disabled"
+            @change="onEventTypeChange"
+          >
+            <option value="">任意</option>
+            <option v-for="et in eventTypeChoices" :key="et" :value="et">
+              {{ formatEventType(et) }}
+            </option>
+          </select>
+        </div>
+      </template>
+
+      <template v-else-if="activeField.valueKind === 'num'">
         <div class="leg-field leg-op">
           <label :for="`${idPrefix}-op`" class="leg-label">比较方式</label>
           <select
@@ -256,7 +315,7 @@ const currentForMinutes = computed(() =>
         </div>
       </template>
 
-      <div v-if="withFor" class="leg-field leg-for">
+      <div v-if="withFor && !isEventLeg" class="leg-field leg-for">
         <label :for="`${idPrefix}-for`" class="leg-label">持续（分钟）</label>
         <input
           :id="`${idPrefix}-for`"

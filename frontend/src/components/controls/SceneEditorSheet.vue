@@ -86,6 +86,12 @@ const availableDevices = computed(() =>
   controllableDevicesForActions(Object.values(devicesStore.byAlias)),
 );
 const allTriggerDevices = computed(() => Object.values(devicesStore.byAlias));
+const eventTriggerDevices = computed(() =>
+  allTriggerDevices.value.filter((d) => d.type === 'event'),
+);
+const conditionDevices = computed(() =>
+  allTriggerDevices.value.filter((d) => d.type !== 'event'),
+);
 const crossMidnightAuto = computed(
   () =>
     hasBetween.value &&
@@ -274,6 +280,17 @@ function addTrigger(): void {
   clearErrors();
 }
 
+function addEventTrigger(): void {
+  if (draftTriggers.value.length >= MAX_AUTO_TRIGGERS) return;
+  const dev = eventTriggerDevices.value[0];
+  if (!dev) return;
+  autoDirty.value = true;
+  autoCleared.value = false;
+  autoConfigured.value = true;
+  draftTriggers.value = [...draftTriggers.value, makeDefaultAutoTrigger(dev, null, false)];
+  clearErrors();
+}
+
 function updateTriggerAt(index: number, next: SceneAutoTrigger): void {
   autoDirty.value = true;
   const copy = [...draftTriggers.value];
@@ -323,7 +340,7 @@ function setAutoDayPreset(preset: 'all' | 'weekdays' | 'weekend'): void {
 
 function addDeviceCondition(): void {
   if (draftDeviceConditions.value.length >= MAX_AUTO_DEVICE_CONDITIONS) return;
-  const dev = pickDefaultTriggerDevice(allTriggerDevices.value);
+  const dev = pickDefaultTriggerDevice(conditionDevices.value);
   if (!dev) return;
   autoDirty.value = true;
   draftDeviceConditions.value = [
@@ -575,15 +592,27 @@ async function submitScene(): Promise<void> {
           <div v-if="autoConfigured" class="auto-body">
             <div class="auto-subhead">
               <span class="sub-label">触发条件（满足任一，{{ draftTriggers.length }} / {{ MAX_AUTO_TRIGGERS }}）</span>
-              <button
-                type="button"
-                class="add-action-btn"
-                :disabled="saving || draftTriggers.length >= MAX_AUTO_TRIGGERS || !allTriggerDevices.length"
-                @click="addTrigger"
-              >
-                <MdiIcon :path="mdiPlus" :size="16" />
-                <span>添加触发条件</span>
-              </button>
+              <div class="trigger-add-btns">
+                <button
+                  v-if="eventTriggerDevices.length"
+                  type="button"
+                  class="add-action-btn"
+                  :disabled="saving || draftTriggers.length >= MAX_AUTO_TRIGGERS"
+                  @click="addEventTrigger"
+                >
+                  <MdiIcon :path="mdiPlus" :size="16" />
+                  <span>按钮被按下</span>
+                </button>
+                <button
+                  type="button"
+                  class="add-action-btn"
+                  :disabled="saving || draftTriggers.length >= MAX_AUTO_TRIGGERS || !allTriggerDevices.length"
+                  @click="addTrigger"
+                >
+                  <MdiIcon :path="mdiPlus" :size="16" />
+                  <span>添加触发条件</span>
+                </button>
+              </div>
             </div>
 
             <p v-if="fieldErrors.triggersGeneral" class="inline-field-error" role="alert">
@@ -731,7 +760,7 @@ async function submitScene(): Promise<void> {
                     :disabled="
                       saving ||
                       draftDeviceConditions.length >= MAX_AUTO_DEVICE_CONDITIONS ||
-                      !allTriggerDevices.length
+                      !conditionDevices.length
                     "
                     @click="addDeviceCondition"
                   >
@@ -761,7 +790,7 @@ async function submitScene(): Promise<void> {
 
                     <SceneAutoLegRow
                       :model-value="cond"
-                      :devices="allTriggerDevices"
+                      :devices="conditionDevices"
                       :id-prefix="`scene-auto-cond-${idx}`"
                       :with-for="false"
                       :disabled="saving"

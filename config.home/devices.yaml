@@ -8,7 +8,8 @@ rooms:
   - {id: gaming_room, name: Gaming Room, icon: mdi:controller, order: 2}
   - {id: bedroom_yinuo, name: Bedroom-Yi Nuo, icon: mdi:bed, order: 3}
   - {id: bedroom_pooyee, name: Bedroom-Poo Yee, icon: mdi:bed-outline, order: 4}
-  - {id: other, name: 其他, icon: mdi:home-outline, order: 5}
+  - {id: balcony, name: Balcony, icon: mdi:balcony, order: 5}
+  - {id: other, name: 其他, icon: mdi:home-outline, order: 6}
 
 devices:
   # ---------------------------------------------------------------- 客厅

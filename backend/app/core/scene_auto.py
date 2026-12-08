@@ -49,11 +49,19 @@ BOOL_KEYS: dict[str, frozenset[str]] = {
 
 class AutoTrigger(BaseModel):
     device: str
-    kind: str  # "state" | "above" | "below"
+    kind: str  # "state" | "above" | "below" | "event"
     to: Any = None
     value: Any = None
     attr: str | None = None
     for_minutes: Any = 0
+    event_type: Any = None  # kind "event" only
+
+    @model_serializer(mode="wrap")
+    def _ser(self, handler: Any) -> dict[str, Any]:
+        data = handler(self)
+        if data.get("event_type") is None:
+            data.pop("event_type", None)
+        return data
 
 
 class AutoBetween(BaseModel):
@@ -120,11 +128,35 @@ def _field_kind(mapper: "DeviceMapper", store: Any, alias: str, attr: str | None
     return "bool" if key in BOOL_KEYS.get(cfg.type, ()) else "str"
 
 
+def _check_event_leg(cfg: Any, leg: Any, where: str, store: Any, *, with_for: bool) -> list[str]:
+    """Event devices (buttons) only have trigger kind "event", which only they have."""
+    if leg.kind != "event" or cfg.type != "event":
+        return [f"{where}: kind event is only for event devices, and event devices only support kind event"]
+    if not with_for:
+        return [f"{where}: kind event is a trigger, not a condition"]
+    errs = [f"{where}: '{k}' is not allowed for kind event" for k in ("to", "value", "attr") if getattr(leg, k) is not None]
+    if isinstance(leg.for_minutes, bool) or leg.for_minutes not in (0, None):
+        errs.append(f"{where}: 'for_minutes' is not allowed for kind event")
+    et = leg.event_type
+    if et is not None:
+        live = (store.device_state(leg.device) if store is not None else None) or {}
+        known = live.get("event_types") or []
+        if not isinstance(et, str) or not et:
+            errs.append(f"{where}: 'event_type' must be a string")
+        elif known and et not in known:
+            errs.append(f"{where}: unknown event_type '{et}' for {leg.device} (known: {', '.join(known)})")
+    return errs
+
+
 def _check_leg(mapper: "DeviceMapper", store: Any, leg: Any, where: str, *, with_for: bool) -> list[str]:
     cfg = mapper.get(leg.device)
     if cfg is None:
         return [f"{where}: unknown device '{leg.device}'"]
     errs: list[str] = []
+    if cfg.type == "event" or leg.kind == "event":
+        return _check_event_leg(cfg, leg, where, store, with_for=with_for)
+    if getattr(leg, "event_type", None) is not None:
+        return [f"{where}: 'event_type' is only for kind event"]
     if leg.attr is not None and leg.attr not in build_state(cfg.type, None, cfg.options):
         return [f"{where}: unknown attr '{leg.attr}' for {leg.device} ({cfg.type})"]
     kind = _field_kind(mapper, store, leg.device, leg.attr)
@@ -149,7 +181,7 @@ def _check_leg(mapper: "DeviceMapper", store: Any, leg: Any, where: str, *, with
         if kind != "num":
             errs.append(f"{where}: {leg.device}{'.' + leg.attr if leg.attr else ''} value is not numeric (not a numeric field)")
     else:
-        errs.append(f"{where}: kind must be state, above or below")
+        errs.append(f"{where}: kind must be state, above, below or event")
     if with_for and not _in_range(leg.for_minutes, 0, 1440):
         errs.append(f"{where}: for_minutes must be a number 0-1440")
     return errs
@@ -218,6 +250,14 @@ def build_rule(scene_id: str, auto: AutoConfig, run: Any) -> Rule:
     origin = f"auto:{scene_id}"
     triggers = []
     for t in auto.triggers:
+        if t.kind == "event":
+            triggers.append(
+                StateTrigger(
+                    t.device, kind="event", event_type=t.event_type, ignore_origins=frozenset({"auto:*"}),
+                    label=f"auto {t.device} event" + (f" {t.event_type}" if t.event_type else ""),
+                )
+            )
+            continue
         label = f"auto {describe_leg(t)}" + (f" for {t.for_minutes:g}min" if t.for_minutes else "")
         triggers.append(
             StateTrigger(

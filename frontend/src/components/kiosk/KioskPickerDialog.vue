@@ -63,7 +63,9 @@ function roomNameOf(roomId: string): string {
 
 const availableTileGroups = computed(() => {
   const chosen = new Set(props.selectedTiles);
-  const candidates = Object.values(devicesStore.byAlias).filter((d) => !chosen.has(d.alias));
+  const candidates = Object.values(devicesStore.byAlias).filter(
+    (d) => d.type !== 'event' && !chosen.has(d.alias),
+  );
   const byRoom = new Map<string, Device[]>();
   for (const d of candidates) {
     const list = byRoom.get(d.room) ?? [];

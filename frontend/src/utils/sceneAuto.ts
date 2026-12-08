@@ -2,6 +2,7 @@ import type {
   BinarySensorDevice,
   ClimateDevice,
   Device,
+  EventDevice,
   SceneAutoBetween,
   SceneAutoConfig,
   SceneAutoDeviceCondition,
@@ -9,7 +10,7 @@ import type {
   SensorDevice,
 } from '@/api/types';
 import { formatScheduleDays, HHMM_RE } from './actionSchema';
-import { formatChargerStatus, formatHvacMode } from './deviceMeta';
+import { formatChargerStatus, formatEventType, formatHvacMode } from './deviceMeta';
 
 export const MAX_AUTO_TRIGGERS = 10;
 export const MAX_AUTO_DEVICE_CONDITIONS = 5;
@@ -341,8 +342,16 @@ export function makeDefaultAutoTrigger(
   attr: string | null = null,
   withFor = true,
 ): SceneAutoTrigger {
-  const field = resolveFieldForLeg(device, attr);
   const alias = device?.alias ?? '';
+  if (device?.type === 'event') {
+    const ev = device as EventDevice;
+    return {
+      device: alias,
+      kind: 'event',
+      event_type: ev.event_types.length === 1 ? ev.event_types[0]! : null,
+    };
+  }
+  const field = resolveFieldForLeg(device, attr);
   if (field.valueKind === 'num') {
     let defaultVal = 30;
     if (field.fieldKey === 'brightness' || field.fieldKey === 'percentage' || field.fieldKey === 'position') {
@@ -382,6 +391,13 @@ export function makeDefaultDeviceCondition(
   attr: string | null = null,
 ): SceneAutoDeviceCondition {
   const trig = makeDefaultAutoTrigger(device, attr, false);
+  if (trig.kind === 'event') {
+    return {
+      device: trig.device,
+      kind: 'state',
+      to: true,
+    };
+  }
   if (trig.kind === 'state') {
     return {
       device: trig.device,
@@ -417,6 +433,12 @@ export function validateSceneAutoDraft(
     const dev = devicesByAlias[t.device];
     if (!t.device || !dev) {
       parsed.triggers[idx] = '请选择有效的触发设备';
+      return;
+    }
+    if (t.kind === 'event') {
+      if (dev.type !== 'event') {
+        parsed.triggers[idx] = '只有无线按钮支持按钮事件触发';
+      }
       return;
     }
     const field = resolveFieldForLeg(dev, t.attr);
@@ -613,6 +635,14 @@ export function formatAutoLegChinese(
 ): string {
   const dev = devicesByAlias[leg.device];
   const devName = dev?.name ?? leg.device;
+  if (leg.kind === 'event') {
+    const parentDev = dev?.parent ? devicesByAlias[dev.parent] : undefined;
+    const baseName = parentDev?.name ?? devName;
+    if (leg.event_type) {
+      return `${baseName} ${formatEventType(leg.event_type)}时`;
+    }
+    return `${baseName} 按下时`;
+  }
   const field = resolveFieldForLeg(dev, leg.attr);
   const showField = Boolean(leg.attr) || (dev?.type !== 'binary_sensor' && dev?.type !== 'sensor' && dev?.type !== 'switch' && dev?.type !== 'light' && dev?.type !== 'fan');
   const subject = showField ? `${devName}${field.label}` : devName;

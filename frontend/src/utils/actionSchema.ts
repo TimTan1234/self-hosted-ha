@@ -50,7 +50,9 @@ export function allowedActionsForDevice(device: Pick<Device, 'type' | 'actions'>
 }
 
 export function controllableDevicesForActions(devices: Device[]): Device[] {
-  return devices.filter((dev) => allowedActionsForDevice(dev).length > 0);
+  return devices.filter(
+    (dev) => dev.type !== 'event' && allowedActionsForDevice(dev).length > 0,
+  );
 }
 
 export function actionLabel(action: string, deviceType?: string): string {

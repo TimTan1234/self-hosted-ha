@@ -4,6 +4,7 @@ import {
   mdiDevices,
   mdiFan,
   mdiGauge,
+  mdiGestureTapButton,
   mdiLightbulbOutline,
   mdiRadioboxMarked,
   mdiSpeaker,
@@ -24,6 +25,7 @@ export const DISCOVERY_TYPE_OPTIONS: ReadonlyArray<{ id: string; label: string }
   { id: 'camera', label: '摄像头' },
   { id: 'sensor', label: '传感器' },
   { id: 'binary_sensor', label: '状态传感器' },
+  { id: 'event', label: '无线按钮' },
 ];
 
 export function isPrimaryCandidateType(type: string): boolean {
@@ -44,7 +46,23 @@ export function countPrimaryCandidates(candidates: DiscoveryCandidate[]): number
 }
 
 export function defaultSelectedEntityIds(candidates: DiscoveryCandidate[]): string[] {
-  return candidates.filter((c) => isCandidateDefaultSelected(c)).map((c) => c.entity_id);
+  const eventPrimaryDeviceIds = new Set<string>();
+  for (const cand of candidates) {
+    if (!cand.parent_alias && cand.primary && cand.type === 'event' && cand.device_id) {
+      eventPrimaryDeviceIds.add(cand.device_id);
+    }
+  }
+  return candidates
+    .filter((c) => {
+      if (isCandidateDefaultSelected(c)) return true;
+      return Boolean(
+        !c.parent_alias &&
+          c.type === 'event' &&
+          c.device_id &&
+          eventPrimaryDeviceIds.has(c.device_id),
+      );
+    })
+    .map((c) => c.entity_id);
 }
 
 export interface DiscoveryDeviceGroup {
@@ -150,6 +168,8 @@ export function resolveCandidateIcon(type: string): string {
       return mdiGauge;
     case 'binary_sensor':
       return mdiRadioboxMarked;
+    case 'event':
+      return mdiGestureTapButton;
     case 'media_player':
       return mdiSpeaker;
     case 'camera':

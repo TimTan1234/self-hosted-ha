@@ -6,6 +6,7 @@ export type DeviceType =
   | 'fan'
   | 'sensor'
   | 'binary_sensor'
+  | 'event'
   | 'media_player'
   | 'ev_charger'
   | 'vehicle'
@@ -112,6 +113,14 @@ export interface BinarySensorDevice extends DeviceBase {
   device_class: string | null;
 }
 
+export interface EventDevice extends DeviceBase {
+  type: 'event';
+  last_event: string | null;
+  last_event_at: string | null;
+  event_types: string[];
+  device_class: string | null;
+}
+
 export interface EVChargerSchedule {
   active?: boolean;
   start_at?: string | null;
@@ -147,6 +156,7 @@ export type Device =
   | FanDevice
   | SensorDevice
   | BinarySensorDevice
+  | EventDevice
   | EVChargerDevice
   | VehicleDevice
   | DeviceBase;
@@ -223,7 +233,16 @@ export interface SceneAutoNumericTrigger {
   for_minutes?: number;
 }
 
-export type SceneAutoTrigger = SceneAutoStateTrigger | SceneAutoNumericTrigger;
+export interface SceneAutoEventTrigger {
+  device: string;
+  kind: 'event';
+  event_type?: string | null;
+}
+
+export type SceneAutoTrigger =
+  | SceneAutoStateTrigger
+  | SceneAutoNumericTrigger
+  | SceneAutoEventTrigger;
 
 export type SceneAutoDeviceCondition =
   | {
