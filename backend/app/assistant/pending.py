@@ -82,7 +82,12 @@ class PendingService:
             if not auto:
                 return "无"
             a = auto if isinstance(auto, dict) else auto.model_dump()
-            trig = "；".join(f"{dev(t['device'])} {t.get('kind')} {t.get('to', t.get('value', ''))}" for t in a.get("triggers") or [])
+            trig = "；".join(
+                f"{dev(t['device'])} 触发时（{t['event_type']}）" if t.get("kind") == "event" and t.get("event_type")
+                else f"{dev(t['device'])} 触发时（任意）" if t.get("kind") == "event"
+                else f"{dev(t['device'])} {t.get('kind')} {t.get('to', t.get('value', ''))}"
+                for t in a.get("triggers") or []
+            )
             return f"{'启用' if a.get('enabled', True) else '停用'}（{trig}{'，含附加条件' if (a.get('conditions') or {}).get('devices') or (a.get('conditions') or {}).get('between') or (a.get('conditions') or {}).get('days') else ''}）"
 
         def sched_text(d: dict[str, Any]) -> str:

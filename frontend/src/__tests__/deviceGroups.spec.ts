@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
+import { mdiBalcony } from '@mdi/js';
 import { clearToken, setToken } from '@/api/auth';
 import type { BinarySensorDevice, Device, FanDevice, SensorDevice } from '@/api/types';
 import AttachedEntitiesCard from '@/components/controls/AttachedEntitiesCard.vue';
 import { useDevicesStore } from '@/stores/devices';
+import { resolveMdiName } from '@/utils/deviceMeta';
 import {
   filterVisibleGridDevices,
   formatAttachedEntityValue,
@@ -258,5 +260,9 @@ describe('§13.17 device grouping & attached entities', () => {
     await flushPromises();
     expect(wEmpty.find('.attached-card').exists()).toBe(false);
     wEmpty.unmount();
+  });
+
+  it('resolves mdi:balcony icon to mdiBalcony', () => {
+    expect(resolveMdiName('mdi:balcony')).toBe(mdiBalcony);
   });
 });

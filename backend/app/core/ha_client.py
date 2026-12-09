@@ -414,6 +414,9 @@ class HAClient:
             nonlocal first
             full, first = first, False
             store.apply_compressed(event, full=full)
+            if full:  # snapshot applied: commands ready and store connected before any later live update is handled
+                self._connected = True
+                store.set_connected(True)
 
         payload: dict[str, Any] = {"type": "subscribe_entities"}
         if self._entity_ids:

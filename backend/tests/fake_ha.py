@@ -442,6 +442,14 @@ def _ha_state(entity_id: str, st: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _child_context(ctx: dict[str, Any]) -> dict[str, Any] | None:
+    """Wire object for a user-less child context (template event of a call). Assumed, not probed on real HA: the
+    parent_id must reach the backend for origin tracking. None for every other context (old shapes kept)."""
+    if ctx["user_id"] is None and ctx.get("parent_id") is not None:
+        return {"id": ctx["id"], "parent_id": ctx["parent_id"], "user_id": None}
+    return None
+
+
 def _compressed(st: dict[str, Any]) -> dict[str, Any]:
     """Compressed state used by subscribe_entities. Real HA sends ``lc`` always and ``lu`` only
     when it differs from ``lc`` (verified against HA 2026.11.3, see probe_real_ha.py)."""
@@ -451,12 +459,28 @@ def _compressed(st: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {
         "s": st["state"],
         "a": dict(st["attributes"]),
-        "c": ctx["id"] if ctx["user_id"] is None else {"id": ctx["id"], "parent_id": ctx["parent_id"], "user_id": ctx["user_id"]},
+        "c": _child_context(ctx) or (ctx["id"] if ctx["user_id"] is None else {"id": ctx["id"], "parent_id": ctx["parent_id"], "user_id": ctx["user_id"]}),
         "lc": st["last_changed"],
     }
     if st["last_updated"] != st["last_changed"]:
         out["lu"] = st["last_updated"]
     return out
+
+
+def _diff_context(old: dict[str, Any], new: dict[str, Any]) -> Any | None:
+    """Context of a state diff, as HA 2026.11.3 sends it (websocket_api/messages.py _state_diff_event): a bare id when
+    only the id changed, otherwise a partial dict with just the changed keys (parent_id may be null), None when
+    nothing changed (no "c" key)."""
+    changed: dict[str, Any] = {}
+    if new["id"] != old["id"]:
+        changed["id"] = new["id"]
+    if new.get("parent_id") != old.get("parent_id"):
+        changed["parent_id"] = new.get("parent_id")
+    if new["user_id"] != old["user_id"]:
+        changed["user_id"] = new["user_id"]
+    if not changed:
+        return None
+    return changed["id"] if set(changed) == {"id"} else changed
 
 
 def _compressed_diff(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
@@ -466,7 +490,10 @@ def _compressed_diff(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]
     # object {id, user_id} when a user is attached (service calls from the API). Snapshot entries
     # always carry "c" as a plain id.
     ctx = new["context"]
-    plus: dict[str, Any] = {"c": ctx["id"] if ctx["user_id"] is None else {"id": ctx["id"], "user_id": ctx["user_id"]}}
+    plus: dict[str, Any] = {}
+    context = _diff_context(old["context"], ctx)
+    if context is not None:
+        plus["c"] = context
     if old["state"] != new["state"]:
         plus["s"] = new["state"]
         plus["lc"] = new["last_changed"]
@@ -887,6 +914,8 @@ class FakeHA:
         self._event_rejects: dict[str, tuple[str, str]] = {}  # event_type -> (code, message) for subscribe_events
         self._snapshot_holds: list[tuple[Any, float]] = []  # (match on entity-id set or None, seconds)
         self._command_errors: dict[str, tuple[str, str]] = {}  # msg type -> (code, message) error reply
+        self._call_result_delay = 0.0  # seconds between a call's state changes and its result
+        self._child_events: list[tuple[str, str, dict[str, Any]]] = []  # one-shot, next call_service
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -945,15 +974,18 @@ class FakeHA:
         *,
         replace_attrs: bool = False,
         last_changed: float | None = None,
+        parent_id: str | None = None,
     ) -> None:
-        """Simulate a physical/out-of-band change. Context has user_id None.
+        """Simulate a physical/out-of-band change. Context has user_id None, and ``parent_id`` when given (a child
+        context, as a template event of a call has).
 
         ``last_changed`` (epoch seconds) overrides HA's last_changed, e.g. to put a change in the past.
         """
         old = self._states.get(entity_id)
         attributes: dict[str, Any] = {} if (old is None or replace_attrs) else dict(old["attributes"])
         attributes.update(attrs or {})
-        change = self._commit(entity_id, state, attributes, _new_context(None), last_changed=last_changed)
+        context = {**_new_context(None), "parent_id": parent_id}
+        change = self._commit(entity_id, state, attributes, context, last_changed=last_changed)
         if change is not None:
             await self._broadcast([change])
 
@@ -1003,6 +1035,15 @@ class FakeHA:
 
     def clear_command_failures(self) -> None:
         self._command_errors.clear()
+
+    def delay_call_results(self, seconds: float) -> None:
+        """Send each call_service result this many seconds after its state changes (real HA: state first)."""
+        self._call_result_delay = seconds
+
+    def emit_child_event(self, entity_id: str, state: str, attrs: dict[str, Any] | None = None) -> None:
+        """The next call_service also changes ``entity_id`` in a child context (``parent_id`` = the call's context),
+        broadcast after the call's own changes and before its result, as a template event entity does."""
+        self._child_events.append((entity_id, state, dict(attrs or {})))
 
     def reject_trigger(self, match: Callable[[Any], bool] | None = None, *,
                        code: str = "invalid_format", message: str = "Unsupported trigger") -> None:
@@ -1521,6 +1562,13 @@ class FakeHA:
         # Real HA (verified): the state change is pushed before the command result, so the
         # result is sent after the broadcast.
         await self._broadcast(changes)
+        while self._child_events:
+            eid, state, attrs = self._child_events.pop(0)
+            child = self._commit(eid, state, attrs, {**_new_context(None), "parent_id": context["id"]})
+            if child is not None:
+                await self._broadcast([child])
+        if self._call_result_delay > 0:
+            await asyncio.sleep(self._call_result_delay)
         await self._send(conn, _result(msg_id, {"context": context}))
         for eid, state, attrs, steps, direction in moving:
             self._spawn_cover_steps(eid, state, attrs, steps, direction, context)

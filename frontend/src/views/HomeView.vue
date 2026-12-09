@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   mdiFloorPlan,
@@ -48,6 +48,8 @@ const devicesStore = useDevicesStore();
 const discoveryStore = useDiscoveryStore();
 const scenesStore = useScenesStore();
 const ui = useUiStore();
+
+const UNASSIGNED_ROOM_ID = '__unassigned__';
 
 const sceneEditorOpen = ref(false);
 const selectedRoomId = ref<string>('all');
@@ -124,14 +126,39 @@ const favoriteDevices = computed(() =>
   ),
 );
 
+const unassignedDevices = computed(() =>
+  filterVisibleGridDevices(
+    allDevices.value.filter((d) => !d.room),
+    devicesStore.byAlias,
+  ),
+);
+
+watch(
+  () => unassignedDevices.value.length,
+  (len) => {
+    if (len === 0 && selectedRoomId.value === UNASSIGNED_ROOM_ID) {
+      selectedRoomId.value = 'all';
+    }
+  },
+);
+
 const visibleHomeDevices = computed(() => {
   if (selectedRoomId.value === 'all') {
     return favoriteDevices.value;
+  }
+  if (selectedRoomId.value === UNASSIGNED_ROOM_ID) {
+    return unassignedDevices.value;
   }
   return filterVisibleGridDevices(
     allDevices.value.filter((d) => d.room === selectedRoomId.value),
     devicesStore.byAlias,
   );
+});
+
+const deviceSectionTitle = computed(() => {
+  if (selectedRoomId.value === 'all') return '常用设备';
+  if (selectedRoomId.value === UNASSIGNED_ROOM_ID) return '未分配设备';
+  return roomsStore.roomById(selectedRoomId.value)?.name ?? '房间设备';
 });
 
 const envOverview = computed(() => {
@@ -305,7 +332,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
     </RouterLink>
 
     <div
-      v-if="roomsStore.rooms.length"
+      v-if="roomsStore.rooms.length || unassignedDevices.length"
       class="room-filter-track"
       role="tablist"
       aria-label="按房间筛选设备"
@@ -329,6 +356,16 @@ const roomSummaries = computed<Record<string, string>>(() => {
         @click="selectedRoomId = room.id"
       >
         {{ room.name }}
+      </button>
+      <button
+        v-if="unassignedDevices.length"
+        type="button"
+        role="tab"
+        class="room-filter-chip tabular-nums"
+        :aria-selected="selectedRoomId === UNASSIGNED_ROOM_ID"
+        @click="selectedRoomId = UNASSIGNED_ROOM_ID"
+      >
+        未分配 · {{ unassignedDevices.length }}
       </button>
     </div>
 
@@ -388,7 +425,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
       <section aria-labelledby="home-favorites-title">
         <div class="section-head">
           <h2 id="home-favorites-title" class="section-title">
-            {{ selectedRoomId === 'all' ? '常用设备' : (roomsStore.roomById(selectedRoomId)?.name ?? '房间设备') }}
+            {{ deviceSectionTitle }}
           </h2>
           <span class="section-hint">点卡片进详情 · 点圆钮开关</span>
         </div>

@@ -7,6 +7,7 @@ Replace this placeholder with a concise description of what this project does, w
 
 ## Recent issues
 - [OPEN] #0001 ha_client _request drops late subscribe_trigger answers: `not fut.done()` is false after wait_for timeout [backend/app/core/ha_client.py:524,528] (open)
+- [DONE] #0023 Held real press released only after all auto calls finish: overlapping call C delays release past call A's completion (test_overlapping_auto_calls_do_not_delay_a_held_press_past_the_first_call) [backend/app/core/origins.py:finish (_auto_pending check)] (fixed)
 - [DONE] #0022 Group override dropped when its alias is removed; re-adding same entity under new alias does not restore main [backend/app/core/discovery.py:remove (delete_group_main when entity unmapped)] (fixed)
 - [DONE] #0021 Grouped sibling add sends device_update for new alias before device_added (spec: none) [backend/app/core/discovery.py:add (store.add_alias before device_added)] (fixed)
 - [DONE] #0020 GET /api/devices/{alias}/entities: non-string registry name raises TypeError in sort (500), should skip malformed row [backend/app/api/routes.py:352] (fixed)
@@ -16,8 +17,7 @@ Replace this placeholder with a concise description of what this project does, w
 - [DONE] #0016 Prompt person sanitizer does not strip line breaks (service.py regex lacks \n, \r) [backend/app/assistant/service.py:236] (fixed)
 - [DONE] #0015 Household asker's pending action logged under confirmer origin (ai:<confirmer>) instead of ai:<token name> [backend/app/assistant/pending.py:144-145] (fixed)
 - [DONE] #0014 Live quota: LIVE_MAX_SESSION_S below 5 always gives quota because MIN_GRANT_S applies to the session cap (xfail test_session_cap_below_five_seconds_still_starts) [backend/app/assistant/store.py:147-148] (fixed)
-- [DONE] #0013 Live WS: binary frames sent between start and ready are forwarded upstream after ready; README says dropped (xfail test_mic_frames_sent_during_setup_are_dropped) [backend/app/assistant/live.py:170-198, 300-313] (fixed)
-- ...and 11 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- ...and 12 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
 - M0 visual direction locked to Warm Timber, Acoustic Felt & Stoneware (seed:92b7268a261c9686) in frontend/DESIGN.md and tokens.css

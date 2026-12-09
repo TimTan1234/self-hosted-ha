@@ -1,6 +1,7 @@
 import {
   mdiAirPurifier,
   mdiAirPurifierOff,
+  mdiBalcony,
   mdiBattery,
   mdiCarElectricOutline,
   mdiCeilingLight,
@@ -117,6 +118,7 @@ const MDI_NAME_MAP: Record<string, string> = {
   'mdi:air-purifier-off': mdiAirPurifierOff,
   'mdi:thermometer': mdiThermometer,
   'mdi:water-percent': mdiWaterPercent,
+  'mdi:balcony': mdiBalcony,
   'mdi:battery': mdiBattery,
   'mdi:motion-sensor': mdiMotionSensor,
   'mdi:door-open': mdiDoorOpen,

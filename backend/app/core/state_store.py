@@ -33,13 +33,14 @@ class EntityState:
     context_parent_id: str | None = None
 
 
-def _apply_context(es: EntityState, ctx: Any) -> None:
+def _apply_context(es: EntityState, ctx: Any, *, diff: bool = False) -> None:
     if ctx is None:
         return
     if isinstance(ctx, str):
         es.context_id = ctx
-        es.context_user_id = None
-        es.context_parent_id = None
+        if not diff:  # a bare id in a diff means user_id / parent_id did not change (HA _state_diff)
+            es.context_user_id = None
+            es.context_parent_id = None
     elif isinstance(ctx, dict):
         # partial dicts are possible in diffs: only keys present are updated
         if "id" in ctx:
@@ -83,7 +84,7 @@ def entity_apply_diff(prev: EntityState, diff: dict[str, Any]) -> EntityState:
         new.last_updated = add["lu"]
     elif "lc" in add:
         new.last_updated = add["lc"]
-    _apply_context(new, add.get("c"))
+    _apply_context(new, add.get("c"), diff=True)
     return new
 
 

@@ -40,6 +40,8 @@ class OriginTracker:
     _origins: OrderedDict[str, str] = field(default_factory=OrderedDict)
     _inflight: dict[int, _Call] = field(default_factory=dict)
     _ids: "count[int]" = field(default_factory=count)
+    #: event entity -> auto call tokens in flight when it was first held (dict order = arrival order)
+    _held_events: dict[str, set[int]] = field(default_factory=dict)
 
     # ---- call lifecycle ------------------------------------------------------------
     def begin(self, entities: Iterable[str], origin: str) -> int:
@@ -58,6 +60,13 @@ class OriginTracker:
         if call is not None and self.on_release is not None:
             for entity_id in call.entities:
                 self.on_release(entity_id)
+            for entity_id, tokens in list(self._held_events.items()):  # arrival order
+                if not tokens & self._inflight.keys():  # only the calls it was waiting for count
+                    self.on_release(entity_id)
+                    self._held_events.pop(entity_id, None)
+
+    def _auto_tokens(self) -> set[int]:
+        return {t for t, c in self._inflight.items() if c.origin.startswith("auto:")}
 
     # ---- queries -------------------------------------------------------------------
     def record(self, context_id: str, origin: str) -> None:
@@ -73,4 +82,14 @@ class OriginTracker:
         """True if a change with this context may belong to a call whose result is pending."""
         if context_id and context_id in self._origins:
             return False
+        if entity_id.startswith("event."):
+            # a scene's call may trigger a template event (child context, arrives before the result): held until the
+            # auto calls in flight at arrival finished (their result maps context / parent_id), bounded by call timeout
+            waiting = self._held_events.get(entity_id)
+            if waiting is None:
+                waiting = self._auto_tokens()
+                if waiting:
+                    self._held_events[entity_id] = waiting
+            if waiting & self._inflight.keys():
+                return True
         return any(entity_id in c.entities for c in self._inflight.values())

@@ -23,6 +23,7 @@ const hasCurrentRoomOption = computed(() =>
 
 const defaultRoomName = computed(() => {
   const id = props.device.default_room ?? props.device.room;
+  if (!id) return '未分配';
   return roomsStore.roomById(id)?.name ?? id;
 });
 
@@ -45,7 +46,7 @@ async function onRoomChange(event: Event): Promise<void> {
     const roomLabel = roomsStore.roomById(nextRoom)?.name ?? nextRoom;
     ui.pushToast(`已移至「${roomLabel}」`, 'success');
   } catch (err) {
-    select.value = props.device.room;
+    select.value = props.device.room ?? '';
     ui.pushToast(err instanceof Error ? err.message : '移动设备房间失败', 'error');
   } finally {
     savingRoom.value = false;
@@ -108,11 +109,13 @@ async function restoreDefaultDisplay(): Promise<void> {
         id="device-room-select"
         name="room"
         class="meta-select"
-        :value="device.room"
+        :value="device.room ?? ''"
         :disabled="savingRoom"
         @change="onRoomChange"
       >
-        <option v-if="!hasCurrentRoomOption" :value="device.room">{{ device.room }}</option>
+        <option v-if="!hasCurrentRoomOption" :value="device.room ?? ''">
+          {{ device.room || '未分配' }}
+        </option>
         <option v-for="room in roomsStore.rooms" :key="room.id" :value="room.id">
           {{ room.name }}
         </option>

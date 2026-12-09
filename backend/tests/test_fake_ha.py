@@ -662,7 +662,7 @@ async def test_cover_transition_steps_through_positions_with_same_context():
             assert first["s"] == "closing" and first["c"]["id"] == context_id
             positions = [e["event"]["c"][cover]["+"]["a"]["current_position"] for e in events[1:]]
             assert positions == [60, 50, 40, 30, 20, 10, 0]  # 10 points per step, last is the final state
-            assert all(e["event"]["c"][cover]["+"]["c"]["id"] == context_id for e in events)
+            assert all("c" not in e["event"]["c"][cover]["+"] for e in events[1:])  # context unchanged: no "c" (HA diff)
             final = events[-1]["event"]["c"][cover]["+"]
             assert final["s"] == "closed"
 

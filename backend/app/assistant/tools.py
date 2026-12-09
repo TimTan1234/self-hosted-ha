@@ -80,7 +80,7 @@ AUTO_SCHEMA: dict[str, Any] = {
     "description": "Run the scene automatically when a device condition becomes true.",
     "properties": {
         "enabled": _p(_B),
-        "triggers": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {**_LEG, "for_minutes": _p(_N)}, "required": ["device", "kind"]}},
+        "triggers": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {**_LEG, "kind": _p(_S, "state | above | below | event (event devices only)"), "for_minutes": _p(_N), "event_type": _p(_S, "kind=event only: fire only for this event type (e.g. Click), default any")}, "required": ["device", "kind"]}},
         "conditions": {"type": "OBJECT", "properties": {
             "between": {"type": "OBJECT", "properties": {"from": _p(_S, "HH:MM"), "to": _p(_S, "HH:MM")}},
             "days": {"type": "ARRAY", "items": _p(_I), "description": "ISO weekdays 1=Mon..7=Sun"},
@@ -170,7 +170,7 @@ def _validation_text(exc: ValidationError) -> str:
     return "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors())
 
 
-def key_state(state: dict[str, Any]) -> dict[str, Any]:
+def key_state(state: dict[str, Any], *, full: bool = False) -> dict[str, Any]:
     """Typed allowlist: only known scalar fields of the device type (free text is short and redacted by the caller)."""
     out: dict[str, Any] = {"available": bool(state.get("available", True))}
     for k in _STATE_FIELDS.get(state.get("type", ""), ()):
@@ -179,6 +179,9 @@ def key_state(state: dict[str, Any]) -> dict[str, Any]:
             out[k] = v
         elif isinstance(v, list) and len(v) <= 4 and all(isinstance(x, (int, float)) for x in v):
             out[k] = v
+        elif k == "event_types" and isinstance(v, list):
+            strs = [x for x in v if isinstance(x, str)]  # list / summary outputs stay bounded
+            out[k] = strs if full else [x for x in strs if len(x) <= 64][:20]
     return {k: v for k, v in out.items() if v is not None}
 
 
@@ -256,7 +259,7 @@ class AssistantTools:
         if st is None:
             return {"error": f"unknown device '{alias}'"}
         return {"alias": alias, "name": st["name"], "room": st["room"], "type": st["type"],
-                "display_as": st["display_as"], "actions": [str(a) for a in st["actions"]], "state": key_state(st),
+                "display_as": st["display_as"], "actions": [str(a) for a in st["actions"]], "state": key_state(st, full=True),
                 "last_changed": st.get("last_changed")}
 
     async def t_get_history(self, alias: str, hours: float = 24) -> dict[str, Any]:
