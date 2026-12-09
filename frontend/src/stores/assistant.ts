@@ -109,6 +109,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   const enabled = computed(() => status.value?.enabled === true);
   const name = computed(() => status.value?.name || '管家');
   const speakerPlayback = computed(() => status.value?.speaker_playback === true);
+  const suggestionsLastRefresh = computed(() => status.value?.suggestions_last_refresh ?? null);
   const speakerTarget = ref<string>(readStoredString(ASSISTANT_SPEAKER_TARGET_KEY));
   const terminalId = ref<string>(readStoredString(ASSISTANT_TERMINAL_ID_KEY));
 
@@ -656,11 +657,11 @@ export const useAssistantStore = defineStore('assistant', () => {
       const list = await refreshAssistantSuggestions();
       suggestions.value = Array.isArray(list) ? list : [];
       suggestionsLoaded.value = true;
-      void getAssistantStatus()
-        .then((next) => {
-          status.value = next;
-        })
-        .catch(() => {});
+      try {
+        status.value = await getAssistantStatus();
+      } catch {
+        // Keep refreshed suggestions even if status follow-up fails
+      }
       return suggestions.value;
     } catch (err) {
       const msg = formatAssistantError(err);
@@ -1196,6 +1197,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     suggestionsLoading,
     suggestionsRefreshing,
     suggestionsError,
+    suggestionsLastRefresh,
     suggestionBusy,
     setSpeakerTarget,
     setTerminalId,

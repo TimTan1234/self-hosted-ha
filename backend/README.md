@@ -489,7 +489,8 @@ API (all need normal auth; errors are `{"code","message"}`: `assistant_disabled`
 `assistant_busy` 409 while the same user has a request running (the guard also covers TTS and speaker playback),
 `assistant_stale` 409 / `assistant_pending_expired` 410 on confirm, `assistant_auth` / `assistant_upstream` / `assistant_timeout` 502/504):
 
-- `GET /api/assistant/status` -> `{enabled, name, requests_today, daily_limit, speaker_playback}`
+- `GET /api/assistant/status` -> `{enabled, name, requests_today, daily_limit, speaker_playback, suggestions_last_refresh}`
+  (`suggestions_last_refresh`: `null` before the first refresh, else `{at, returned, valid, dropped, repaired, reasons: [max 5 short strings]}`, memory only; `dropped` = first-round invalid items the repair round did not recover)
 - `POST /api/assistant/chat` `{conversation_id?, text, speak?, target?}` -> `{conversation_id, reply_text, actions_done[], pending[], audio_url?, played_on?, audio_error?, error?}`.
   If a later Gemini call fails after actions already ran, the answer is still 200: `reply_text` is a short hub-generated
   message, `actions_done` / `pending` are filled and `error: {code, message}` says what failed (executed actions are stored in
@@ -510,6 +511,13 @@ Hub-supplied data never includes tokens, URLs, IPs, HA entity ids or options, or
 media titles, sensors and the activity log are redacted; see policy above). What the user types or says is sent as-is;
 stored conversation turns are redacted, but the reply returned to the client is the model's raw text. The API key is sent in the
 `x-goog-api-key` header only. Voice audio is sent to Gemini and not stored.
+
+Suggestion refresh: with no manual actions and no repeated sequences in the statistics Gemini is not called
+(`reasons: ["not_enough_data"]`, the stored list is kept). The system prompt carries one valid example payload per kind (scene, auto, schedule,
+built from the real request models). Every dropped suggestion is logged at WARNING with its kind and the validation reason (redacted,
+300 chars). If some were dropped and fewer than 5 are valid, ONE repair request sends the dropped items with their errors back to
+Gemini (skipped without error when the daily quota is used up); repaired ones are validated the same way, merged, deduplicated by
+title and capped at 5. The endpoint still returns the plain list.
 
 Suggestions: accepting claims the row atomically (`new -> accepting`), so a double accept creates one item; refresh replaces
 only `new` rows in one transaction; accepted / dismissed rows are pruned after 30 days.

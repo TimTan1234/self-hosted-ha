@@ -35,7 +35,9 @@ from app.assistant.tools import (
 from app.core.db import log_activity_bounded
 from app.core.redact import redact_text
 from app.core.scenes import Conflict, InvalidInput, NotFound, SceneBody
-from app.core.schedules import ScheduleBody
+from app.core.scene_auto import AutoConfig, AutoTrigger
+from app.core.scenes import ActionBody
+from app.core.schedules import ScheduleBody, ThenBody, UntilBody
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +62,31 @@ SUGGESTION_SCHEMA: dict[str, Any] = {
     }, "required": ["kind", "title", "reason", "payload"]}}},
     "required": ["suggestions"],
 }
+
+MAX_SUGGESTIONS = 5
+
+
+def _example_payloads() -> dict[str, dict[str, Any]]:
+    """One valid payload per suggestion kind, built from the real request models (placeholder aliases)."""
+    acts = [ActionBody(device="living_room.light", action="turn_off"), ActionBody(device="living_room.fan", action="turn_off")]
+    scene = SceneBody(name="晚安", icon="mdi:weather-night", actions=acts)
+    auto = SceneBody(
+        name="有人时开灯", icon="mdi:lightbulb-on", actions=[ActionBody(device="living_room.light", action="turn_on")],
+        auto=AutoConfig(triggers=[AutoTrigger(device="living_room.motion", kind="state", to=True)], cooldown_minutes=10),
+    )
+    sched = ScheduleBody(
+        name="工作日早晨开灯", days=[1, 2, 3, 4, 5], at="07:30", then=ThenBody(device="living_room.light", action="turn_on"),
+        until=UntilBody(at="09:00", then=ThenBody(device="living_room.light", action="turn_off")),
+    )
+    return {
+        "scene": scene.model_dump(exclude_unset=True, exclude_none=True),
+        "auto": auto.model_dump(exclude_unset=True, exclude_none=True, mode="json"),
+        "schedule": sched.model_dump(exclude_none=True, exclude={"id", "enabled"}),
+    }
+
+
+def _short(text: str) -> str:
+    return redact_text(text)[:300]
 
 
 class AssistantService:
@@ -86,6 +113,7 @@ class AssistantService:
         self._audio_dir: Path | None = self.settings.assistant_audio_dir
         self._scheduler: Any = None
         self._refreshing = False
+        self.suggestions_last_refresh: dict[str, Any] | None = None  # diagnostics of the last refresh (memory only)
         self.live = LiveManager(self)
         self.wakeword = WakewordService(self)
 
@@ -178,6 +206,9 @@ class AssistantService:
             raise AssistantError("assistant_disabled", "the assistant is disabled (GEMINI_API_KEY is empty)", 503)
         return self.client
 
+    def _now_iso(self) -> str:
+        return datetime.now(self.tz).isoformat(timespec="seconds")
+
     def _today(self) -> str:
         return datetime.now(self.tz).strftime("%Y-%m-%d")
 
@@ -195,7 +226,7 @@ class AssistantService:
                     "daily_limit": self.settings.assistant_daily_request_limit, "speaker_playback": False}
         return {"enabled": self.enabled, "name": self.settings.assistant_name,
                 "requests_today": await self.usage_today(), "daily_limit": self.settings.assistant_daily_request_limit,
-                "speaker_playback": self.public_base is not None}
+                "speaker_playback": self.public_base is not None, "suggestions_last_refresh": self.suggestions_last_refresh}
 
     @contextlib.asynccontextmanager
     async def guard(self, user: str):
@@ -490,26 +521,71 @@ class AssistantService:
             }
             import json as _json
 
+            def dump(obj: Any) -> str:
+                return _json.dumps(obj, ensure_ascii=False)
+
+            if not stats.get("manual_actions") and not stats.get("repeated_sequences"):
+                self.suggestions_last_refresh = {"at": self._now_iso(), "returned": 0, "valid": 0, "dropped": 0,
+                                                 "repaired": 0, "reasons": ["not_enough_data"]}
+                return await self.list_suggestions()  # keep the previous list
+            examples = "；".join(f"{k}: {dump(v)}" for k, v in _example_payloads().items())
             system = (
                 "你是家居自动化顾问。根据用户的使用统计，给出至多 5 条有价值的建议：重复出现的多设备操作可做成场景，"
                 "固定时间的操作可做成定时（schedule），由设备状态触发的可做成带 auto 的场景（kind=auto）。"
                 "只使用 devices 里存在的 alias；不要重复已有场景/定时；充电桩的启动、停止、定时不允许出现在任何建议里。"
-                "title 和 reason 用简短中文。没有把握就返回空列表。"
+                "title 和 reason 用简短中文。数据较少时，只要存在重复出现的模式，仍返回最清晰的 1–2 条建议；"
+                "只有完全没有重复模式时才返回空列表。"
+                f"payload 必须符合以下示例的结构（示例中的 alias 仅为占位，实际请用 devices 里的 alias）：{examples}"
             )
-            data = await client.generate_json(system=system, text=_json.dumps(context, ensure_ascii=False), schema=SUGGESTION_SCHEMA)
+            data = await client.generate_json(system=system, text=dump(context), schema=SUGGESTION_SCHEMA)
             raw = data.get("suggestions") if isinstance(data, dict) else None
+            raw = raw if isinstance(raw, list) else []
             items: list[dict[str, Any]] = []
-            for r in (raw if isinstance(raw, list) else []):
-                if len(items) >= 5:
-                    break
+            dropped: list[tuple[Any, str]] = []
+
+            def take(rows: list[Any]) -> int:
+                ok = 0
+                for r in rows:
+                    if len(items) >= MAX_SUGGESTIONS:
+                        break
+                    try:
+                        kind = str(r["kind"])
+                        payload = self._validate_suggestion(kind, r["payload"])
+                        title = str(r.get("title", ""))[:80]
+                    except (KeyError, TypeError, ValidationError, InvalidInput) as exc:
+                        why = _validation_text(exc) if isinstance(exc, ValidationError) else (
+                            f"missing key {exc}" if isinstance(exc, KeyError) else str(exc) or exc.__class__.__name__)
+                        why = _short(why)
+                        log.warning("dropped invalid assistant suggestion (kind=%s): %s",
+                                    r.get("kind") if isinstance(r, dict) else "?", why)
+                        dropped.append((r, why))
+                        continue
+                    if any(i["title"] == title for i in items):
+                        continue
+                    items.append({"id": secrets.token_hex(6), "created_at": time.time(), "kind": kind, "title": title,
+                                  "reason": str(r.get("reason", ""))[:300], "payload": payload})
+                    ok += 1
+                return ok
+
+            take(raw)
+            first_dropped = list(dropped)
+            repaired = 0
+            if first_dropped and len(items) < MAX_SUGGESTIONS and await self.usage_today() < self.settings.assistant_daily_request_limit:
+                dropped.clear()
+                fix = {"context": context, "invalid": [{"suggestion": r, "error": why} for r, why in first_dropped]}
                 try:
-                    kind = str(r["kind"])
-                    payload = self._validate_suggestion(kind, r["payload"])
-                except (KeyError, TypeError, ValidationError, InvalidInput) as exc:
-                    log.info("dropped invalid assistant suggestion: %s", exc.__class__.__name__)
-                    continue
-                items.append({"id": secrets.token_hex(6), "created_at": time.time(), "kind": kind,
-                              "title": str(r.get("title", ""))[:80], "reason": str(r.get("reason", ""))[:300], "payload": payload})
+                    again = await client.generate_json(
+                        system=system + "下面的建议未通过校验，请根据 error 返回修正后的版本（仍使用同样的结构）；无法修正的就省略。",
+                        text=dump(fix), schema=SUGGESTION_SCHEMA)
+                    rows = again.get("suggestions") if isinstance(again, dict) else None
+                    repaired = take(rows if isinstance(rows, list) else [])
+                except AssistantError as exc:  # quota / transport: the repair round is best effort
+                    log.warning("assistant suggestion repair round failed: %s", _short(exc.message))
+                    dropped.extend(first_dropped)
+            reasons = [why for _, why in (dropped or first_dropped)][:5]
+            self.suggestions_last_refresh = {
+                "at": self._now_iso(), "returned": len(raw), "valid": len(items), "dropped": max(0, len(first_dropped) - repaired),
+                "repaired": repaired, "reasons": reasons}
             await self.store.replace_suggestions(items)
         finally:
             self._refreshing = False

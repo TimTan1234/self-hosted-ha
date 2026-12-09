@@ -16,7 +16,7 @@ import pytest
 from app.api import assistant_routes
 from app.assistant.store import AssistantStore
 from assistant_support import (
-    AUTH, BED, DECOR, OTHER_AUTH, TIMEOUT, TV, Hold, anon_client, boot, chat, fc, get, post, service_calls, txt, wav_part,
+    AUTH, BED, DECOR, OTHER_AUTH, TIMEOUT, TV, Hold, anon_client, boot, chat, fc, get, post, seed_user_actions, service_calls, txt, wav_part,
 )
 from fake_ha import FakeHA
 from support import wait_until
@@ -138,6 +138,7 @@ SCHED = {"kind": "schedule", "title": "早灯", "reason": "每天开", "payload"
 
 async def test_double_accept_creates_one_item(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt(json.dumps({"suggestions": [SCENE]})))
         sid = (await asyncio.wait_for(env.http.post("/api/assistant/suggestions/refresh"), TIMEOUT)).json()[0]["id"]
         rs = await asyncio.wait_for(asyncio.gather(
@@ -149,6 +150,7 @@ async def test_double_accept_creates_one_item(fake_ha: FakeHA, tmp_path: Path):
 
 async def test_refresh_does_not_touch_accepting_rows(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt(json.dumps({"suggestions": [SCENE]})))
         sid = (await asyncio.wait_for(env.http.post("/api/assistant/suggestions/refresh"), TIMEOUT)).json()[0]["id"]
         assert await env.svc.store.transition_suggestion(sid, "new", "accepting")  # an accept is in progress

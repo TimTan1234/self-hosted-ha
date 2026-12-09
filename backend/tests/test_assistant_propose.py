@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import sqlite3
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +21,7 @@ from websockets.asyncio.client import connect
 from app.assistant import pending as pending_mod
 from assistant_support import (
     AUTH, BED, CHARGER, DECOR, PHONE_TOKEN, TIMEOUT, Gemini, shift_clock, Hold, boot, chat, delete, fc, get, make_app, post,
-    seed, service_calls, txt,
+    seed, seed_user_actions, service_calls, txt,
 )
 from fake_ha import FakeHA
 from test_scenes_crud import recv_until, serve
@@ -260,8 +263,10 @@ async def refresh(env) -> httpx.Response:
 
 async def test_refresh_keeps_valid_suggestions_and_drops_invalid_ones(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK, SCENE_BAD, SCHED_OK, CHARGER_BAD, AUTO_OK]},
                                       ensure_ascii=False)))
+        env.gemini.add(txt('{"suggestions": []}'))  # repair round (dropped items): nothing repairable
         r = await refresh(env)
         assert r.status_code == 200, r.text
         kinds = sorted((s["kind"], s["title"]) for s in r.json())
@@ -273,25 +278,32 @@ async def test_refresh_keeps_valid_suggestions_and_drops_invalid_ones(fake_ha: F
 
 async def test_unknown_kind_and_missing_payload_are_dropped(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt(json.dumps({"suggestions": [UNKNOWN_KIND, MISSING_PAYLOAD, SCHED_OK]})))
+        env.gemini.add(txt('{"suggestions": []}'))  # repair round (dropped items): nothing repairable
         assert [s["title"] for s in (await refresh(env)).json()] == ["早上开灯"]
 
 
 async def test_invalid_entries_do_not_use_up_the_five_slots(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
-        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_BAD, CHARGER_BAD, SCENE_OK, SCHED_OK, AUTO_OK, SCENE_OK, SCENE_OK]},
+        await seed_user_actions(env.app)
+        extra = [suggestion("scene", f"晚上全关{i}", SCENE_OK["payload"]) for i in range(1, 3)]  # distinct titles
+        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_BAD, CHARGER_BAD, SCENE_OK, SCHED_OK, AUTO_OK, *extra]},
                                       ensure_ascii=False)))
         assert len((await refresh(env)).json()) == 5
 
 
 async def test_refresh_caps_suggestions_at_five(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
-        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK] * 8})))
+        await seed_user_actions(env.app)
+        many = [suggestion("scene", f"晚上全关{i}", SCENE_OK["payload"]) for i in range(8)]  # distinct titles
+        env.gemini.add(txt(json.dumps({"suggestions": many})))
         assert len((await refresh(env)).json()) == 5
 
 
 async def test_refresh_context_has_aliases_not_entity_ids(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt('{"suggestions": []}'))
         assert (await refresh(env)).json() == []
         text = env.gemini.requests[0]["body"]["contents"][0]["parts"][0]["text"]
@@ -300,6 +312,7 @@ async def test_refresh_context_has_aliases_not_entity_ids(fake_ha: FakeHA, tmp_p
 
 async def test_suggestion_without_array_clears_list(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK]})))
         assert len((await refresh(env)).json()) == 1
         env.gemini.add(txt('{"suggestions": "oops"}'))
@@ -310,6 +323,7 @@ async def test_suggestion_without_array_clears_list(fake_ha: FakeHA, tmp_path: P
 
 async def test_refresh_with_invalid_json_is_502_and_keeps_old_list(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK]})))
         await refresh(env)
         env.gemini.add(txt("这不是 JSON"))
@@ -321,6 +335,7 @@ async def test_refresh_with_invalid_json_is_502_and_keeps_old_list(fake_ha: Fake
 async def test_second_refresh_while_running_is_409(fake_ha: FakeHA, tmp_path: Path):
     hold = Hold(txt('{"suggestions": []}'))
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(hold)
         first = asyncio.create_task(refresh(env))
         await asyncio.wait_for(hold.started.wait(), TIMEOUT)
@@ -343,6 +358,7 @@ async def test_refresh_over_quota_is_429_without_gemini_call(fake_ha: FakeHA, tm
 
 async def test_accept_scene_schedule_and_auto_then_dismiss(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK, SCHED_OK, AUTO_OK]}, ensure_ascii=False)))
         items = (await refresh(env)).json()
         by_title = {s["title"]: s["id"] for s in items}
@@ -361,6 +377,7 @@ async def test_accept_scene_schedule_and_auto_then_dismiss(fake_ha: FakeHA, tmp_
 
 async def test_dismiss_removes_suggestion_and_creates_nothing(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK]})))
         sid = (await refresh(env)).json()[0]["id"]
         assert (await post(env, f"/api/assistant/suggestions/{sid}/dismiss")).json() == {"ok": True}
@@ -371,6 +388,7 @@ async def test_dismiss_removes_suggestion_and_creates_nothing(fake_ha: FakeHA, t
 
 async def test_accept_of_suggestion_whose_scene_vanished_is_422_and_stays_open(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
         sid_scene = await make_scene(env, "参照的场景")
         env.gemini.add(txt(json.dumps({"suggestions": [suggestion("schedule", "引用", {
             "name": "引用定时", "days": [1], "at": "06:00", "then": {"scene": sid_scene}})]})))
@@ -402,6 +420,7 @@ async def test_ws_suggestions_event_after_refresh_accept_and_dismiss(fake_ha: Fa
     gemini = Gemini()
     app = make_app(fake_ha, tmp_path, gemini)
     async with serve(app) as port:
+        await seed_user_actions(app)
         async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=TIMEOUT, headers=AUTH) as http:
             async with connect(f"ws://127.0.0.1:{port}/ws?token={PHONE_TOKEN}", open_timeout=TIMEOUT) as ws:
                 await recv_until(ws, lambda m: m.get("type") == "snapshot")
@@ -412,3 +431,100 @@ async def test_ws_suggestions_event_after_refresh_accept_and_dismiss(fake_ha: Fa
                 sid = items[0]["id"]
                 assert (await asyncio.wait_for(http.post(f"/api/assistant/suggestions/{sid}/dismiss"), TIMEOUT)).status_code == 200
                 await recv_until(ws, lambda m: m.get("type") == "assistant_suggestions" and m.get("count") == 1)
+
+
+# ============================================================================ refresh: skip, warnings, repair, status
+async def status_suggestions(env) -> dict[str, Any] | None:
+    return (await get(env, "/api/assistant/status")).json()["suggestions_last_refresh"]
+
+
+async def test_not_enough_data_skips_gemini_and_keeps_the_previous_list(fake_ha: FakeHA, tmp_path: Path):
+    async with boot(fake_ha, tmp_path) as env:  # no user actions: no manual actions, no repeated sequences
+        prev = {"id": "keep01", "created_at": time.time(), "kind": "scene", "title": "旧建议", "reason": "x",
+                "payload": SCENE_OK["payload"]}
+        await env.svc.store.replace_suggestions([prev])
+        items = (await refresh(env)).json()
+        assert env.gemini.requests == []  # Gemini never called
+        assert [i["id"] for i in items] == ["keep01"]
+        st = await status_suggestions(env)
+        assert st["reasons"] == ["not_enough_data"] and st["returned"] == 0 and st["valid"] == 0
+        assert st["dropped"] == 0 and st["repaired"] == 0
+
+
+async def test_dropped_suggestion_is_logged_at_warning_with_its_reason(fake_ha: FakeHA, tmp_path: Path, caplog):
+    async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
+        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_BAD]})), txt('{"suggestions": []}'))
+        with caplog.at_level(logging.WARNING):
+            await refresh(env)
+        hits = [r for r in caplog.records if r.levelno == logging.WARNING and "dropped invalid assistant suggestion" in r.getMessage()]
+        assert hits, [r.getMessage() for r in caplog.records]
+        assert "ghost" in hits[0].getMessage(), hits[0].getMessage()  # the field error, not just the exception class
+
+
+async def test_repair_round_fixes_a_dropped_suggestion_with_exactly_one_extra_call(fake_ha: FakeHA, tmp_path: Path):
+    async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
+        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_BAD]})), txt(json.dumps({"suggestions": [SCENE_OK]})))
+        items = (await refresh(env)).json()
+        assert [i["title"] for i in items] == ["晚上全关"]
+        assert len(env.gemini.requests) == 2  # the first response and the single repair request
+        repair_text = env.gemini.requests[1]["body"]["contents"][0]["parts"][0]["text"]
+        assert "ghost" in repair_text  # the dropped item and its error were sent back
+        st = await status_suggestions(env)
+        assert (st["returned"], st["valid"], st["dropped"], st["repaired"]) == (1, 1, 0, 1), st
+
+
+async def test_no_repair_round_when_the_daily_quota_is_used_up(fake_ha: FakeHA, tmp_path: Path):
+    async with boot(fake_ha, tmp_path, assistant_daily_request_limit=1) as env:
+        await seed_user_actions(env.app)
+        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_BAD]})))
+        assert (await refresh(env)).json() == []
+        assert len(env.gemini.requests) == 1  # quota spent by the first call: no repair request
+        st = await status_suggestions(env)
+        assert st["dropped"] == 1 and st["repaired"] == 0
+
+
+async def test_repair_round_failure_is_swallowed_and_the_refresh_succeeds(fake_ha: FakeHA, tmp_path: Path):
+    async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
+        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK, SCENE_BAD]})), txt("这不是 JSON"))
+        r = await refresh(env)
+        assert r.status_code == 200, r.text
+        assert [i["title"] for i in r.json()] == ["晚上全关"]
+        assert len(env.gemini.requests) == 2
+        st = await status_suggestions(env)
+        assert (st["valid"], st["dropped"], st["repaired"]) == (1, 1, 0), st
+
+
+async def test_status_carries_suggestions_last_refresh_with_the_documented_shape(fake_ha: FakeHA, tmp_path: Path):
+    async with boot(fake_ha, tmp_path) as env:
+        assert (await status_suggestions(env)) is None  # before any refresh
+        await seed_user_actions(env.app)
+        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK] + [SCENE_BAD] * 7})), txt('{"suggestions": []}'))
+        assert len((await refresh(env)).json()) == 1
+        st = await status_suggestions(env)
+        assert set(st) == {"at", "returned", "valid", "dropped", "repaired", "reasons"}, st
+        assert st["returned"] == 8 and st["valid"] == 1 and st["repaired"] == 0
+        assert isinstance(datetime.fromisoformat(st["at"]), datetime)
+        assert 1 <= len(st["reasons"]) <= 5 and all(isinstance(x, str) for x in st["reasons"])
+
+
+async def test_status_dropped_counts_every_first_round_invalid_item_the_repair_did_not_recover(fake_ha: FakeHA, tmp_path: Path):
+    """dropped = first-round invalid items not recovered by repair (invalid - repaired), even when the repair omits them."""
+    async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
+        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_OK] + [SCENE_BAD] * 7})), txt('{"suggestions": []}'))
+        assert len((await refresh(env)).json()) == 1
+        st = await status_suggestions(env)
+        assert (st["valid"], st["repaired"], st["dropped"]) == (1, 0, 7), st
+
+
+async def test_status_dropped_after_partial_repair_is_invalid_minus_repaired(fake_ha: FakeHA, tmp_path: Path):
+    async with boot(fake_ha, tmp_path) as env:
+        await seed_user_actions(env.app)
+        env.gemini.add(txt(json.dumps({"suggestions": [SCENE_BAD, SCENE_BAD]})),
+                       txt(json.dumps({"suggestions": [SCENE_OK]})))  # one of the two repaired, one omitted
+        assert [i["title"] for i in (await refresh(env)).json()] == ["晚上全关"]
+        st = await status_suggestions(env)
+        assert (st["valid"], st["repaired"], st["dropped"]) == (1, 1, 1), st

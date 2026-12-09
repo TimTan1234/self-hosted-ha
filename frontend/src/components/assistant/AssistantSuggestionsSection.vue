@@ -4,6 +4,7 @@ import { mdiCheck, mdiClose, mdiCreation, mdiRefresh } from '@mdi/js';
 import type { AssistantAcceptSuggestionResponse, Scene } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useMinBusy } from '@/composables/useMinBusy';
+import { useRelativeTime } from '@/composables/useRelativeTime';
 import { useAssistantStore } from '@/stores/assistant';
 import { useDevicesStore } from '@/stores/devices';
 import { useScenesStore } from '@/stores/scenes';
@@ -18,6 +19,44 @@ const devicesStore = useDevicesStore();
 const scenesStore = useScenesStore();
 
 const refreshBusy = useMinBusy(() => assistantStore.suggestionsRefreshing);
+const lastRefresh = computed(() => assistantStore.suggestionsLastRefresh);
+const lastRefreshRel = useRelativeTime(() => lastRefresh.value?.at ?? null);
+
+const emptyStateInfo = computed<{
+  message: string;
+  reasons: string[];
+}>(() => {
+  const info = lastRefresh.value;
+  if (!info) {
+    return {
+      message: '暂无新推荐，可点击右上角「重新分析」生成自动化建议',
+      reasons: [],
+    };
+  }
+  const reasons = Array.isArray(info.reasons) ? info.reasons : [];
+  if (reasons.includes('not_enough_data')) {
+    return {
+      message: '操作记录还不够多，多用几天 hub 控制设备后再试',
+      reasons: [],
+    };
+  }
+  if (info.returned > 0 && info.valid === 0) {
+    return {
+      message: `AI 给出了 ${info.returned} 条建议，但都无法使用`,
+      reasons,
+    };
+  }
+  if (info.returned === 0) {
+    return {
+      message: '分析完成，暂未发现可自动化的规律',
+      reasons: [],
+    };
+  }
+  return {
+    message: '暂无新推荐，可点击右上角「重新分析」生成自动化建议',
+    reasons: [],
+  };
+});
 
 const scenesById = computed<Record<string, Scene>>(() => {
   const out: Record<string, Scene> = {};
@@ -61,7 +100,12 @@ onMounted(() => {
           <MdiIcon :path="mdiCreation" :size="18" class="title-icon" />
           <span>AI 推荐</span>
         </h2>
-        <p class="suggestions-sub">结合近期习惯自动建议的场景、定时与触发规则</p>
+        <p class="suggestions-sub">
+          <span>结合近期习惯自动建议的场景、定时与触发规则</span>
+          <span v-if="lastRefreshRel" class="last-refresh-tag tabular-nums">
+            · 上次分析：{{ lastRefreshRel }}
+          </span>
+        </p>
       </div>
       <button
         type="button"
@@ -104,9 +148,19 @@ onMounted(() => {
       正在加载 AI 推荐…
     </div>
 
-    <p v-else-if="!assistantStore.suggestions.length" class="empty-note">
-      暂无新推荐，可点击右上角「重新分析」生成自动化建议
-    </p>
+    <div v-else-if="!assistantStore.suggestions.length" class="empty-block">
+      <p class="empty-note">{{ emptyStateInfo.message }}</p>
+      <details v-if="emptyStateInfo.reasons.length" class="dropped-reasons">
+        <summary class="dropped-summary tabular-nums">
+          查看原因（{{ emptyStateInfo.reasons.length }}）
+        </summary>
+        <ul class="dropped-list">
+          <li v-for="(reason, idx) in emptyStateInfo.reasons" :key="idx">
+            {{ reason }}
+          </li>
+        </ul>
+      </details>
+    </div>
 
     <div v-else class="suggestion-list">
       <article
@@ -256,9 +310,47 @@ onMounted(() => {
   text-box: trim-both cap alphabetic;
 }
 
+.empty-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .empty-note {
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
+}
+
+.last-refresh-tag {
+  margin-left: 4px;
+  color: var(--color-ink-subtle);
+}
+
+.dropped-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dropped-summary {
+  cursor: pointer;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.dropped-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
 }
 
 .suggestion-list {

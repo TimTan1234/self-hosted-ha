@@ -227,6 +227,15 @@ async def delete(env: Env, path: str, headers: dict[str, str] | None = None) -> 
     return await asyncio.wait_for(env.http.delete(path, headers=headers), TIMEOUT)
 
 
+async def seed_user_actions(app: Any, n: int = 3) -> None:
+    """Manual user actions in the activity log, which the suggestion statistics count (without them the refresh
+    skips Gemini). Written straight to the DB: no HA call and no bus event."""
+    for i in range(n):
+        action = "turn_on" if i % 2 == 0 else "turn_off"
+        await asyncio.wait_for(app.state.services.db.log_activity(
+            source="user:phone", alias=BED, action=action, ok=True), TIMEOUT)
+
+
 def service_calls(fake: FakeHA) -> list[dict[str, Any]]:
     return fake.received_messages("call_service")
 

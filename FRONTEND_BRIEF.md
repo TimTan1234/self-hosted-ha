@@ -857,3 +857,19 @@ auto_status: null | {last_fired, last_result: "ok"|"error", last_error}   // 仅
   - 房间概览卡片和平板房间页不需要“未分配”。
 - **图标**：`config.home` 新增房间 `balcony`（Balcony，`mdi:balcony`）。在 `MDI_NAME_MAP` 里加上 `mdi:balcony`，从 `@mdi/js` 导入 `mdiBalcony`，否则会退回成默认的房子图标。
 - **验收**：部署后，首页能在“未分配”里找到水浸传感器。把它移到“Balcony”后，它出现在阳台标签下，“未分配”标签消失。
+
+### 13.20 AI 推荐：区分“没有规律”和“建议不可用”（2026-12-09 新增）
+- **问题**：在真实 NAS 上点“重新分析”，Gemini 返回了 1 条建议，但这条没通过校验被丢掉了。界面只显示“暂无新推荐”，用户以为没有结果输出。
+- **后端**：
+  - 被丢掉的建议会把原因发回给 Gemini，让它修正一次。
+  - `GET /api/assistant/status` 新增 `suggestions_last_refresh`，格式为 `{at, returned, valid, dropped, repaired, reasons[]} | null`。`reasons` 里出现 `"not_enough_data"` 表示操作记录太少，后端没有调用 AI。
+  - 刷新接口仍然返回建议列表，格式不变。
+- **UI 要求**（AI 推荐卡片）：
+  - 刷新完成后重新拉取 status。
+  - 列表为空时，按 `suggestions_last_refresh` 显示：
+    - `reasons` 含 `not_enough_data`：显示“操作记录还不够多，多用几天 hub 控制设备后再试”。
+    - `returned > 0 && valid === 0`：显示“AI 给出了 N 条建议，但都无法使用”，下面附一行折叠的原因，供排查用。
+    - `returned === 0`：显示“分析完成，暂未发现可自动化的规律”。
+    - `null`：沿用现在的“暂无新推荐，可点击右上角「重新分析」…”。
+  - 时间显示用相对时间，例如“上次分析：3 分钟前”。
+  - 刷新中显示进度，按钮禁用。刷新失败（429、502 等）时，在卡片里显示错误文案，不能静默。

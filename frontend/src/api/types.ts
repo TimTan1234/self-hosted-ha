@@ -621,12 +621,22 @@ export interface AdminMetrics {
   rule_durations: AdminRuleDuration[];
 }
 
+export interface AssistantSuggestionsRefreshInfo {
+  at: string;
+  returned: number;
+  valid: number;
+  dropped: number;
+  repaired: number;
+  reasons: string[];
+}
+
 export interface AssistantStatus {
   enabled: boolean;
   name: string;
   requests_today: number;
   daily_limit: number;
   speaker_playback: boolean;
+  suggestions_last_refresh?: AssistantSuggestionsRefreshInfo | null;
 }
 
 export interface AssistantActionDone {

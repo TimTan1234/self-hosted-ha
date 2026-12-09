@@ -1,6 +1,6 @@
 # projectmem - self-hosted-ha
 
-_Last updated: 2026-12-08_
+_Last updated: 2026-12-09_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
@@ -29,7 +29,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Device discovery (option A): unmapped HA entities become admin-confirmed candidates; added devices stored in SQLite discovered_devices and hot-added (no restart); devices.yaml wins conflicts; DELETE /api/devices/{alias} allowed even when discovery disabled; WS discovery topic admin-only. [backend/app/core/discovery.py]
 
 ## Notes
-- Open-source references noted by user for future backend/HA work: danielrosehill/Headless-Home-Assistant and designer-living/py-ha-ws-client (no changes made to backend/ during M0 UI work).
 - gotcha: WS action_result omits alias and sends only request_id; devices store indexes requestId->alias map for matching results [backend/app/api/ws.py:122]
 - gotcha: Playwright chromium binary downloaded but launch fails with missing shared library libatk-1.0.so.0 (requires sudo/system deps install for screenshots/E2E) [frontend/scripts/capture-m2.mjs:39]
 - gotcha: asyncio.wait_for cancels the awaited future on timeout, so `fut.done()` is True in the except branch; test abandoned-state via fut.cancelled() or the pending map instead. [backend/app/core/ha_client.py]
@@ -39,12 +38,13 @@ Replace this placeholder with a concise description of what this project does, w
 - gotcha: websockets.client logs handshake headers (x-goog-api-key) at DEBUG; app/api/auth.py CredentialLogFilter on that logger is what prevents the leak. Keep the filter if the logger setup changes. [backend/app/api/auth.py:168-172]
 - gotcha: frontend/public files keep NAS checkout modes in the image; strict umask made nginx 403 icons/worklets and broke PWA install. Dockerfile now runs chmod -R a+rX on html dir [frontend/Dockerfile]
 - New feature: Add frontend device auto-discovery, batch add, and removal flow [frontend/src/api/http.ts]
+- New feature: Add attached entities, device grouping, event buttons, unassigned room, scroll reset, and editable favorite sorting [backend/app/api/routes.py]
 
 ## Key files
 - `backend/app/core/discovery.py`
+- `backend/app/api/routes.py`
 - `tokens.css`
 - `backend/app/automations/base.py`
-- `backend/app/api/routes.py`
 - `backend/app/api/limits.py`
 - `backend/app/api/assistant_routes.py:get_audio`
 - `backend/app/assistant/service.py:refresh_suggestions`
@@ -54,13 +54,13 @@ Replace this placeholder with a concise description of what this project does, w
 - `backend/app/assistant/service.py`
 - `backend/app/api/discovery_routes.py`
 - `test_discovery.py`
+- `frontend/src/router/index.ts`
+- `frontend/src/api/types.ts`
+- `frontend/src/views/DeviceDetailView.vue`
+- `frontend/src/stores/devices.ts`
+- `frontend/src/api/http.ts`
 - `frontend/DESIGN.md`
 - `DESIGN.md`
-- `backend/app/api/ws.py`
-- `frontend/scripts/capture-m2.mjs`
-- `backend/app/core/ha_client.py:524,528`
-- `backend/app/core/ha_client.py`
-- `vite.config.ts`
 
 ## Open questions
 - None logged yet.

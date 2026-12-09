@@ -5,6 +5,7 @@ import { clearToken, setToken } from '@/api/auth';
 import { ApiHttpError } from '@/api/http';
 import type { AssistantPendingItem, LightDevice, Scene } from '@/api/types';
 import AssistantPendingCard from '@/components/assistant/AssistantPendingCard.vue';
+import AssistantSuggestionsSection from '@/components/assistant/AssistantSuggestionsSection.vue';
 import { useAssistantStore } from '@/stores/assistant';
 import { useDevicesStore } from '@/stores/devices';
 import {
@@ -314,6 +315,76 @@ describe('§13.13 AI assistant utilities, voice MIME selection & store state mac
     const accepted = await store.acceptSuggestion('sug-1');
     expect(accepted?.kind).toBe('scene');
     expect(store.suggestions).toHaveLength(0);
+    store.reset();
+  });
+
+  it('§13.20 distinguishes empty suggestion states and shows collapsible dropped reasons', async () => {
+    setToken('dev-token');
+    const store = useAssistantStore();
+    store.status = {
+      enabled: true,
+      name: '管家',
+      requests_today: 1,
+      daily_limit: 500,
+      speaker_playback: false,
+      suggestions_last_refresh: null,
+    };
+    store.statusLoaded = true;
+    store.suggestionsLoaded = true;
+    store.suggestions = [];
+
+    const w = mount(AssistantSuggestionsSection);
+    expect(w.text()).toContain('暂无新推荐');
+
+    // 1) not_enough_data
+    store.status = {
+      ...store.status,
+      suggestions_last_refresh: {
+        at: new Date().toISOString(),
+        returned: 0,
+        valid: 0,
+        dropped: 0,
+        repaired: 0,
+        reasons: ['not_enough_data'],
+      },
+    };
+    await flushPromises();
+    expect(w.text()).toContain('操作记录还不够多，多用几天 hub 控制设备后再试');
+    expect(w.text()).toContain('上次分析：');
+
+    // 2) returned > 0 && valid === 0
+    store.status = {
+      ...store.status,
+      suggestions_last_refresh: {
+        at: new Date().toISOString(),
+        returned: 2,
+        valid: 0,
+        dropped: 2,
+        repaired: 1,
+        reasons: ['unknown device foo.bar', 'invalid trigger'],
+      },
+    };
+    await flushPromises();
+    expect(w.text()).toContain('AI 给出了 2 条建议，但都无法使用');
+    expect(w.find('details.dropped-reasons').exists()).toBe(true);
+    expect(w.text()).toContain('unknown device foo.bar');
+
+    // 3) returned === 0
+    store.status = {
+      ...store.status,
+      suggestions_last_refresh: {
+        at: new Date().toISOString(),
+        returned: 0,
+        valid: 0,
+        dropped: 0,
+        repaired: 0,
+        reasons: [],
+      },
+    };
+    await flushPromises();
+    expect(w.text()).toContain('分析完成，暂未发现可自动化的规律');
+
+    w.unmount();
     store.reset();
   });
 });
