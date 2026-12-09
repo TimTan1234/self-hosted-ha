@@ -106,6 +106,8 @@ class DeviceMapper:
         self._name_overrides: dict[str, str] = {}  # user renames (persisted by the db layer)
         self._display_overrides: dict[str, str] = {}  # user "display as" choices (persisted by the db layer)
         self._room_overrides: dict[str, str] = {}  # user room moves (persisted by the db layer)
+        self._favorite_overrides: dict[str, bool] = {}  # user favorite pins (persisted by the db layer)
+        self._favorite_order: dict[str, int] = {}  # user favorite sort positions (persisted by the db layer)
         room_ids = {r.id for r in self._rooms}
         if len(room_ids) != len(self._rooms):
             raise ConfigError("duplicate room ids in devices.yaml")
@@ -170,7 +172,13 @@ class DeviceMapper:
             del self._by_entity[cfg.entity]
             self._source_of.pop(cfg.entity, None)
         self._discovered.discard(alias)
-        for overrides in (self._name_overrides, self._display_overrides, self._room_overrides):
+        for overrides in (
+            self._name_overrides,
+            self._display_overrides,
+            self._room_overrides,
+            self._favorite_overrides,
+            self._favorite_order,
+        ):
             overrides.pop(alias, None)
 
     def is_discovered(self, alias: str) -> bool:
@@ -245,6 +253,32 @@ class DeviceMapper:
         else:
             self._room_overrides[alias] = room
 
+    def favorite_of(self, alias: str) -> bool:
+        """Effective favorite flag: user override, else devices.yaml."""
+        return self._favorite_overrides.get(alias, self._devices[alias].favorite)
+
+    def set_favorite_overrides(self, overrides: dict[str, bool]) -> None:
+        good: dict[str, bool] = {}
+        for alias, value in overrides.items():
+            if alias in self._devices:
+                good[alias] = bool(value)
+        self._favorite_overrides = good
+
+    def set_favorite_override(self, alias: str, value: bool | None) -> None:
+        if value is None:
+            self._favorite_overrides.pop(alias, None)
+            self._favorite_order.pop(alias, None)
+        else:
+            self._favorite_overrides[alias] = bool(value)
+            if not value:
+                self._favorite_order.pop(alias, None)
+
+    def favorite_order_of(self, alias: str) -> int | None:
+        return self._favorite_order.get(alias)
+
+    def set_favorite_order(self, order: dict[str, int]) -> None:
+        self._favorite_order = {a: int(pos) for a, pos in order.items() if a in self._devices}
+
     def default_name(self, alias: str, raw: "EntityState | None") -> str:
         """devices.yaml name > HA friendly_name (not for feyree) > alias."""
         cfg = self._devices[alias]
@@ -275,7 +309,8 @@ class DeviceMapper:
             "default_display_as": cfg.display_as,
             "display_overridden": alias in self._display_overrides,
             "type": cfg.type,
-            "favorite": cfg.favorite,
+            "favorite": self.favorite_of(alias),
+            "favorite_order": self.favorite_order_of(alias),
             "discovered": alias in self._discovered,
             "parent": self._parents.get(alias),
             "icon": icon,

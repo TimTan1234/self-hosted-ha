@@ -656,3 +656,17 @@ export function setMainDevice(alias: string): Promise<Record<string, unknown>> {
     method: 'POST',
   });
 }
+
+export function setDeviceFavorite(alias: string, favorite: boolean | null): Promise<Device> {
+  return apiFetch<Device>(`/api/devices/${encodeURIComponent(alias)}/favorite`, {
+    method: 'PUT',
+    body: { favorite },
+  });
+}
+
+export function reorderFavoriteDevices(aliases: string[]): Promise<Device[]> {
+  return apiFetch<Device[]>('/api/devices/favorites/order', {
+    method: 'PUT',
+    body: { aliases },
+  });
+}

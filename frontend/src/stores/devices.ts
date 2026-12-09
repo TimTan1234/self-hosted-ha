@@ -4,8 +4,10 @@ import {
   moveDeviceRoom as apiMoveDeviceRoom,
   removeDevice as apiRemoveDevice,
   renameDevice as apiRenameDevice,
+  reorderFavoriteDevices as apiReorderFavoriteDevices,
   runDeviceAction,
   setDeviceDisplay as apiSetDeviceDisplay,
+  setDeviceFavorite as apiSetDeviceFavorite,
 } from '@/api/http';
 import {
   formatErrorMessage,
@@ -650,6 +652,20 @@ export const useDevicesStore = defineStore('devices', () => {
     return updated;
   }
 
+  async function setDeviceFavorite(alias: string, favorite: boolean | null): Promise<Device> {
+    const updated = await apiSetDeviceFavorite(alias, favorite);
+    byAlias.value[alias] = cloneDevice(updated);
+    return updated;
+  }
+
+  async function reorderFavoriteDevices(aliases: string[]): Promise<Device[]> {
+    const updatedList = await apiReorderFavoriteDevices(aliases);
+    for (const dev of updatedList) {
+      byAlias.value[dev.alias] = cloneDevice(dev);
+    }
+    return updatedList;
+  }
+
   async function removeDevice(alias: string): Promise<void> {
     await apiRemoveDevice(alias);
     applyDeviceRemoved(alias, { local: true });
@@ -690,6 +706,8 @@ export const useDevicesStore = defineStore('devices', () => {
     renameDevice,
     moveDeviceRoom,
     setDeviceDisplay,
+    setDeviceFavorite,
+    reorderFavoriteDevices,
     removeDevice,
     reset,
   };

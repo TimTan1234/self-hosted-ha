@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } fr
 import { useRouter } from 'vue-router';
 import {
   mdiFloorPlan,
+  mdiPencilOutline,
   mdiPlus,
   mdiThermometer,
   mdiWaterPercent,
@@ -23,6 +24,9 @@ import SceneChip from '@/components/tiles/SceneChip.vue';
 
 const SceneEditorSheet = defineAsyncComponent(
   () => import('@/components/controls/SceneEditorSheet.vue'),
+);
+const FavoritesEditorDialog = defineAsyncComponent(
+  () => import('@/components/controls/FavoritesEditorDialog.vue'),
 );
 import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
@@ -52,6 +56,7 @@ const ui = useUiStore();
 const UNASSIGNED_ROOM_ID = '__unassigned__';
 
 const sceneEditorOpen = ref(false);
+const favoritesEditorOpen = ref(false);
 const selectedRoomId = ref<string>('all');
 
 const isDarkActive = computed(() => {
@@ -119,12 +124,17 @@ const outdoorSensors = computed(() => {
   return { temp, humidity };
 });
 
-const favoriteDevices = computed(() =>
-  filterVisibleGridDevices(
+const favoriteDevices = computed(() => {
+  const list = filterVisibleGridDevices(
     allDevices.value.filter((d) => d.favorite),
     devicesStore.byAlias,
-  ),
-);
+  );
+  return [...list].sort((a, b) => {
+    const ao = typeof a.favorite_order === 'number' ? a.favorite_order : Number.MAX_SAFE_INTEGER;
+    const bo = typeof b.favorite_order === 'number' ? b.favorite_order : Number.MAX_SAFE_INTEGER;
+    return ao - bo;
+  });
+});
 
 const unassignedDevices = computed(() =>
   filterVisibleGridDevices(
@@ -427,7 +437,18 @@ const roomSummaries = computed<Record<string, string>>(() => {
           <h2 id="home-favorites-title" class="section-title">
             {{ deviceSectionTitle }}
           </h2>
-          <span class="section-hint">点卡片进详情 · 点圆钮开关</span>
+          <div class="section-head-right">
+            <span class="section-hint">点卡片进详情 · 点圆钮开关</span>
+            <button
+              v-if="selectedRoomId === 'all' && allDevices.length"
+              type="button"
+              class="section-edit-btn"
+              @click="favoritesEditorOpen = true"
+            >
+              <MdiIcon :path="mdiPencilOutline" :size="15" />
+              <span>编辑</span>
+            </button>
+          </div>
         </div>
         <div v-if="isInitialLoading" class="tile-grid" aria-hidden="true">
           <div v-for="n in 4" :key="n" class="skeleton-tile" />
@@ -474,6 +495,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
     </div>
 
     <SceneEditorSheet v-if="sceneEditorOpen" v-model:open="sceneEditorOpen" />
+    <FavoritesEditorDialog v-if="favoritesEditorOpen" v-model:open="favoritesEditorOpen" />
   </div>
 </template>
 
@@ -661,6 +683,33 @@ const roomSummaries = computed<Record<string, string>>(() => {
 .section-hint {
   font-size: var(--text-xs);
   color: var(--color-ink-subtle);
+}
+
+.section-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.section-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.section-edit-btn:hover {
+  background: var(--color-surface-active);
+  color: var(--color-ink);
 }
 
 .scene-row {

@@ -77,6 +77,12 @@ CREATE TABLE IF NOT EXISTS device_display (
     display_as TEXT NOT NULL,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS device_favorites (
+    alias TEXT PRIMARY KEY,
+    favorite INTEGER NOT NULL,
+    position INTEGER,
+    updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS kiosk_layouts (
     room TEXT PRIMARY KEY,
     layout TEXT NOT NULL,
@@ -169,7 +175,11 @@ class Database:
         see the column missing; a lost race ("duplicate column name") is harmless."""
         await conn.execute("BEGIN IMMEDIATE")
         try:
-            for table, column, ddl in (("scenes", "auto", "TEXT"), ("device_tokens", "person", "TEXT")):
+            for table, column, ddl in (
+                ("scenes", "auto", "TEXT"),
+                ("device_tokens", "person", "TEXT"),
+                ("device_favorites", "position", "INTEGER"),
+            ):
                 cols = {row[1] for row in await conn.execute_fetchall(f"PRAGMA table_info({table})")}
                 if column not in cols:  # DB created before scene auto-run / person-bound tokens (existing rows: NULL)
                     try:
@@ -438,6 +448,44 @@ class Database:
             )
         await self._c().commit()
 
+    async def load_device_favorites(self) -> dict[str, bool]:
+        async with self._c().execute("SELECT alias, favorite FROM device_favorites") as cur:
+            return {r["alias"]: bool(r["favorite"]) for r in await cur.fetchall()}
+
+    async def load_device_favorite_order(self) -> dict[str, int]:
+        async with self._c().execute(
+            "SELECT alias, position FROM device_favorites WHERE position IS NOT NULL"
+        ) as cur:
+            return {r["alias"]: int(r["position"]) for r in await cur.fetchall()}
+
+    async def set_device_favorite(self, alias: str, favorite: bool | None) -> None:
+        if favorite is None:
+            await self._c().execute("DELETE FROM device_favorites WHERE alias = ?", (alias,))
+        else:
+            await self._c().execute(
+                "INSERT INTO device_favorites (alias, favorite, position, updated_at) VALUES (?, ?, NULL, ?)"
+                " ON CONFLICT(alias) DO UPDATE SET favorite = excluded.favorite,"
+                " position = CASE WHEN excluded.favorite = 0 THEN NULL ELSE device_favorites.position END,"
+                " updated_at = excluded.updated_at",
+                (alias, 1 if favorite else 0, datetime.now(timezone.utc).isoformat()),
+            )
+        await self._c().commit()
+
+    async def set_device_favorite_order(self, aliases: list[str]) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            await self._c().execute("UPDATE device_favorites SET position = NULL")
+            for idx, alias in enumerate(aliases):
+                await self._c().execute(
+                    "INSERT INTO device_favorites (alias, favorite, position, updated_at) VALUES (?, 1, ?, ?)"
+                    " ON CONFLICT(alias) DO UPDATE SET favorite = 1, position = excluded.position, updated_at = excluded.updated_at",
+                    (alias, idx, now),
+                )
+            await self._c().commit()
+        except BaseException:
+            await self._c().rollback()
+            raise
+
     async def load_kiosk_layouts(self) -> dict[str, dict[str, Any]]:
         async with self._c().execute("SELECT room, layout FROM kiosk_layouts") as cur:
             return {r["room"]: json.loads(r["layout"]) for r in await cur.fetchall()}
@@ -525,7 +573,7 @@ class Database:
     async def delete_discovered_device(self, alias: str) -> None:
         """Delete the row and the device's name/display/room overrides in one transaction."""
         try:
-            for table in ("discovered_devices", "device_names", "device_display", "device_rooms"):
+            for table in ("discovered_devices", "device_names", "device_display", "device_rooms", "device_favorites"):
                 await self._c().execute(f"DELETE FROM {table} WHERE alias = ?", (alias,))
             await self._c().commit()
         except BaseException:

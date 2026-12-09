@@ -233,6 +233,53 @@ async def set_device_display(
     return state
 
 
+class FavoriteBody(BaseModel):
+    favorite: bool | None
+
+
+class FavoriteOrderBody(BaseModel):
+    aliases: list[str]
+
+
+@router.put("/devices/favorites/order")
+async def reorder_favorite_devices(
+    body: FavoriteOrderBody, request: Request, principal: Principal = Depends(require_auth)
+) -> list[dict[str, Any]]:
+    """Save the display order of home favorite devices and broadcast updated states."""
+    s = svc(request)
+    async with s.discovery.lock:
+        seen: set[str] = set()
+        valid: list[str] = []
+        for alias in body.aliases:
+            if alias in seen or s.mapper.get(alias) is None:
+                continue
+            seen.add(alias)
+            valid.append(alias)
+        prev_ordered = [a for a in s.mapper.aliases if s.mapper.favorite_order_of(a) is not None]
+        await s.db.set_device_favorite_order(valid)
+        for alias in valid:
+            s.mapper.set_favorite_override(alias, True)
+        s.mapper.set_favorite_order({alias: idx for idx, alias in enumerate(valid)})
+        touched = list(dict.fromkeys([*prev_ordered, *valid]))
+        states = [s.store.refresh_alias(alias) for alias in touched]
+    return states
+
+
+@router.put("/devices/{alias}/favorite")
+async def set_device_favorite(
+    alias: str, body: FavoriteBody, request: Request, principal: Principal = Depends(require_auth)
+) -> dict[str, Any]:
+    """Pin or unpin a device on the home favorites grid; ``{"favorite": null}`` restores the default."""
+    s = svc(request)
+    async with s.discovery.lock:
+        if s.mapper.get(alias) is None:
+            raise HTTPException(404, f"unknown device '{alias}'")
+        await s.db.set_device_favorite(alias, body.favorite)
+        s.mapper.set_favorite_override(alias, body.favorite)
+        state = s.store.refresh_alias(alias)
+    return state
+
+
 @router.post("/devices/{alias}/actions/{action}")
 async def run_action(
     alias: str,

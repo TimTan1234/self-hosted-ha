@@ -41,6 +41,7 @@ export interface DeviceBase {
   default_display_as?: DisplayAs | null;
   display_overridden?: boolean;
   favorite: boolean;
+  favorite_order?: number | null;
   discovered?: boolean;
   parent?: string | null;
   icon: string | null;
