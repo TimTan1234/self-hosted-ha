@@ -383,7 +383,7 @@ describe('Detail panels capability rendering', () => {
     expect(w.text()).toContain('100%');
 
     tickSlider.vm.$emit('send', 2);
-    expect(sender).toHaveBeenCalledWith(fan3.alias, 'set_percentage', { percentage: 67 });
+    expect(sender).toHaveBeenCalledWith(fan3.alias, 'set_percentage', { percentage: 66 });
     tickSlider.vm.$emit('send', 3);
     expect(sender).toHaveBeenLastCalledWith(fan3.alias, 'set_percentage', { percentage: 100 });
   });

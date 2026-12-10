@@ -297,7 +297,7 @@ describe('DeviceTile family', () => {
     await threeRange.trigger('input');
     await threeRange.trigger('change');
     expect(sender).toHaveBeenLastCalledWith(threeSpeedFan.alias, 'set_percentage', {
-      percentage: 67,
+      percentage: 66,
     });
 
     await threeWrapper.setProps({

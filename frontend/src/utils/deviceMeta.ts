@@ -426,7 +426,7 @@ export function fanStepIndexToPct(index: number, speedCount: number): number {
   const clamped = Math.max(0, Math.min(count, Math.round(Number.isFinite(index) ? index : 0)));
   if (clamped === 0) return 0;
   if (clamped === count) return 100;
-  return Math.round((clamped * 100) / count);
+  return Math.floor((clamped * 100) / count);
 }
 
 export function fanPctToStepIndex(pct: number, speedCount: number): number {
