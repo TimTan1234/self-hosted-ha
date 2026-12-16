@@ -83,6 +83,42 @@ describe('useWakeLock', () => {
     wrapper.unmount();
   });
 
+  it('recovers revocations while visible, backs off and ignores stale releases after re-enable', async () => {
+    vi.useFakeTimers();
+    const callbacks: Array<() => void> = [];
+    const request = vi.fn(async () => ({
+      released: false,
+      addEventListener: (_name: string, callback: () => void) => callbacks.push(callback),
+      release: async () => {},
+    }));
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    const host = mount(defineComponent({ setup: useWakeLock, template: '<div />' }));
+    try {
+      await host.vm.enable();
+      callbacks[0]();
+      expect(host.vm.active).toBe(false);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(host.vm.active).toBe(true);
+      callbacks[1]();
+      await vi.advanceTimersByTimeAsync(3999);
+      expect(request).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(request).toHaveBeenCalledTimes(3);
+      await host.vm.disable();
+      await host.vm.enable();
+      callbacks[2]();
+      expect(host.vm.active).toBe(true);
+      callbacks[3]();
+      await host.vm.disable();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(request).toHaveBeenCalledTimes(4);
+    } finally {
+      host.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('degrades silently when wakeLock API is missing or rejects', async () => {
     Object.defineProperty(navigator, 'wakeLock', {
       configurable: true,

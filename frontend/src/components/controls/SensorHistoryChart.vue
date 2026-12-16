@@ -8,6 +8,8 @@ const props = withDefaults(
     alias: string;
     unit?: string | null;
     precision?: number;
+    revision?: number;
+    spacious?: boolean;
   }>(),
   {
     unit: null,
@@ -16,6 +18,12 @@ const props = withDefaults(
 );
 
 const ui = useUiStore();
+const hours = ref(24);
+const selected = ref<number | null>(null);
+const format = (n: number) => n.toFixed(props.precision) + (props.unit ?? '');
+const time = (t: number) => new Date(t * 1000).toLocaleTimeString('zh-CN', {
+  hour: '2-digit', minute: '2-digit', hour12: false,
+});
 const hostEl = ref<HTMLElement | null>(null);
 const status = ref<'loading' | 'ready' | 'empty' | 'error'>('loading');
 const errorMsg = ref('');
@@ -26,6 +34,11 @@ let resizeObserver: ResizeObserver | null = null;
 let loadToken = 0;
 let mediaQuery: MediaQueryList | null = null;
 let cachedPoints: Array<{ t: number; v: number }> = [];
+
+const chartHeight = (width: number) => props.spacious && width >= 700 ? 245 : 170;
+const sampleTime = (t: number) => new Date(t * 1000).toLocaleString('zh-CN', {
+  month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+});
 
 function readCssColor(name: string, fallback: string): string {
   if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body) {
@@ -78,12 +91,14 @@ async function mountUplot(numeric: Array<{ t: number; v: number }>, token: numbe
   plotInstance = new UPlot(
     {
       width,
-      height: 170,
-      cursor: { show: false },
+      height: chartHeight(width),
+      cursor: { drag: { x: false, y: false }, y: false, lock: false },
+      hooks: { setCursor: [u => { selected.value = u.cursor.idx ?? null; }] },
       legend: { show: false },
       scales: { x: { time: true } },
       axes: [
         {
+          values: (_u, vals) => vals.map(time),
           stroke: inkMuted,
           grid: { stroke: grid, width: 1 },
           ticks: { stroke: grid, width: 1 },
@@ -94,12 +109,8 @@ async function mountUplot(numeric: Array<{ t: number; v: number }>, token: numbe
           grid: { stroke: grid, width: 1 },
           ticks: { stroke: grid, width: 1 },
           font: '11px sans-serif',
-          values: (_u, vals) =>
-            vals.map((v) =>
-              v === null || v === undefined
-                ? ''
-                : `${Number(v).toFixed(props.precision)}${props.unit ?? ''}`,
-            ),
+          size: Math.max(64, ...ys.map(y => format(y).length * 8 + 14)),
+          values: (_u, vals) => vals.map(format),
         },
       ],
       series: [
@@ -119,7 +130,7 @@ async function mountUplot(numeric: Array<{ t: number; v: number }>, token: numbe
     resizeObserver = new ResizeObserver((entries) => {
       const nextWidth = Math.floor(entries[0]?.contentRect.width ?? 0);
       if (nextWidth > 120 && plotInstance) {
-        plotInstance.setSize({ width: nextWidth, height: 170 });
+        plotInstance.setSize({ width: nextWidth, height: chartHeight(nextWidth) });
       }
     });
     resizeObserver.observe(hostEl.value);
@@ -130,18 +141,22 @@ async function renderChart(): Promise<void> {
   const token = ++loadToken;
   destroyChart();
   cachedPoints = [];
+  selected.value = null;
   errorMsg.value = '';
   status.value = 'loading';
 
   try {
-    const history = await getDeviceHistory(props.alias, 24);
+    const history = await getDeviceHistory(props.alias, hours.value);
     if (token !== loadToken) return;
 
     const rawPoints = Array.isArray(history?.points) ? history.points : [];
-    const numeric = rawPoints.filter(
-      (pt): pt is { t: number; v: number } =>
-        typeof (pt as { v?: unknown }).v === 'number' && Number.isFinite((pt as { v: number }).v),
-    );
+    const points = new Map<number, number>();
+    for (const point of rawPoints) {
+      if (point && Number.isFinite(point.t) && 'v' in point && Number.isFinite(point.v)) {
+        points.set(point.t, point.v);
+      }
+    }
+    const numeric = Array.from(points, ([t, v]) => ({ t, v })).sort((a, b) => a.t - b.t);
 
     if (numeric.length < 2) {
       status.value = 'empty';
@@ -150,15 +165,10 @@ async function renderChart(): Promise<void> {
 
     cachedPoints = numeric;
     await mountUplot(numeric, token);
-  } catch (err) {
-    if (token === loadToken) {
-      if ((err as { status?: number } | null)?.status === 502) {
-        status.value = 'empty';
-      } else {
-        errorMsg.value = '加载历史趋势失败，请稍后重试';
-        status.value = 'error';
-      }
-    }
+  } catch {
+    if (token !== loadToken) return;
+    errorMsg.value = '加载历史趋势失败，请稍后重试';
+    status.value = 'error';
   }
 }
 
@@ -168,7 +178,7 @@ function redrawWithTheme(): void {
 }
 
 watch(
-  () => props.alias,
+  [() => props.alias, hours, () => props.revision],
   () => {
     void renderChart();
   },
@@ -195,16 +205,27 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="history-box" aria-label="24 小时变化趋势">
+  <section class="history-box" :aria-label="hours + ' 小时变化趋势'">
     <header class="history-head">
-      <h2>24 小时趋势</h2>
-      <span v-if="unit" class="history-unit">{{ unit }}</span>
+      <h2>{{ hours }} 小时趋势</h2>
+      <div class="ranges" role="group" aria-label="历史范围">
+        <button v-for="h in [1, 6, 24]" :key="h" type="button" :aria-pressed="hours === h"
+          @click="hours = h">{{ h }} 小时</button>
+      </div>
     </header>
-    <p v-if="status === 'loading'" class="history-state">正在加载 24 小时历史趋势…</p>
+    <p v-if="status === 'loading'" class="history-state">正在加载 {{ hours }} 小时历史趋势…</p>
     <p v-else-if="status === 'empty'" class="history-state">暂无历史数据</p>
     <div v-else-if="status === 'error'" class="history-state">
       <p>{{ errorMsg }}</p>
       <button type="button" class="retry-btn" @click="renderChart">重新加载</button>
+    </div>
+    <div v-if="status === 'ready'" class="stats tabular-nums">
+      <span>采样最低<strong>{{ format(Math.min(...cachedPoints.map(p => p.v))) }}</strong></span>
+      <span>采样最高<strong>{{ format(Math.max(...cachedPoints.map(p => p.v))) }}</strong></span>
+      <span v-if="selected != null && cachedPoints[selected]">
+        {{ time(cachedPoints[selected].t) }}<strong>{{ format(cachedPoints[selected].v) }}</strong>
+      </span>
+      <span v-else>最近采样 <time v-if="spacious">{{ sampleTime(cachedPoints[cachedPoints.length - 1].t) }}</time><strong>{{ format(cachedPoints[cachedPoints.length - 1].v) }}</strong></span>
     </div>
     <div ref="hostEl" class="chart-host" :hidden="status !== 'ready'" />
   </section>
@@ -230,7 +251,18 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.history-unit {
+.ranges { display: flex; gap: 4px; }
+.ranges button { color: var(--color-ink-muted); background: transparent; border: 0; cursor: pointer; border-radius: 12px; padding: 9px 14px; font-size: var(--text-sm); }
+.ranges button[aria-pressed=true] { background: var(--color-accent-soft); color: var(--color-accent-text); }
+.ranges button:hover { color: var(--color-ink); }
+.stats strong { display: block; margin-top: 4px; font-size: 20px; color: var(--color-ink); }
+.stats span:last-child strong { color: var(--color-accent-text); }
+.chart-host :deep(.u-cursor-x) { border-right-color: var(--color-ink-muted); }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 16px 0;
+  text-align: center;
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
 }

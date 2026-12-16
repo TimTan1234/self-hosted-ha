@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
-import { mdiRefresh } from '@mdi/js';
+import LoadingRows from '@/components/LoadingRows.vue';
+import { computed, onMounted, ref } from 'vue';
+import { mdiRefresh, mdiAlertCircleOutline, mdiLightningBoltOutline, mdiCogSyncOutline, mdiGestureTap, mdiCreation } from '@mdi/js';
 import { formatErrorMessage, type ActivityItem } from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
@@ -22,8 +23,26 @@ const roomsStore = useRoomsStore();
 const scenesStore = useScenesStore();
 const schedulesStore = useSchedulesStore();
 
+const filters = ['全部', '自动化与定时', '失败'] as const;
+const filter = ref<typeof filters[number]>('全部');
+function automated(item: ActivityItem) {
+  return item.kind === 'scene_auto' || item.kind === 'schedule' || /^(auto|rule|schedule):/.test(item.source);
+}
+function entryIcon(item: ActivityItem) {
+  if (!item.ok) return mdiAlertCircleOutline;
+  if (automated(item)) return mdiCogSyncOutline;
+  if (item.source.startsWith('ai:')) return mdiCreation;
+  if (item.kind === 'scene' || item.source.startsWith('scene:')) return mdiLightningBoltOutline;
+  return mdiGestureTap;
+}
+const groups = computed(() => activityStore.groupedByDate.map(group => ({
+  ...group, items: group.items.filter(item => filter.value === '全部' ||
+    (filter.value === '失败' ? !item.ok : automated(item))),
+})).filter(group => group.items.length));
+const failed = computed(() => activityStore.items.filter(item => !item.ok).length);
+
 function formatSource(source: string): string {
-  if (source.startsWith('user:')) return '你';
+  if (source.startsWith('user:')) return '手动操作';
   if (source.startsWith('ai:')) return 'AI 管家';
   if (source.startsWith('auto:')) return '自动触发';
   if (source.startsWith('scene:')) {
@@ -136,7 +155,7 @@ async function refresh(): Promise<void> {
 }
 
 onMounted(() => {
-  if (!activityStore.items.length && !activityStore.loading) {
+  if (!activityStore.loaded && !activityStore.loading) {
     void refresh();
   }
   if (!automationsStore.loaded && !automationsStore.loading) {
@@ -153,7 +172,7 @@ onMounted(() => {
     <header class="page-head">
       <div>
         <h1>家庭动态</h1>
-        <p class="page-sub">最近动态记录，实时保留最新 200 条</p>
+        <p class="page-sub">设备操作、场景与自动化记录</p>
       </div>
       <div class="head-right">
         <ConnectionPill />
@@ -171,6 +190,14 @@ onMounted(() => {
       </div>
     </header>
 
+    <div v-if="activityStore.items.length" class="toolbar">
+      <div class="filters" role="group" aria-label="筛选家庭动态">
+        <button v-for="option in filters" :key="option" type="button" :aria-pressed="option === filter"
+          @click="filter = option">{{ option }}<span v-if="option === '失败' && failed">{{ failed }}</span></button>
+      </div>
+      <span>共 {{ activityStore.items.length }} 条记录</span>
+    </div>
+
     <div v-if="activityStore.error" class="error-banner" role="alert">
       <span>{{ activityStore.error }}</span>
       <button
@@ -183,14 +210,15 @@ onMounted(() => {
       </button>
     </div>
 
-    <p v-if="activityStore.loading && !activityStore.items.length" class="empty-note">
-      正在加载动态记录…
+    <LoadingRows v-if="activityStore.loading && !activityStore.items.length" label="正在加载动态记录…" />
+
+    <p v-else-if="!activityStore.items.length && !activityStore.error" class="empty-note">暂无动态记录</p>
+
+    <p v-else-if="activityStore.items.length && !groups.length" class="empty-note" role="status">
+      {{ filter === '失败' ? '当前记录中没有失败的操作' : '当前记录中没有自动化或定时操作' }}
     </p>
-
-    <p v-else-if="!activityStore.items.length" class="empty-note">暂无动态记录</p>
-
     <div v-else class="groups">
-      <section v-for="group in activityStore.groupedByDate" :key="group.dateKey" class="group">
+      <section v-for="group in groups" :key="group.dateKey" class="group">
         <h2 class="group-title">{{ group.label }}</h2>
         <ul class="entry-list">
           <li
@@ -199,6 +227,7 @@ onMounted(() => {
             class="entry-item"
             :data-failed="!item.ok || undefined"
           >
+            <span class="activity-icon"><MdiIcon :path="entryIcon(item)" :size="20" /></span>
             <div class="entry-main">
               <p class="entry-target">{{ targetTitle(item) }}</p>
               <p class="entry-meta tabular-nums">
@@ -235,7 +264,7 @@ onMounted(() => {
 }
 
 .page-head h1 {
-  font-size: var(--text-xl);
+  font-size: var(--text-page-title);
   font-weight: 600;
 }
 
@@ -291,30 +320,67 @@ onMounted(() => {
   color: var(--color-ink-muted);
 }
 
-.entry-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.entry-item {
+.toolbar, .filters, .filters button, .entry-item {
   display: flex;
   align-items: center;
+}
+.toolbar {
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
+  gap: 12px;
+  color: var(--color-ink-muted);
+  font-size: var(--text-sm);
+}
+.filters {
+  background: var(--color-bg-subtle);
   border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  padding: 4px;
+  border-radius: 24px;
 }
-
-.entry-item[data-failed] {
-  border-color: var(--color-danger);
+.filters button {
+  padding: 8px 17px;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 21px;
+  min-height: 38px;
+}
+.filters button:hover { color: var(--color-ink); }
+.filters button[aria-pressed='true'] {
+  color: var(--color-ink);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-control);
+}
+.filters span {
   background: var(--color-danger-soft);
+  color: var(--color-danger);
+  padding: 2px 7px;
+  border-radius: 12px;
+  font-size: 12px;
 }
-
-.entry-item[data-failed] .entry-badge {
+.entry-list {
   background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.entry-item {
+  gap: 16px;
+  padding: 16px 20px;
+}
+.entry-item + .entry-item { border-top: 1px solid var(--color-border); }
+.activity-icon {
+  border-radius: 14px;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  color: var(--color-cool);
+  background: var(--color-cool-soft);
+}
+.entry-item[data-failed] .activity-icon {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .entry-main {

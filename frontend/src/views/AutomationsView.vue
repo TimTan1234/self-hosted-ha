@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
+import LoadingRows from '@/components/LoadingRows.vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { mdiAlertOutline, mdiPlayOutline, mdiRefresh } from '@mdi/js';
+import { mdiAlertOutline, mdiClockOutline, mdiPlayOutline, mdiRefresh } from '@mdi/js';
 import {
   Dialog,
   DialogBackdrop,
@@ -23,6 +24,7 @@ import { useMinBusy } from '@/composables/useMinBusy';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useAssistantStore } from '@/stores/assistant';
 import { useAutomationsStore } from '@/stores/automations';
+import { useConnectionStore } from '@/stores/connection';
 import { useSchedulesStore } from '@/stores/schedules';
 
 const AssistantSuggestionsSection = defineAsyncComponent(
@@ -33,9 +35,41 @@ const router = useRouter();
 const assistantStore = useAssistantStore();
 const automationsStore = useAutomationsStore();
 const refreshBusy = useMinBusy(() => automationsStore.loading);
+const connection = useConnectionStore();
 const schedulesStore = useSchedulesStore();
 const weeklyScheduleRef = ref<{ openEdit: (item: WeeklySchedule) => void } | null>(null);
 const pendingRunRule = ref<AutomationRule | null>(null);
+
+const search = ref('');
+const filter = ref('全部');
+const filters = ['全部', '已启用', '已停用', '需关注'];
+const enabledCount = computed(() => automationsStore.rules.filter(r => r.enabled && !r.load_error).length);
+const needsAttention = (r: AutomationRule) => Boolean(r.load_error || (r.last_result && r.last_result !== 'ok'));
+const issueCount = computed(() => automationsStore.rules.filter(needsAttention).length);
+const visibleRules = computed(() => {
+  const query = search.value.trim().toLowerCase();
+  return automationsStore.rules.filter(r => {
+    if (filter.value === '需关注' && !needsAttention(r)) return false;
+    if (filter.value === '已启用' && (!r.enabled || r.load_error)) return false;
+    if (filter.value === '已停用' && (r.enabled || r.load_error)) return false;
+    return [r.description, r.name, ...r.triggers].join(' ').toLowerCase().includes(query);
+  });
+});
+
+const now = ref(Date.now());
+let clock: ReturnType<typeof setInterval>;
+const activeSchedules = computed(() => schedulesStore.schedules.filter(s => s.enabled));
+const nextSchedule = computed(() => activeSchedules.value
+  .filter(s => s.next_run && Date.parse(s.next_run) > now.value)
+  .sort((a, b) => Date.parse(a.next_run!) - Date.parse(b.next_run!))[0]);
+const nextTime = computed(() => {
+  if (schedulesStore.error) return '更新失败';
+  if (!schedulesStore.loaded) return '读取中…';
+  if (!nextSchedule.value?.next_run) return activeSchedules.value.length ? '时间待更新' : '暂无启用的定时';
+  return new Date(nextSchedule.value.next_run).toLocaleString('zh-CN', {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+});
 
 async function refresh(): Promise<void> {
   try {
@@ -63,6 +97,7 @@ function handleSuggestionAccepted(res: AssistantAcceptSuggestionResponse): void 
 
 function handleVisibilityChange(): void {
   if (document.visibilityState === 'visible') {
+    now.value = Date.now();
     if (!automationsStore.loading) {
       void automationsStore.fetchAutomations().catch(() => {});
     }
@@ -111,6 +146,7 @@ function formatLastResult(rule: AutomationRule): { text: string; tone: string } 
 }
 
 onMounted(() => {
+  clock = setInterval(() => { now.value = Date.now(); }, 15000);
   if (!automationsStore.loading) {
     void refresh();
   }
@@ -120,6 +156,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  clearInterval(clock);
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   }
@@ -149,6 +186,23 @@ onUnmounted(() => {
       </div>
     </header>
 
+    <section class="schedule-summary tabular-nums" aria-label="自动化概览">
+      <MdiIcon :path="mdiClockOutline" :size="48" />
+      <div class="upcoming">
+        <span>每周定时 · 下次执行</span>
+        <strong>{{ nextTime }}</strong>
+        <span v-if="nextSchedule && !schedulesStore.error">{{ nextSchedule.name }}</span>
+      </div>
+      <div>
+        <span>已启用规则</span>
+        <strong>{{ automationsStore.loaded ? enabledCount + ' / ' + automationsStore.rules.length : '—' }}</strong>
+      </div>
+      <div>
+        <span>需关注规则</span>
+        <strong>{{ automationsStore.loaded ? issueCount : '—' }}</strong>
+      </div>
+    </section>
+
     <AssistantSuggestionsSection
       v-if="assistantStore.enabled"
       @accepted="handleSuggestionAccepted"
@@ -157,7 +211,15 @@ onUnmounted(() => {
     <WeeklyScheduleCard ref="weeklyScheduleRef" />
 
     <section class="rules-section" aria-labelledby="automation-rules-heading">
-      <h2 id="automation-rules-heading" class="rules-heading">自动规则</h2>
+      <div class="rule-tools">
+        <h2 id="automation-rules-heading" class="rules-heading">自动规则</h2>
+        <div role="group" aria-label="按状态筛选">
+          <button v-for="item in filters" :key="item" type="button"
+            :aria-pressed="filter === item" @click="filter = item">{{ item }}</button>
+        </div>
+        <input v-model="search" type="search" aria-label="搜索自动规则" placeholder="搜索名称或触发条件" />
+      </div>
+      <p v-if="filter === '需关注'" class="page-sub">显示加载失败或最近一次执行失败的规则。</p>
 
       <div
         v-if="automationsStore.error && !automationsStore.rules.length"
@@ -168,12 +230,7 @@ onUnmounted(() => {
         <button type="button" class="retry-btn" @click="refresh">重试</button>
       </div>
 
-      <div
-        v-else-if="automationsStore.loading && !automationsStore.rules.length"
-        class="state-box"
-      >
-        正在加载自动化规则…
-      </div>
+      <LoadingRows v-else-if="automationsStore.loading && !automationsStore.rules.length" label="正在加载自动化规则…" />
 
       <p v-else-if="!automationsStore.rules.length" class="empty-note">暂无可用自动化规则</p>
 
@@ -183,8 +240,12 @@ onUnmounted(() => {
           <button type="button" class="retry-btn" @click="refresh">重试</button>
         </div>
 
+        <div v-if="!visibleRules.length" class="state-box" role="status">
+          没有匹配的规则
+          <button type="button" class="retry-btn" @click="filter = '全部'; search = ''">清除筛选</button>
+        </div>
         <article
-          v-for="rule in automationsStore.rules"
+          v-for="rule in visibleRules"
           :key="rule.name"
           class="rule-card"
           :data-unavailable="Boolean(rule.load_error) || undefined"
@@ -223,7 +284,7 @@ onUnmounted(() => {
           <div class="rule-meta-row tabular-nums">
             <div class="rule-meta-stats">
               <span>最近运行：{{ formatClock(rule.last_run) }}</span>
-              <span class="result-badge" :data-tone="formatLastResult(rule).tone">
+              <span v-if="rule.last_result" class="result-badge" :data-tone="formatLastResult(rule).tone">
                 {{ formatLastResult(rule).text }}
               </span>
               <span>累计 {{ rule.run_count }} 次</span>
@@ -235,7 +296,7 @@ onUnmounted(() => {
             <button
               type="button"
               class="run-now-btn"
-              :disabled="Boolean(rule.load_error || automationsStore.running[rule.name])"
+              :disabled="Boolean(connection.controlsBlocked || rule.load_error || automationsStore.running[rule.name])"
               :aria-label="`立即运行 ${rule.description || rule.name}`"
               @click="openRunConfirm(rule)"
             >
@@ -274,7 +335,7 @@ onUnmounted(() => {
           >
             取消
           </button>
-          <button type="button" class="primary-confirm-btn" @click="confirmRunNow">
+          <button type="button" class="primary-confirm-btn" :disabled="connection.controlsBlocked" @click="confirmRunNow">
             确认运行
           </button>
         </div>
@@ -284,6 +345,39 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.schedule-summary {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 3vw, 42px);
+  padding: 24px 4%;
+  border-radius: 22px;
+  color: #ffcf89;
+  background: radial-gradient(ellipse at 10% 130%, #446477, transparent 65%), linear-gradient(110deg,#203448,#2d4454);
+}
+.schedule-summary div { display: grid; gap: 5px; min-width: 0; font-size: 13px; color: #d4e2eb; }
+.schedule-summary .upcoming { flex: 1; overflow-wrap: anywhere; }
+.schedule-summary strong { color: white; font-size: clamp(18px, 2vw, 27px); font-weight: 500; }
+.upcoming strong { color: #ffcf89; }
+.schedule-summary div + div { border-left: 1px solid #ffffff30; padding-left: 4%; min-width: 16%; }
+.rule-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.rule-tools div { display: flex; padding: 4px; border-radius: 16px; background: var(--color-bg-subtle); }
+.rule-tools button, .rule-tools input {
+  border-radius: 12px;
+  padding: 0 12px;
+  font-size: 13px;
+  min-height: 38px;
+}
+.rule-tools button { border: none; background: transparent; color: var(--color-ink-muted); }
+.rule-tools button:hover { color: var(--color-ink); }
+.rule-tools button[aria-pressed="true"] { background: var(--color-surface); box-shadow: 0 2px 6px #0001; color: var(--color-accent-text); }
+.rule-tools input::placeholder { color: var(--color-ink-muted); }
+.rule-tools input { margin-left: auto; background: var(--color-surface); border: 1px solid var(--color-border); }
+@media (max-width: 640px) {
+  .schedule-summary svg { display: none; }
+  .schedule-summary div + div { min-width: 70px; }
+  .rule-tools input { width: 100%; }
+}
+
 .automations-page {
   display: flex;
   flex-direction: column;
@@ -299,7 +393,7 @@ onUnmounted(() => {
 }
 
 .page-head h1 {
-  font-size: var(--text-xl);
+  font-size: var(--text-page-title);
   font-weight: 600;
 }
 

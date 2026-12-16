@@ -22,7 +22,8 @@ const props = withDefaults(
     step?: number;
     disabled?: boolean;
     ticks?: number;
-    trackVariant?: 'default' | 'color-temp';
+    trackVariant?: 'default' | 'color-temp' | 'brightness';
+    fineStep?: number;
     thumbLabels?: [string, string];
     minStepsBetweenThumbs?: number;
     minLabel?: string;
@@ -129,7 +130,18 @@ function finishDrag(flushFinal: boolean, committedVal?: SliderVal): void {
   emit('dragEnd');
 }
 
+function nudge(direction: number): void {
+  if (props.disabled || dragging.value || !props.fineStep || Array.isArray(props.modelValue)) return;
+  const value = Math.min(props.max, Math.max(props.min, props.modelValue + direction * props.fineStep));
+  if (value !== props.modelValue) emit('send', value);
+}
+
+watch(() => props.disabled, disabled => {
+  if (disabled) finishDrag(false);
+});
+
 function onValueChange(next: number | number[]): void {
+  if (props.disabled) return;
   const normalized = normalizeVal(next);
   if (!dragging.value) {
     dragging.value = true;
@@ -143,6 +155,7 @@ function onValueChange(next: number | number[]): void {
 }
 
 function onValueCommit(next: number | number[]): void {
+  if (props.disabled) return;
   const normalized = normalizeVal(next);
   localValue.value = Array.isArray(normalized) ? [...normalized] : normalized;
   if (!dragging.value) {
@@ -163,10 +176,17 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Field class="tick-slider-box" :disabled="disabled || undefined">
+  <Field class="tick-slider-box" :class="{ precise: fineStep }" :disabled="disabled || undefined">
     <div class="tick-slider-label">
       <FieldLabel class="slider-title">{{ label }}</FieldLabel>
-      <span class="slider-val tabular-nums">{{ displayValue }}</span>
+      <div v-if="fineStep && !isRange" class="fine-tune">
+        <button type="button" :aria-label="'降低' + label"
+          :disabled="disabled || dragging || Number(modelValue) <= min" @click="nudge(-1)">−</button>
+        <span class="slider-val tabular-nums">{{ displayValue }}</span>
+        <button type="button" :aria-label="'提高' + label"
+          :disabled="disabled || dragging || Number(modelValue) >= max" @click="nudge(1)">+</button>
+      </div>
+      <span v-else class="slider-val tabular-nums">{{ displayValue }}</span>
     </div>
 
     <div class="tick-ruler" aria-hidden="true">
@@ -330,5 +350,27 @@ onUnmounted(() => {
 
 .warm-slider[data-disabled] .warm-slider-control {
   cursor: not-allowed;
+}
+.precise { padding: 10px 16px; }
+.precise .tick-slider-label { margin-bottom: 0; }
+.precise .tick-ruler { margin: 0; }
+.precise .tick-ruler i { height: 4px; }
+.precise .tick-ruler i.major { height: 8px; }
+.fine-tune {
+  display: inline-grid; grid-template-columns: 44px 74px 44px;
+  align-items: center; text-align: center; background: var(--color-surface);
+  border-radius: 14px; font-size: 16px;
+}
+.fine-tune button {
+  height: 44px; border-radius: inherit; font-size: 22px;
+  background: transparent; color: var(--color-accent-text); border: 0;
+}
+.fine-tune button:hover:enabled { background: var(--color-accent-soft); }
+.fine-tune button:disabled { opacity: .35; }
+.warm-slider[data-variant='brightness'] .warm-slider-indicator {
+  background: linear-gradient(90deg, #ae7840, #ffca78);
+}
+.warm-slider[data-variant='color-temp'] .warm-slider-thumb {
+  background: white; border-color: #34485b; box-shadow: 0 0 0 2px white;
 }
 </style>

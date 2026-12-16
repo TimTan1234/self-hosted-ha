@@ -19,9 +19,11 @@ const props = withDefaults(
   defineProps<{
     device: Device;
     offline?: boolean;
+    selectable?: boolean;
   }>(),
   {
     offline: false,
+    selectable: true,
   },
 );
 
@@ -60,12 +62,13 @@ const applianceCaption = computed(() =>
 <template>
   <LightStage
     v-if="visualType === 'light'"
-    :on="isOn"
+    :on="active"
+    :offline="offline"
     :brightness="device.type === 'light' ? (device as LightDevice).brightness : null"
     :color-temp-k="device.type === 'light' ? (device as LightDevice).color_temp_k : null"
     :rgb="device.type === 'light' ? (device as LightDevice).rgb : null"
     :fixture="fixture"
-    selectable
+    :selectable="selectable"
     :overridden="fixtureOverride !== null"
     @select-fixture="ui.setLightFixtureOverride(device.alias, $event)"
     @reset-fixture="ui.setLightFixtureOverride(device.alias, null)"
@@ -81,7 +84,8 @@ const applianceCaption = computed(() =>
 
   <FanStage
     v-else-if="visualType === 'fan'"
-    :on="isOn"
+    :on="active"
+    :offline="offline"
     :percentage="fanPct"
     :oscillating="fanOsc"
     :direction="fanDir"

@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { mdiPower } from '@mdi/js';
 import type { SwitchDevice } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
+import PurifierReadings from './PurifierReadings.vue';
 import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import DeviceVisualStage from '@/components/stages/DeviceVisualStage.vue';
 import { useDevicesStore } from '@/stores/devices';
@@ -39,7 +40,7 @@ const toggleLabel = computed(() =>
 
 <template>
   <div class="detail-layout">
-    <section v-if="!isDefaultSwitchVisual" class="hero-card" aria-label="设备状态与主控">
+    <section v-if="!isDefaultSwitchVisual" class="hero-card control-hero" aria-label="设备状态与主控">
       <DeviceVisualStage :device="device" :offline="offline" />
       <div class="hero-info">
         <p class="hero-readout">{{ heroReadout }}</p>
@@ -61,7 +62,7 @@ const toggleLabel = computed(() =>
         <span class="stage-icon" :data-on="device.on || undefined">
           <MdiIcon :path="resolveDeviceIcon(device)" :size="32" />
         </span>
-        <p class="hero-readout">{{ device.on ? '已开启' : '已关闭' }}</p>
+        <p class="hero-readout">{{ heroReadout }}</p>
       </div>
       <button
         type="button"
@@ -75,6 +76,7 @@ const toggleLabel = computed(() =>
       </button>
     </div>
 
+    <PurifierReadings v-if="isPurifier" :room="device.room" />
     <WeeklyScheduleCard :device-alias="device.alias" />
   </div>
 </template>

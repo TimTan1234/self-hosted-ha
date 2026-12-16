@@ -148,6 +148,8 @@ async function main() {
   let previewProc = startPreviewServer();
   let browser = null;
 
+  const desktop = process.argv.includes('--desktop');
+  const status = desktop ? '.rail-status' : '.conn-pill';
   try {
     await waitForHttpOk(`http://127.0.0.1:${BACKEND_PORT}/health`);
     await waitForHttpOk(`${BASE_URL}/login`);
@@ -155,12 +157,12 @@ async function main() {
 
     // Part A + B: PWA Installability, Service Worker cache rules, Offline Reload & Auto-Reconnect
     browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+    const context = await browser.newContext({ viewport: desktop ? { width: 1280, height: 800 } : { width: 375, height: 812 } });
     const page = await context.newPage();
 
     await page.goto(`${BASE_URL}/?token=${DEV_TOKEN}`, { waitUntil: 'networkidle' });
-    await page.locator('.conn-pill').first().waitFor();
-    const connText = await page.locator('.conn-pill').first().textContent();
+    await page.locator(status).first().waitFor();
+    const connText = await page.locator(status).first().textContent();
     assert(connText?.includes('已连接'), `Expected 已连接 before offline test, got ${connText}`);
 
     const swScope = await page.evaluate(async () => {
@@ -217,7 +219,7 @@ async function main() {
 
     await page
       .locator('.system-banner')
-      .filter({ hasText: '离线 · 数据可能已过期' })
+      .filter({ hasText: '连接中断，正在重连' })
       .waitFor({ timeout: 10_000 });
     assert(
       (await page.locator('.tile-grid .tile').count()) === favTileCountBefore,
@@ -229,13 +231,17 @@ async function main() {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page
       .locator('.system-banner')
-      .filter({ hasText: '离线 · 数据可能已过期（当前显示上次保存的快照）' })
+      .filter({ hasText: '上次同步于' })
       .waitFor({ timeout: 10_000 });
     await page.locator('.tile-grid .tile').first().waitFor({ timeout: 10_000 });
     const offlineTileCount = await page.locator('.tile-grid .tile').count();
     assert(
       offlineTileCount === favTileCountBefore,
       `Offline cached reload rendered ${offlineTileCount} tiles, expected ${favTileCountBefore}`,
+    );
+    assert(
+      (await page.locator('.tile-grid .tile[data-disabled="true"]').count()) === offlineTileCount,
+      'Cached device tiles must remain locked until a fresh snapshot',
     );
     console.log(`[PWA] Offline reload rendered ${offlineTileCount} cached tiles with offline banner.`);
 
@@ -244,15 +250,18 @@ async function main() {
     backendProc = startDevStack();
     await waitForHttpOk(`http://127.0.0.1:${BACKEND_PORT}/health`);
     await page
-      .locator('.conn-pill')
+      .locator(status)
       .filter({ hasText: '已连接' })
       .first()
       .waitFor({ timeout: 15_000 });
+    await page.locator('.recovery').waitFor({ state: 'hidden' });
+    await page.locator('.tile-grid .tile[data-disabled="false"]').first().waitFor();
     console.log('[PWA] Auto-reconnected without page reload after backend restart.');
 
     await browser.close();
     browser = null;
 
+    if (process.argv.includes('--pwa-only')) return;
     // Part C: Lighthouse audits (mobile simulation default in Lighthouse CLI)
     await runLighthouse(`${BASE_URL}/login`, '/tmp/lh-login.json');
     await runLighthouse(`${BASE_URL}/?token=${DEV_TOKEN}`, '/tmp/lh-home.json');

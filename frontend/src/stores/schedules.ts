@@ -12,6 +12,7 @@ import type {
   ScheduleUpsertPayload,
   WeeklySchedule,
 } from '@/api/types';
+import { useConnectionStore } from './connection';
 import { useUiStore } from './ui';
 
 export const useSchedulesStore = defineStore('schedules', () => {
@@ -126,7 +127,7 @@ export const useSchedulesStore = defineStore('schedules', () => {
 
   async function runNow(id: string): Promise<ScheduleRunResponse | null> {
     const ui = useUiStore();
-    if (running.value[id]) return null;
+    if (useConnectionStore().controlsBlocked || running.value[id]) return null;
     running.value = { ...running.value, [id]: true };
     const name = displayName(id);
     try {

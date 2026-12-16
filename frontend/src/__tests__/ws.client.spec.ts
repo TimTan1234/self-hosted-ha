@@ -52,6 +52,30 @@ describe('HomeWsClient', () => {
     vi.useRealTimers();
   });
 
+  it('keeps one heartbeat across 100 interrupted connections without replaying commands', () => {
+    const client = new HomeWsClient({
+      WebSocketCtor: MockWebSocket, snapshotTimeoutMs: 12000, random: () => 0.5,
+    });
+    const before = vi.getTimerCount();
+    client.connect('test');
+    for (let i = 0; i <= 100; i++) {
+      expect(MockWebSocket.instances).toHaveLength(i + 1);
+      const socket = MockWebSocket.instances[i]!;
+      socket.triggerOpen();
+      socket.triggerMessage({ type: 'snapshot', rooms: [], devices: {}, ha_connected: true });
+      vi.advanceTimersByTime(25000);
+      expect(socket.sent.map(raw => JSON.parse(raw).type)).toEqual(['ping']);
+      socket.triggerMessage({ type: 'pong' });
+      expect(vi.getTimerCount()).toBe(before + 1);
+      if (i === 100) break;
+      client.sendAction('light', 'toggle');
+      socket.triggerUnexpectedClose(1006);
+      vi.advanceTimersByTime(1000);
+    }
+    client.disconnect();
+    expect(vi.getTimerCount()).toBe(before);
+  });
+
   it('builds ws/wss URL with encoded token from location', () => {
     const client = new HomeWsClient({
       WebSocketCtor: MockWebSocket,
@@ -193,5 +217,71 @@ describe('HomeWsClient', () => {
       params: { brightness: 60 },
     });
     client.disconnect();
+  });
+
+  it('recovers from both a stalled handshake and a missing snapshot, without replay', () => {
+    const client = new HomeWsClient({ WebSocketCtor: MockWebSocket, snapshotTimeoutMs: 12000, random: () => .5 });
+    client.connect('abc');
+    vi.advanceTimersByTime(13000);
+    const stalled = MockWebSocket.instances[1]!;
+    stalled.triggerOpen();
+    stalled.triggerMessage({ type: 'snapshot', rooms: [] });
+    vi.advanceTimersByTime(14000);
+    const live = MockWebSocket.instances[2]!;
+    live.triggerOpen();
+    live.triggerMessage({ type: 'snapshot', rooms: [], devices: {}, ha_connected: true });
+    vi.advanceTimersByTime(13000);
+    expect(client.isOpen).toBe(true);
+    client.sendAction('a.light', 'turn_off');
+    window.dispatchEvent(new Event('offline'));
+    expect(client.currentStatus).toBe('disconnected');
+    window.dispatchEvent(new Event('online'));
+    const next = MockWebSocket.instances[3]!;
+    next.triggerOpen();
+    expect(next.sent).toEqual([]);
+    client.disconnect();
+    vi.advanceTimersByTime(60000);
+    expect(MockWebSocket.instances).toHaveLength(4);
+  });
+
+  it('checks short resumes and requests a new snapshot after prolonged sleep', () => {
+    const doc = new EventTarget() as EventTarget & { visibilityState: DocumentVisibilityState };
+    const client = new HomeWsClient({ WebSocketCtor: MockWebSocket, documentTarget: doc });
+    client.connect('abc');
+    const first = MockWebSocket.instances[0]!;
+    first.triggerOpen();
+    function visibility(state: DocumentVisibilityState) {
+      doc.visibilityState = state;
+      doc.dispatchEvent(new Event('visibilitychange'));
+    }
+    visibility('hidden');
+    visibility('visible');
+    expect(first.sent).toEqual([JSON.stringify({ type: 'ping' })]);
+    first.triggerMessage({ type: 'pong' });
+    visibility('hidden');
+    vi.setSystemTime(Date.now() + 60000);
+    visibility('visible');
+    expect(first.readyState).toBe(3);
+    expect(MockWebSocket.instances).toHaveLength(2);
+    client.disconnect();
+  });
+
+  it('keeps one heartbeat through 72 simulated hours and releases timers on logout', () => {
+    const client = new HomeWsClient({ WebSocketCtor: MockWebSocket, snapshotTimeoutMs: 12000 });
+    const before = vi.getTimerCount();
+    client.connect('abc');
+    const ws = MockWebSocket.instances[0]!;
+    ws.triggerOpen();
+    ws.triggerMessage({ type: 'snapshot', devices: {}, rooms: [], ha_connected: true });
+    const cycles = 72 * 3600 / 25;
+    for (let i = 0; i < cycles; i++) {
+      vi.advanceTimersByTime(25000);
+      ws.triggerMessage({ type: 'pong' });
+    }
+    expect(ws.sent).toHaveLength(cycles);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(before + 1);
+    client.disconnect();
+    expect(vi.getTimerCount()).toBe(before);
   });
 });

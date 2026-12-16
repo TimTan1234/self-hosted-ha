@@ -35,6 +35,8 @@ export const useActivityStore = defineStore('activity', () => {
   const items = ref<ActivityItem[]>([]);
   const loading = ref(false);
   const error = ref('');
+  const loaded = ref(false);
+  let request = 0;
 
   const groupedByDate = computed<ActivityGroup[]>(() => {
     const groups: ActivityGroup[] = [];
@@ -72,18 +74,31 @@ export const useActivityStore = defineStore('activity', () => {
   }
 
   async function fetchActivity(limit = 50): Promise<ActivityItem[]> {
+    const token = ++request;
+    const before = new Set(items.value.map(item => item.id));
     loading.value = true;
     error.value = '';
     try {
       const data = await getActivity(limit);
-      items.value = Array.isArray(data) ? data.slice(0, MAX_ACTIVITY_ITEMS) : [];
+      if (token !== request) return items.value;
+      // A snapshot can be older than the live events received while it was loading.
+      const live = items.value.filter(item => !before.has(item.id));
+      const seen = new Set(live.map(item => item.id));
+      for (const item of Array.isArray(data) ? data : []) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        live.push(item);
+      }
+      items.value = live.slice(0, MAX_ACTIVITY_ITEMS);
+      loaded.value = true;
       syncTokenFromItems(items.value);
       return items.value;
     } catch (err) {
+      if (token !== request) return items.value;
       error.value = err instanceof Error ? err.message : '加载动态失败';
       throw err;
     } finally {
-      loading.value = false;
+      if (token === request) loading.value = false;
     }
   }
 
@@ -96,6 +111,8 @@ export const useActivityStore = defineStore('activity', () => {
   }
 
   function reset(): void {
+    request++;
+    loaded.value = false;
     items.value = [];
     loading.value = false;
     error.value = '';
@@ -106,6 +123,7 @@ export const useActivityStore = defineStore('activity', () => {
     loading,
     error,
     groupedByDate,
+    loaded,
     fetchActivity,
     prependItem,
     reset,

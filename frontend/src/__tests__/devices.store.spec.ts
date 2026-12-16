@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import * as api from '@/api/http';
 import type { ClimateDevice, LightDevice, SwitchDevice } from '@/api/types';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
@@ -85,6 +86,59 @@ describe('useDevicesStore state machine', () => {
     useDevicesStore().reset();
     useUiStore().reset();
     vi.useRealTimers();
+  });
+
+  it.each(['receipt', 'update'])('batch waits for both events, %s first', async first => {
+    const store = useDevicesStore();
+    const light = makeLight({ on: true });
+    store.applySnapshot({ [light.alias]: light });
+    store.setActionSender(() => 'batch');
+    const done = vi.fn();
+    const result = store.dispatchAndConfirm(light.alias, 'turn_off', {}).then(done);
+    const receipt = () => store.handleActionResult({
+      type: 'action_result', request_id: 'batch', ok: true, error: null, message: null,
+    });
+    const update = () => store.applyDeviceUpdate(light.alias, { ...light, on: false });
+    (first === 'receipt' ? receipt : update)();
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    (first === 'receipt' ? update : receipt)();
+    await result;
+    expect(done).toHaveBeenCalledWith(expect.objectContaining({ on: false }));
+  });
+
+  it.each(['timeout', 'superseded', 'disconnect', 'snapshot', 'receipt-only', 'rejected'])(
+    'does not count an optimistic state as confirmed on %s', async reason => {
+      const store = useDevicesStore();
+      const light = makeLight({ on: true });
+      store.applySnapshot({ [light.alias]: light });
+      store.setActionSender(() => 'batch');
+      const result = store.dispatchAndConfirm(light.alias, 'turn_off', {});
+      if (reason === 'disconnect') store.handleConnectionChange(false);
+      else if (reason === 'snapshot') store.applySnapshot({ [light.alias]: light });
+      else if (reason !== 'timeout') store.handleActionResult({
+        type: 'action_result', request_id: 'batch', ok: reason !== 'rejected',
+        superseded: reason === 'superseded', error: null, message: null,
+      });
+      vi.advanceTimersByTime(6000);
+      expect(await result).toBeUndefined();
+      expect(store.byAlias[light.alias]).toMatchObject({ on: true });
+    },
+  );
+
+  it('blocks commands until a live snapshot arrives after reconnection', async () => {
+    const connection = useConnectionStore();
+    const store = useDevicesStore();
+    const light = makeLight();
+    store.applySnapshot({ [light.alias]: light });
+    const send = vi.fn(() => 'new');
+    store.setActionSender(send);
+    connection.setWsStatus('disconnected');
+    connection.setWsStatus('connected');
+    expect((await store.toggleDevicePower(light.alias)).accepted).toBe(false);
+    connection.markLiveSnapshot();
+    expect((await store.toggleDevicePower(light.alias)).accepted).toBe(true);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('snapshot replaces all devices and removes stale entries', () => {
@@ -368,5 +422,57 @@ describe('useDevicesStore state machine', () => {
 
     await store.toggleDevicePower('room_a.ac');
     expect(sent[1]).toEqual({ alias: 'room_a.ac', action: 'set_mode', params: { mode: 'heat' } });
+  });
+
+  it('keeps optimistic patches and local slider previews out of the offline cache', async () => {
+    const store = useDevicesStore();
+    const light = makeLight({ on: true, brightness: 34 });
+    const alias = light.alias;
+    store.applySnapshot({ [alias]: light });
+    store.setActionSender(() => 'set');
+    store.beginDrag(alias);
+    store.previewDragState(alias, { brightness: 88 });
+    await store.dispatchAction(alias, 'turn_on', { brightness: 88 });
+    expect(store.confirmedSnapshot()[alias]).toMatchObject({ brightness: 34 });
+    store.applyDeviceUpdate(alias, { ...light, brightness: 61 });
+    expect(store.confirmedSnapshot()[alias]).toMatchObject({ brightness: 61 });
+    store.handleConnectionChange(false, true);
+    store.endDrag(alias);
+    expect(store.byAlias[alias]).toMatchObject({ brightness: 61 });
+    expect(store.isDevicePending(alias)).toBe(false);
+    store.applyDeviceRemoved(alias);
+    expect(store.confirmedSnapshot()).toEqual({});
+  });
+
+  it('does not confirm a drag command with another panel’s earlier update', async () => {
+    const store = useDevicesStore();
+    const light = makeLight({ brightness: 22, on: true });
+    const alias = light.alias;
+    store.applySnapshot({ [alias]: light });
+    store.setActionSender(() => 'last');
+    store.beginDrag(alias);
+    store.applyDeviceUpdate(alias, { ...light, brightness: 50 });
+    await store.dispatchAction(alias, 'turn_on', { brightness: 75 });
+    store.endDrag(alias);
+    store.handleActionResult({ type: 'action_result', request_id: 'last', ok: true, error: null, message: null });
+    expect(store.isDevicePending(alias)).toBe(true);
+    vi.advanceTimersByTime(10000);
+    expect(store.byAlias[alias]).toMatchObject({ brightness: 50 });
+  });
+
+  it('merges a delayed favorite reply without reverting a newer remote brightness', async () => {
+    const store = useDevicesStore();
+    const light = makeLight({ brightness: 22, on: true });
+    store.applySnapshot({ [light.alias]: light });
+    const favorite = vi.spyOn(api, 'setDeviceFavorite').mockResolvedValueOnce({ ...light, favorite: false });
+    try {
+      const request = store.setDeviceFavorite(light.alias, false);
+      store.applyDeviceUpdate(light.alias, { ...light, brightness: 68 });
+      await request;
+      expect(store.byAlias[light.alias]).toMatchObject({ brightness: 68, favorite: false });
+      expect(store.confirmedSnapshot()[light.alias]).toMatchObject({ brightness: 68, favorite: false });
+    } finally {
+      favorite.mockRestore();
+    }
   });
 });

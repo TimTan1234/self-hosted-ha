@@ -9,6 +9,9 @@ const connection = useConnectionStore();
 const ui = useUiStore();
 
 const pillMeta = computed(() => {
+  if (connection.awaitingSnapshot && connection.wsStatus === 'connected') {
+    return { label: '同步中', icon: mdiWifiAlert, kind: 'ha_offline' };
+  }
   switch (connection.status) {
     case 'connected':
       return { label: '已连接', icon: mdiWifi, kind: 'connected' };

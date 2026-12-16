@@ -99,6 +99,17 @@
     box-shadow: var(--ring-focus);
   }
 
+  :where(button, a[href], input, select, textarea, summary) {
+    scroll-margin-block: 16px;
+  }
+
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline-color: Highlight;
+      outline-offset: 3px;
+    }
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
@@ -161,4 +172,40 @@
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+}
+
+/* Keep page width steady as lists load and focus rings clear of sticky toolbars. */
+@media (min-width: 900px) {
+  html:not([data-kiosk='true']) { scrollbar-gutter: stable; }
+  .device-drawer { scroll-padding-block: 84px 24px; }
+  [data-slot='dialog-content'] { overscroll-behavior: contain; }
+}
+
+@media (forced-colors: none) {
+  :is(button, a[href], input, textarea, select, summary, [role='switch'], [role='slider']):focus-visible {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 3px;
+  }
+  #main-content:focus { outline: none; box-shadow: none; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :where(.rail-link, .tab-link, .row, .preset-btn, .seg-pill, .detail, .zones button, .ranges button, .refresh-btn):hover {
+    filter: brightness(1.06);
+  }
+  :where(button:enabled, .rail-link, .tab-link):active {
+    filter: brightness(.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-sheet: 0ms;
+  }
+  .toast-region *, .rail-nav *, [data-slot='dialog-content'], [data-slot='dialog-backdrop'] {
+    transition: none !important;
+    animation: none !important;
+  }
 }

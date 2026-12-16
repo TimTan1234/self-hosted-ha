@@ -10,7 +10,9 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:soak": "npm run build && playwright test -c playwright.soak.config.ts",
+    "test:release": "npm run build && playwright test -c playwright.release.config.ts"
   },
   "dependencies": {
     "@mdi/js": "^7.4.47",
@@ -27,6 +29,7 @@
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vue/test-utils": "^2.4.6",
+    "axe-core": "^4.14.1",
     "happy-dom": "^17.4.4",
     "typescript": "^5.7.3",
     "vite": "^6.2.0",

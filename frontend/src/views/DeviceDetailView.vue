@@ -35,6 +35,7 @@ import LightDetailPanel from '@/components/details/LightDetailPanel.vue';
 import SensorDetailPanel from '@/components/details/SensorDetailPanel.vue';
 import SwitchDetailPanel from '@/components/details/SwitchDetailPanel.vue';
 import VehicleDetailPanel from '@/components/details/VehicleDetailPanel.vue';
+import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useDiscoveryStore } from '@/stores/discovery';
 import { useRoomsStore } from '@/stores/rooms';
@@ -48,8 +49,10 @@ const DeviceRenameDialog = defineAsyncComponent(
   () => import('@/components/controls/DeviceRenameDialog.vue'),
 );
 
+defineProps<{ drawer?: boolean }>();
 const route = useRoute();
 const router = useRouter();
+const connection = useConnectionStore();
 const devicesStore = useDevicesStore();
 const discoveryStore = useDiscoveryStore();
 const roomsStore = useRoomsStore();
@@ -191,12 +194,12 @@ function goBack(): void {
       </button>
 
       <div class="detail-titles">
-        <div class="title-line">
+        <div class="title-line" aria-live="polite">
           <h1>{{ device?.name ?? '设备不存在' }}</h1>
           <span v-if="device && roomName" class="room-pill">{{ roomName }}</span>
           <span v-if="device && isPending" class="status-pill" data-kind="pending">同步中</span>
-          <span v-else-if="device && hasError" class="status-pill" data-kind="error">失败</span>
-          <span v-else-if="device && isOffline" class="status-pill" data-kind="offline">离线</span>
+          <span v-else-if="device && hasError" class="status-pill" data-kind="error">操作失败</span>
+          <span v-else-if="device && isOffline" class="status-pill" data-kind="offline">{{ connection.controlsBlocked ? '待确认' : '离线' }}</span>
           <span v-else-if="device" class="status-pill" data-kind="online">
             <span class="online-dot" aria-hidden="true" />
             在线
@@ -206,18 +209,18 @@ function goBack(): void {
 
       <div class="detail-bar-actions">
         <button
-          v-if="device && supportsHeaderPower"
+          v-if="device && supportsHeaderPower && !(drawer && device.type === 'light')"
           type="button"
           class="header-power-btn"
-          :data-on="isOn || undefined"
+          :data-on="(!isOffline && isOn) || undefined"
           :data-mode="headerMode || undefined"
           :disabled="isOffline"
-          :aria-pressed="isOn"
-          :aria-label="`${isOn ? '关闭' : '开启'}${device.name}`"
+          :aria-pressed="isOffline ? undefined : isOn"
+          :aria-label="device.name + (isOffline ? '，状态待确认' : isOn ? '，已开启' : '，已关闭')"
           @click="devicesStore.toggleDevicePower(alias)"
         >
           <MdiIcon :path="mdiPower" :size="18" />
-          <span class="header-power-label">{{ isOn ? '已开启' : '已关闭' }}</span>
+          <span class="header-power-label">{{ isOffline ? '状态待确认' : isOn ? '已开启' : '已关闭' }}</span>
         </button>
 
         <button
@@ -294,6 +297,7 @@ function goBack(): void {
       <SensorDetailPanel
         v-else-if="device.type === 'sensor' || device.type === 'binary_sensor'"
         :device="device as SensorDevice | BinarySensorDevice"
+        :offline="isOffline"
       />
       <EventDetailPanel
         v-else-if="device.type === 'event'"
@@ -756,4 +760,16 @@ function goBack(): void {
   justify-content: flex-end;
   gap: var(--space-2);
 }
+
+.detail-page :deep(.control-hero) {
+  background: radial-gradient(ellipse at 16% 0%, #324b60, transparent 64%), linear-gradient(124deg,#162433,#101b29);
+  border: 1px solid #ffffff14;
+  color: #f7faff;
+  overflow: hidden;
+}
+.detail-page :deep(.control-hero .hero-info) { padding: 0 18px; gap: 18px; }
+.detail-page :deep(.control-hero .hero-sub) { color: #c0cfde; font-size: 14px; }
+.detail-page :deep(.control-hero .hero-power-btn) { max-width: 265px; }
+.detail-page :deep(.control-hero .hero-power-btn:not([data-on])) { background: #ffffff12; color: white; border-color: #ffffff45; }
+.detail-page :deep(.control-hero .hero-power-btn[data-on]) { background: #ffcf89; color: #392809; border-color: transparent; }
 </style>

@@ -19,18 +19,21 @@ export const useConnectionStore = defineStore('connection', () => {
   const haConnected = ref(true);
   const lastSnapshotAt = ref<string | null>(null);
   const usingCachedSnapshot = ref(false);
+  const awaitingSnapshot = ref(false);
+  const controlsBlocked = computed(() => awaitingSnapshot.value || usingCachedSnapshot.value || !haConnected.value);
   const wsReconnects = ref(0);
 
   const status = computed<ConnectionDisplayStatus>(() => {
-    if (wsStatus.value !== 'connected') return 'offline';
+    if (wsStatus.value !== 'connected' || awaitingSnapshot.value) return 'offline';
     if (!haConnected.value) return 'ha_offline';
     return 'connected';
   });
 
   function setWsStatus(next: WsConnectionStatus): void {
-    if (wsStatus.value === 'disconnected' && next === 'connected') {
+    if (next === 'connected' && awaitingSnapshot.value && lastSnapshotAt.value && !usingCachedSnapshot.value) {
       wsReconnects.value += 1;
     }
+    if (next !== 'connected') awaitingSnapshot.value = true;
     wsStatus.value = next;
   }
 
@@ -39,6 +42,7 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   function markLiveSnapshot(): void {
+    awaitingSnapshot.value = false;
     lastSnapshotAt.value = new Date().toISOString();
     usingCachedSnapshot.value = false;
   }
@@ -50,7 +54,7 @@ export const useConnectionStore = defineStore('connection', () => {
   ): void {
     try {
       const payload: CachedSnapshot = {
-        savedAt: new Date().toISOString(),
+        savedAt: lastSnapshotAt.value ?? new Date().toISOString(),
         haConnected: connected,
         rooms,
         devices,
@@ -92,6 +96,7 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   function reset(): void {
+    awaitingSnapshot.value = false;
     wsStatus.value = 'idle';
     haConnected.value = true;
     lastSnapshotAt.value = null;
@@ -100,6 +105,8 @@ export const useConnectionStore = defineStore('connection', () => {
   }
 
   return {
+    controlsBlocked,
+    awaitingSnapshot,
     wsStatus,
     haConnected,
     lastSnapshotAt,

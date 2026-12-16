@@ -113,6 +113,7 @@ export function applyOptimisticPatch(
       } else if (action === 'set_color_temp' && typeof params.color_temp_k === 'number') {
         l.on = true;
         l.color_temp_k = params.color_temp_k;
+        l.rgb = null;
       }
       return l;
     }
@@ -206,6 +207,12 @@ export const useDevicesStore = defineStore('devices', () => {
   let removeSeq = 0;
 
   const timersByAlias = new Map<string, DeviceTimers>();
+  // Keep server readings separate from slider previews and optimistic patches.
+  const confirmed = new Map<string, Device>();
+  function confirmedSnapshot(): Record<string, Device> {
+    return Object.fromEntries(confirmed);
+  }
+
   const dragsByAlias = new Map<string, DragState>();
   const requestIndex = new Map<string, string>();
 
@@ -270,9 +277,18 @@ export const useDevicesStore = defineStore('devices', () => {
     timersByAlias.clear();
   }
 
+  // Only a matching receipt AND a device update can confirm a batch item.
+  const confirmations = new Map<string, (device?: Device) => void>();
+
+  function finishConfirmation(id: string, device?: Device): void {
+    confirmations.get(id)?.(device);
+    confirmations.delete(id);
+  }
+
   function deleteRequestMappingForAlias(alias: string): void {
     const rt = runtime.value[alias];
     if (rt?.requestId) {
+      finishConfirmation(rt.requestId);
       requestIndex.delete(rt.requestId);
     }
   }
@@ -286,9 +302,12 @@ export const useDevicesStore = defineStore('devices', () => {
   }
 
   function settleToIdle(alias: string): void {
+    const rt = runtime.value[alias];
+    if (rt?.requestId && rt.deviceUpdateReceived && rt.actionOkReceived) {
+      finishConfirmation(rt.requestId, byAlias.value[alias]);
+    }
     clearActionTimers(alias);
     deleteRequestMappingForAlias(alias);
-    const rt = runtime.value[alias];
     if (!rt) return;
     rt.pending = false;
     rt.requestId = null;
@@ -318,9 +337,10 @@ export const useDevicesStore = defineStore('devices', () => {
     options: { variant?: ToastVariant; flash?: boolean } = {},
   ): void {
     const rt = runtime.value[alias];
-    const snapshot = rt?.snapshotBefore ?? null;
+    const hadUpdate = rt?.deviceUpdateReceived;
+    const snapshot = confirmed.get(alias) ?? rt?.snapshotBefore;
     settleToIdle(alias);
-    if (snapshot) {
+    if (snapshot && !hadUpdate) {
       byAlias.value[alias] = cloneDevice(snapshot);
     }
     if (options.flash !== false) {
@@ -338,9 +358,9 @@ export const useDevicesStore = defineStore('devices', () => {
     const connection = useConnectionStore();
     if (!device) return true;
     if (isExternalDriverDevice(device)) {
-      return !device.available || connection.wsStatus === 'disconnected';
+      return !device.available || connection.awaitingSnapshot || connection.usingCachedSnapshot;
     }
-    return !device.available || !connection.haConnected;
+    return !device.available || connection.controlsBlocked;
   }
 
   function isDevicePending(alias: string): boolean {
@@ -361,14 +381,17 @@ export const useDevicesStore = defineStore('devices', () => {
 
   function applySnapshot(devices: Record<string, Device>): void {
     clearAllTimers();
+    for (const id of confirmations.keys()) finishConfirmation(id);
     requestIndex.clear();
     dragsByAlias.clear();
+    confirmed.clear();
     runtime.value = {};
 
     const nextMap: Record<string, Device> = {};
     for (const [alias, dev] of Object.entries(devices)) {
       const cloned = cloneDevice(dev);
       nextMap[alias] = cloned;
+      confirmed.set(alias, cloned);
       recordClimateMemory(cloned);
     }
     byAlias.value = nextMap;
@@ -376,14 +399,16 @@ export const useDevicesStore = defineStore('devices', () => {
 
   function applyDeviceUpdate(alias: string, incoming: Device): void {
     const cloned = cloneDevice(incoming);
+    confirmed.set(alias, cloned);
     recordClimateMemory(cloned);
 
     const drag = dragsByAlias.get(alias);
-    if (drag?.active) {
+    if (drag?.active && cloned.available) {
       drag.bufferedUpdate = cloned;
       return;
     }
 
+    if (!cloned.available) dragsByAlias.delete(alias);
     byAlias.value[alias] = cloned;
     const rt = runtime.value[alias];
     if (!rt?.pending) return;
@@ -408,6 +433,7 @@ export const useDevicesStore = defineStore('devices', () => {
       return;
     }
     const cloned = cloneDevice(incoming);
+    confirmed.set(alias, cloned);
     recordClimateMemory(cloned);
     byAlias.value[alias] = cloned;
   }
@@ -421,6 +447,7 @@ export const useDevicesStore = defineStore('devices', () => {
     timersByAlias.delete(alias);
     deleteRequestMappingForAlias(alias);
     dragsByAlias.delete(alias);
+    confirmed.delete(alias);
     delete runtime.value[alias];
     delete lastClimateMode.value[alias];
     const existed = alias in byAlias.value;
@@ -432,14 +459,21 @@ export const useDevicesStore = defineStore('devices', () => {
     }
   }
 
-  function handleConnectionChange(haConnected: boolean): void {
+  function cancelPending(alias: string): void {
+    const rt = runtime.value[alias];
+    if (!rt?.pending) return;
+    if (!rt.deviceUpdateReceived && rt.snapshotBefore) byAlias.value[alias] = confirmed.get(alias) ?? rt.snapshotBefore;
+    settleToIdle(alias);
+  }
+
+  function handleConnectionChange(haConnected: boolean, transportLost = false): void {
     if (haConnected) return;
-    for (const alias of Object.keys(runtime.value)) {
+    for (const alias of new Set([...Object.keys(runtime.value), ...dragsByAlias.keys()])) {
       const dev = byAlias.value[alias];
-      if (dev && isExternalDriverDevice(dev)) continue;
-      if (runtime.value[alias]?.pending) {
-        settleToIdle(alias);
-      }
+      if (!transportLost && dev && isExternalDriverDevice(dev)) continue;
+      const reading = confirmed.get(alias);
+      if (dragsByAlias.delete(alias) && reading) byAlias.value[alias] = reading;
+      cancelPending(alias);
     }
   }
 
@@ -453,7 +487,7 @@ export const useDevicesStore = defineStore('devices', () => {
 
   function previewDragState(alias: string, patch: Partial<Device>): void {
     const existing = byAlias.value[alias];
-    if (!existing) return;
+    if (!existing || isDeviceOffline(alias)) return;
     byAlias.value[alias] = {
       ...existing,
       ...patch,
@@ -468,17 +502,10 @@ export const useDevicesStore = defineStore('devices', () => {
     drag.bufferedUpdate = null;
     dragsByAlias.delete(alias);
 
-    if (buffered && !runtime.value[alias]?.pending) {
-      byAlias.value[alias] = cloneDevice(buffered);
-    }
+    if (buffered) applyDeviceUpdate(alias, buffered);
   }
 
   function handleActionResult(msg: WsActionResultMessage): void {
-    if (msg.superseded) {
-      if (msg.request_id) requestIndex.delete(msg.request_id);
-      return;
-    }
-
     if (!msg.request_id) return;
     const alias = requestIndex.get(msg.request_id);
     if (!alias) return;
@@ -492,6 +519,10 @@ export const useDevicesStore = defineStore('devices', () => {
     clearActionTimers(alias);
     requestIndex.delete(msg.request_id);
 
+    if (msg.superseded) {
+      cancelPending(alias);
+      return;
+    }
     if (msg.ok) {
       rt.actionOkReceived = true;
       if (rt.deviceUpdateReceived) {
@@ -501,7 +532,8 @@ export const useDevicesStore = defineStore('devices', () => {
       const t = ensureTimers(alias);
       t.settleTimer = setTimeout(() => {
         if (runtime.value[alias]?.requestId === msg.request_id) {
-          settleToIdle(alias);
+          cancelPending(alias);
+          useUiStore().pushToast('未收到设备状态，已恢复上次读数', 'warning');
         }
       }, SETTLE_TIMEOUT_MS);
       return;
@@ -519,19 +551,32 @@ export const useDevicesStore = defineStore('devices', () => {
     rollbackWithError(alias, friendly);
   }
 
+  function dispatchAndConfirm(alias: string, action: string, params: Record<string, unknown>): Promise<Device | undefined> {
+    return new Promise((resolve) => {
+      void dispatchAction(alias, action, params, resolve).catch(() => resolve(undefined));
+    });
+  }
+
   async function dispatchAction(
     alias: string,
     action: string,
     params: Record<string, unknown> = {},
+    confirm?: (device?: Device) => void,
   ): Promise<{ accepted: boolean; requestId: string | null }> {
     const current = byAlias.value[alias];
-    if (!current || isDeviceOffline(alias)) {
+    const cutsComputerPower = alias === 'gaming_room.pc_socket' &&
+      (action === 'turn_off' || (action === 'toggle' && current && 'on' in current && current.on));
+    if (!current || isDeviceOffline(alias) ||
+      (cutsComputerPower && !window.confirm('关闭电脑插座会直接断电。确认电脑已关机？'))) {
+      confirm?.();
       return { accepted: false, requestId: null };
     }
 
     const rt = ensureRuntime(alias);
-    const snapshotToKeep =
-      rt.pending && rt.snapshotBefore ? rt.snapshotBefore : cloneDevice(current);
+    const snapshotToKeep = confirmed.get(alias) ?? cloneDevice(current);
+    // A reading buffered before this command cannot confirm it.
+    const drag = dragsByAlias.get(alias);
+    if (drag) drag.bufferedUpdate = null;
 
     clearActionTimers(alias);
     deleteRequestMappingForAlias(alias);
@@ -548,6 +593,7 @@ export const useDevicesStore = defineStore('devices', () => {
     rt.actionOkReceived = false;
     rt.deviceUpdateReceived = false;
     requestIndex.set(requestId, alias);
+    if (confirm) confirmations.set(requestId, confirm);
 
     const t = ensureTimers(alias);
     t.timeoutTimer = setTimeout(() => {
@@ -634,34 +680,48 @@ export const useDevicesStore = defineStore('devices', () => {
     return Promise.resolve({ accepted: false, requestId: null });
   }
 
+  // REST metadata replies can arrive after another panel changed the device.
+  // Never replace live readings or resurrect a removed device with that reply.
+  function mergeMetadata(updated: Device, keys: (keyof Device)[]): void {
+    const alias = updated.alias;
+    const current = byAlias.value[alias];
+    if (!current) return;
+    const patch = Object.fromEntries(keys.map(key => [key, updated[key]]));
+    byAlias.value[alias] = { ...current, ...patch };
+    const reading = confirmed.get(alias);
+    if (reading) confirmed.set(alias, { ...reading, ...patch });
+    const drag = dragsByAlias.get(alias);
+    if (drag?.bufferedUpdate) drag.bufferedUpdate = { ...drag.bufferedUpdate, ...patch };
+  }
+
   async function renameDevice(alias: string, name: string | null): Promise<Device> {
     const updated = await apiRenameDevice(alias, name);
-    byAlias.value[alias] = cloneDevice(updated);
+    mergeMetadata(updated, ['name', 'name_overridden']);
     return updated;
   }
 
   async function moveDeviceRoom(alias: string, room: string | null): Promise<Device> {
     const updated = await apiMoveDeviceRoom(alias, room);
-    byAlias.value[alias] = cloneDevice(updated);
+    mergeMetadata(updated, ['room', 'room_overridden']);
     return updated;
   }
 
   async function setDeviceDisplay(alias: string, displayAs: DisplayAs | null): Promise<Device> {
     const updated = await apiSetDeviceDisplay(alias, displayAs);
-    byAlias.value[alias] = cloneDevice(updated);
+    mergeMetadata(updated, ['display_as', 'display_overridden']);
     return updated;
   }
 
   async function setDeviceFavorite(alias: string, favorite: boolean | null): Promise<Device> {
     const updated = await apiSetDeviceFavorite(alias, favorite);
-    byAlias.value[alias] = cloneDevice(updated);
+    mergeMetadata(updated, ['favorite', 'favorite_order']);
     return updated;
   }
 
   async function reorderFavoriteDevices(aliases: string[]): Promise<Device[]> {
     const updatedList = await apiReorderFavoriteDevices(aliases);
     for (const dev of updatedList) {
-      byAlias.value[dev.alias] = cloneDevice(dev);
+      mergeMetadata(dev, ['favorite', 'favorite_order']);
     }
     return updatedList;
   }
@@ -673,8 +733,10 @@ export const useDevicesStore = defineStore('devices', () => {
 
   function reset(): void {
     clearAllTimers();
+    for (const id of confirmations.keys()) finishConfirmation(id);
     requestIndex.clear();
     dragsByAlias.clear();
+    confirmed.clear();
     byAlias.value = {};
     runtime.value = {};
     lastClimateMode.value = {};
@@ -692,6 +754,7 @@ export const useDevicesStore = defineStore('devices', () => {
     isDevicePending,
     hasDeviceErrorFlash,
     getDisplayDevice,
+    confirmedSnapshot,
     applySnapshot,
     applyDeviceUpdate,
     applyDeviceAdded,
@@ -700,6 +763,7 @@ export const useDevicesStore = defineStore('devices', () => {
     beginDrag,
     previewDragState,
     endDrag,
+    dispatchAndConfirm,
     dispatchAction,
     handleActionResult,
     toggleDevicePower,

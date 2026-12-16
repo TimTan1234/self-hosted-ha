@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type LocationQueryRaw, type RouteRecordRaw } from 'vue-router';
+import { opensDeviceDrawer } from './deviceDrawer';
 import { getToken, setToken } from '@/api/auth';
 import { startSession } from '@/api/session';
 import { useAssistantStore } from '@/stores/assistant';
@@ -31,6 +32,12 @@ const routes: RouteRecordRaw[] = [
     name: 'room',
     component: () => import('@/views/RoomView.vue'),
     meta: { nav: 'room', title: '房间 · 家' },
+  },
+  {
+    path: '/insights',
+    name: 'insights',
+    component: () => import('@/views/InsightsView.vue'),
+    meta: { nav: 'insights', title: '环境与能源 · 家' },
   },
   {
     path: '/device/:alias',
@@ -87,7 +94,8 @@ routes.push({
 export const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior(to, _from, savedPosition) {
+  scrollBehavior(to, from, savedPosition) {
+    if (opensDeviceDrawer(to, from)) return false;
     if (savedPosition) {
       return savedPosition;
     }
@@ -157,7 +165,8 @@ router.beforeEach((to) => {
   return true;
 });
 
-router.afterEach((to, from) => {
+router.afterEach((to, from, failure) => {
+  if (failure) return;
   if (typeof document !== 'undefined' && typeof to.meta.title === 'string') {
     document.title = to.meta.title;
   }

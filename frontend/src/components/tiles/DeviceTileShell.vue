@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue';
+import { useConnectionStore } from '@/stores/connection';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { TILE_CHILD_SUMMARY_KEY } from '@/utils/deviceGroups';
 
@@ -36,17 +37,19 @@ const emit = defineEmits<{
   open: [];
 }>();
 
+const connection = useConnectionStore();
+const uncertain = computed(() => connection.controlsBlocked &&
+  (props.offline || !['ev_charger', 'vehicle'].includes(props.deviceType) || connection.awaitingSnapshot || connection.usingCachedSnapshot));
 const childSummary = inject(TILE_CHILD_SUMMARY_KEY, null);
 
 const fullStatusText = computed(() => {
+  if (uncertain.value) return '等待状态同步';
   const badges = childSummary?.value ?? [];
   if (!badges.length || props.offline || props.pending || props.errorFlash) {
     return props.statusText;
   }
   return `${props.statusText} · ${badges.join(' · ')}`;
 });
-
-const openAriaLabel = computed(() => `${props.name}，${fullStatusText.value}，进入控制详情`);
 </script>
 
 <template>
@@ -54,11 +57,11 @@ const openAriaLabel = computed(() => `${props.name}，${fullStatusText.value}，
     class="tile"
     :class="{ 'tile-wide': wide }"
     :data-type="deviceType"
-    :data-on="active ? 'true' : 'false'"
+    :data-on="!uncertain && active ? 'true' : 'false'"
     :data-moving="moving ? 'true' : 'false'"
     :data-mode="modeAttr || undefined"
     :data-pending="pending ? 'true' : 'false'"
-    :data-disabled="offline ? 'true' : 'false'"
+    :data-disabled="uncertain || offline ? 'true' : 'false'"
     :data-error="errorFlash ? 'true' : 'false'"
     :style="tileStyle"
   >
@@ -69,7 +72,8 @@ const openAriaLabel = computed(() => `${props.name}，${fullStatusText.value}，
         </slot>
       </span>
       <div class="tile-corner">
-        <span v-if="pending" class="state-badge" data-kind="pending">同步中</span>
+        <span v-if="uncertain" class="state-badge" data-kind="pending">待确认</span>
+        <span v-else-if="pending" class="state-badge" data-kind="pending">同步中</span>
         <span v-else-if="errorFlash" class="state-badge" data-kind="error">失败</span>
         <span v-else-if="offline" class="state-badge" data-kind="offline">离线</span>
         <span v-else-if="readOnly" class="state-badge" data-kind="readonly">只读</span>
@@ -81,11 +85,11 @@ const openAriaLabel = computed(() => `${props.name}，${fullStatusText.value}，
       <button
         type="button"
         class="tile-open-btn"
-        :aria-label="openAriaLabel"
         @click="emit('open')"
       >
-        <span class="tile-name">{{ name }}</span>
+        <span class="tile-name">{{ name }}<span class="sr-only">，</span></span>
         <span class="tile-status tabular-nums">{{ fullStatusText }}</span>
+        <span class="sr-only">进入控制详情</span>
       </button>
       <slot name="below-status" />
     </div>

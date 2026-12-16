@@ -12,6 +12,7 @@ import {
 const props = withDefaults(
   defineProps<{
     on: boolean;
+    offline?: boolean;
     brightness: number | null;
     colorTempK: number | null;
     rgb?: [number, number, number] | null;
@@ -90,6 +91,7 @@ const diodeOpacity = computed(() => (props.on ? Math.max(0.45, 0.35 + lum.value 
 const fixtureMeta = computed(() => getLightFixtureMeta(localFixture.value));
 
 const caption = computed(() => {
+  if (props.offline) return fixtureMeta.value.caption + ' · 离线';
   if (!props.on) return `${fixtureMeta.value.caption} · 已关闭`;
   if (props.rgb && props.rgb.length === 3) return `${fixtureMeta.value.caption} · 彩光模式`;
   if (props.colorTempK !== null) {
@@ -106,7 +108,7 @@ const caption = computed(() => {
       type="button"
       class="hw-model-btn"
       :aria-expanded="pickerOpen"
-      aria-label="更换灯具模型"
+      :aria-label="fixtureMeta.label + '，更换灯具模型'"
       @click="pickerOpen = !pickerOpen"
     >
       <MdiIcon :path="mdiTuneVariant" :size="15" />
@@ -438,7 +440,13 @@ const caption = computed(() => {
             <rect x="44" y="42" width="232" height="140" :fill="`url(#${uid}-cone-feather)`" />
           </mask>
         </defs>
-        <rect x="64" y="14" width="192" height="2" rx="1" fill="#322c27" />
+        <defs>
+          <linearGradient :id="uid+'-rim'" x2="1" y2=".12">
+            <stop stop-color="#61707b"/><stop offset=".35" stop-color="#ced8d9"/>
+            <stop offset=".82" stop-color="#88979f"/><stop offset="1" stop-color="#536876"/>
+          </linearGradient>
+        </defs>
+        <path d="M48 16H272" stroke="#8494a1" stroke-opacity=".48" stroke-width="2"/>
         <ellipse
           cx="160"
           cy="70"
@@ -455,12 +463,10 @@ const caption = computed(() => {
         />
         <ellipse cx="160" cy="174" rx="94" ry="11" :fill="rgbStr(rgb)" :opacity="floorOpacity" />
         <path
-          d="M104 26 L216 26 L222 38 C222 41 218 44 212 44 L108 44 C102 44 98 41 98 38 Z"
-          fill="#2a2520"
-          stroke="#534a41"
-          stroke-width="1"
+          d="M93 16H227L233 38Q233 47 160 49Q87 47 87 38Z"
+          :fill="'url(#'+uid+'-rim)'"
         />
-        <ellipse cx="160" cy="43" rx="52" ry="7.5" :fill="rgbStr(activeCore)" />
+        <ellipse cx="160" cy="43" rx="67" ry="9" :fill="on ? rgbStr(activeCore) : '#95a0ab'" />
         <path
           d="M104 42 C122 46, 198 46, 216 42"
           fill="none"
@@ -517,8 +523,8 @@ const caption = computed(() => {
   justify-content: center;
   height: 204px;
   border-radius: var(--radius-md);
-  background: radial-gradient(circle at 50% 24%, #24201c 0%, #141210 100%);
-  border: 1px solid #2e2924;
+  background: radial-gradient(circle at 50% 24%, #253441 0%, #0f151c 100%);
+  border: 1px solid #34424d;
   overflow: hidden;
 }
 
@@ -621,6 +627,12 @@ const caption = computed(() => {
 .hw-picker-reset {
   border-style: dashed;
   color: var(--color-ink-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  svg [opacity] { transition: opacity 160ms ease-out; }
+  svg stop { transition: stop-color 160ms linear, stop-opacity 160ms ease-out; }
+  svg [stroke] { transition: stroke 150ms linear; }
 }
 
 @media (prefers-reduced-motion: reduce) {

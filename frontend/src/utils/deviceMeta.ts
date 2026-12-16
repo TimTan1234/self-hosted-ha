@@ -2,6 +2,13 @@ import {
   mdiAirPurifier,
   mdiAirPurifierOff,
   mdiBalcony,
+  mdiBed,
+  mdiBedOutline,
+  mdiController,
+  mdiPower,
+  mdiSilverwareForkKnife,
+  mdiSofa,
+  mdiTree,
   mdiBattery,
   mdiCarElectricOutline,
   mdiCeilingLight,
@@ -119,6 +126,13 @@ const MDI_NAME_MAP: Record<string, string> = {
   'mdi:thermometer': mdiThermometer,
   'mdi:water-percent': mdiWaterPercent,
   'mdi:balcony': mdiBalcony,
+  'mdi:bed': mdiBed,
+  'mdi:bed-outline': mdiBedOutline,
+  'mdi:controller': mdiController,
+  'mdi:power': mdiPower,
+  'mdi:silverware-fork-knife': mdiSilverwareForkKnife,
+  'mdi:sofa': mdiSofa,
+  'mdi:tree': mdiTree,
   'mdi:battery': mdiBattery,
   'mdi:motion-sensor': mdiMotionSensor,
   'mdi:door-open': mdiDoorOpen,
@@ -301,8 +315,9 @@ export function formatVisualToggleLabel(visualType: string, on: boolean): string
 }
 
 export function isAirPurifierDevice(
-  device: Pick<Device, 'alias' | 'name' | 'icon' | 'options' | 'display_as'>,
+  device: Pick<Device, 'alias' | 'name' | 'icon' | 'options' | 'display_as' | 'type'>,
 ): boolean {
+  if (device.type !== 'switch' && device.type !== 'fan') return false;
   if (device.display_as != null) {
     return device.display_as === 'purifier';
   }

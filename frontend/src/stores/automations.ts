@@ -7,6 +7,7 @@ import {
   runAutomation,
 } from '@/api/http';
 import type { AutomationRule, AutomationRunResponse, WsAutomationMessage } from '@/api/types';
+import { useConnectionStore } from './connection';
 import { useUiStore } from './ui';
 
 export const useAutomationsStore = defineStore('automations', () => {
@@ -79,7 +80,7 @@ export const useAutomationsStore = defineStore('automations', () => {
 
   async function runNow(name: string): Promise<AutomationRunResponse | null> {
     const ui = useUiStore();
-    if (running.value[name]) return null;
+    if (useConnectionStore().controlsBlocked || running.value[name]) return null;
     running.value = { ...running.value, [name]: true };
     try {
       const res = await runAutomation(name);

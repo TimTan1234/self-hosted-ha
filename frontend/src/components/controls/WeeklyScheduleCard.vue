@@ -14,6 +14,7 @@ import MdiIcon from '@/components/MdiIcon.vue';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useDevicesStore } from '@/stores/devices';
 import { useScenesStore } from '@/stores/scenes';
+import { useConnectionStore } from '@/stores/connection';
 import { useSchedulesStore } from '@/stores/schedules';
 import {
   formatScheduleDays,
@@ -31,6 +32,7 @@ const ScheduleEditorDialog = defineAsyncComponent(
 
 const devicesStore = useDevicesStore();
 const scenesStore = useScenesStore();
+const connection = useConnectionStore();
 const schedulesStore = useSchedulesStore();
 
 const editorOpen = ref(false);
@@ -216,7 +218,7 @@ onMounted(() => {
           <button
             type="button"
             class="action-pill"
-            :disabled="Boolean(schedulesStore.running[item.id])"
+            :disabled="Boolean(connection.controlsBlocked || schedulesStore.running[item.id])"
             :aria-label="`立即执行定时 ${item.name}`"
             @click="pendingRunSchedule = item"
           >
@@ -275,7 +277,7 @@ onMounted(() => {
           >
             取消
           </button>
-          <button type="button" class="primary-confirm-btn" @click="confirmRunNow">
+          <button type="button" class="primary-confirm-btn" :disabled="connection.controlsBlocked" @click="confirmRunNow">
             确认执行
           </button>
         </div>

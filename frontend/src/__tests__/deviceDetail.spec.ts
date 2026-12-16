@@ -63,6 +63,60 @@ describe('Detail panels capability rendering', () => {
     expect(w.text()).toContain('45%');
   });
 
+  it('discards unconfirmed RGB on disconnect or a change of lamp', async () => {
+    const device: LightDevice = {
+      alias: 'r.strip', name: '灯带', room: 'r', type: 'light', favorite: false,
+      icon: null, options: {}, actions: ['turn_on', 'turn_off'], available: true,
+      last_changed: null, pending: false, on: true, brightness: 65,
+      color_temp_k: null, rgb: [21, 22, 23], min_color_temp_k: null,
+      max_color_temp_k: null, color_modes: ['rgb'],
+    };
+    const send = vi.spyOn(useDevicesStore(), 'dispatchAction');
+    const w = mount(LightDetailPanel, { props: { device, offline: false } });
+    const picker = w.get('input[type=color]');
+    await picker.setValue('#ff0000');
+    expect(w.text()).toContain('颜色预览');
+    await w.setProps({ offline: true });
+    expect(w.find('.draft-actions').exists()).toBe(false);
+    await w.setProps({ offline: false });
+    await picker.setValue('#00ff00');
+    expect(w.text()).toContain('颜色预览');
+    await w.setProps({ device: { ...device, alias: 'r.other' } });
+    expect(w.find('.draft-actions').exists()).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('keeps energy history opt-out and hides an offline meter reading', () => {
+    const device: SensorDevice = {
+      alias: 'r.energy', name: '用电', room: 'r', type: 'sensor', favorite: false,
+      icon: null, options: { history: false }, actions: [], available: false,
+      last_changed: null, pending: false, unit: 'kWh', value: 42, device_class: 'energy',
+    };
+    const w = mount(SensorDetailPanel, { props: { device, offline: true } });
+    expect(w.text()).toContain('暂无实时读数');
+    expect(w.text()).not.toContain('42');
+    expect(w.findComponent({ name: 'AsyncComponentWrapper' }).exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('fine tuning respects the lamp limits and never sends while disabled', async () => {
+    const w = mount(TickSlider, { props: {
+      label: '色温', min: 2200, max: 6535, modelValue: 6500, displayValue: '6500K', fineStep: 100,
+    } });
+    const plus = w.get('[aria-label="提高色温"]');
+    const minus = w.get('[aria-label="降低色温"]');
+    await plus.trigger('click');
+    await w.setProps({ modelValue: 6535 });
+    expect(plus.attributes('disabled')).toBeDefined();
+    await w.setProps({ modelValue: 2250 });
+    await minus.trigger('click');
+    await w.setProps({ disabled: true });
+    await plus.trigger('click');
+    expect(w.emitted('send')).toEqual([[6535], [2200]]);
+    w.unmount();
+  });
+
   it('CoverDetailPanel hides position slider when position is null or set_position unsupported', () => {
     const basicCover: CoverDevice = {
       alias: 'c.basic',

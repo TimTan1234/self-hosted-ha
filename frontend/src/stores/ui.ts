@@ -114,12 +114,16 @@ export function syncThemeColorMeta(): void {
   const root = document.documentElement;
   const themeAttr = root.dataset.theme;
   const night = root.dataset.circadian === 'night';
-  const darkHex = night ? '#110F0D' : '#151311';
-  const lightHex = '#F3EFE7';
+  const wide = window.matchMedia?.('(min-width: 960px)').matches;
+  const darkHex = night ? '#10171d' : wide ? '#161c21' : '#151311';
+  const lightHex = night ? '#EAE3D5' : wide ? '#f1f4f6' : '#F3EFE7';
   const lightMeta = document.querySelector('meta[name="theme-color"][media*="light"]');
   const darkMeta = document.querySelector('meta[name="theme-color"][media*="dark"]');
 
-  if (themeAttr === 'light') {
+  if (night && root.dataset.kiosk === 'true') {
+    lightMeta?.setAttribute('content', '#0d1217');
+    darkMeta?.setAttribute('content', '#0d1217');
+  } else if (themeAttr === 'light') {
     lightMeta?.setAttribute('content', lightHex);
     darkMeta?.setAttribute('content', lightHex);
   } else if (themeAttr === 'dark') {
@@ -158,6 +162,7 @@ export function applyKioskToDom(active: boolean): void {
   } else {
     delete document.documentElement.dataset.kiosk;
   }
+  syncThemeColorMeta();
 }
 
 let toastSeq = 0;
@@ -176,7 +181,12 @@ export const useUiStore = defineStore('ui', () => {
   const pwaNeedRefresh = ref(false);
   const pwaUpdateHandler = ref<(() => Promise<void> | void) | null>(null);
 
-  const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const toastTimers = new Map<string, {
+    timer?: ReturnType<typeof setTimeout>;
+    remaining: number;
+    started: number;
+    holds: Set<string>;
+  }>();
 
   function setTheme(next: ThemePreference): void {
     theme.value = next;
@@ -190,10 +200,9 @@ export const useUiStore = defineStore('ui', () => {
     applyCircadianToDom(night);
   }
 
-  function setNightPreview(enabled: boolean): void {
+  function setNightPreview(enabled: boolean | null): void {
     nightOverride.value = enabled;
-    isNight.value = enabled;
-    applyCircadianToDom(enabled);
+    refreshCircadian();
   }
 
   function setKiosk(active: boolean, roomId: string | null = null): void {
@@ -251,13 +260,37 @@ export const useUiStore = defineStore('ui', () => {
     }
   }
 
+  function clearToastTimer(id: string): void {
+    clearTimeout(toastTimers.get(id)?.timer);
+    toastTimers.delete(id);
+  }
+
   function dismissToast(id: string): void {
-    const timer = toastTimers.get(id);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      toastTimers.delete(id);
+    clearToastTimer(id);
+    toasts.value = toasts.value.filter(t => t.id !== id);
+  }
+
+  function scheduleToast(id: string): void {
+    const clock = toastTimers.get(id);
+    if (!clock || clock.holds.size || clock.timer !== undefined) return;
+    clock.started = Date.now();
+    clock.timer = setTimeout(() => dismissToast(id), clock.remaining);
+  }
+
+  function holdToast(id: string, reason: 'hover' | 'focus' | 'details', hold: boolean): void {
+    const clock = toastTimers.get(id);
+    if (!clock) return;
+    if (hold) {
+      clock.holds.add(reason);
+      if (clock.timer !== undefined) {
+        clearTimeout(clock.timer);
+        clock.timer = undefined;
+        clock.remaining = Math.max(0, clock.remaining - (Date.now() - clock.started));
+      }
+    } else {
+      clock.holds.delete(reason);
+      scheduleToast(id);
     }
-    toasts.value = toasts.value.filter((t) => t.id !== id);
   }
 
   function pushToast(
@@ -275,21 +308,13 @@ export const useUiStore = defineStore('ui', () => {
       createdAt: Date.now(),
     };
     const nextToasts = [item, ...toasts.value];
-    for (const evicted of nextToasts.slice(5)) {
-      const evictedTimer = toastTimers.get(evicted.id);
-      if (evictedTimer !== undefined) {
-        clearTimeout(evictedTimer);
-        toastTimers.delete(evicted.id);
-      }
-    }
+    for (const evicted of nextToasts.slice(5)) clearToastTimer(evicted.id);
     toasts.value = nextToasts.slice(0, 5);
 
     const ttl = options.durationMs ?? (options.items?.length ? 8000 : 4500);
     if (ttl > 0) {
-      const timer = setTimeout(() => {
-        dismissToast(id);
-      }, ttl);
-      toastTimers.set(id, timer);
+      toastTimers.set(id, { started: 0, remaining: ttl, holds: new Set() });
+      scheduleToast(id);
     }
     return id;
   }
@@ -322,17 +347,20 @@ export const useUiStore = defineStore('ui', () => {
     };
 
     window.addEventListener('storage', onStorage);
-    const interval = setInterval(() => refreshCircadian(), 60_000);
+    const updateClock = () => refreshCircadian();
+    document.addEventListener('visibilitychange', updateClock);
+    const interval = setInterval(updateClock, 60_000);
 
     return () => {
       window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', updateClock);
       clearInterval(interval);
     };
   }
 
   function reset(): void {
-    for (const timer of toastTimers.values()) {
-      clearTimeout(timer);
+    for (const clock of toastTimers.values()) {
+      clearTimeout(clock.timer);
     }
     toastTimers.clear();
     toasts.value = [];
@@ -362,6 +390,7 @@ export const useUiStore = defineStore('ui', () => {
     extractTokenNameFromSource,
     pushToast,
     dismissToast,
+    holdToast,
     setPwaUpdate,
     triggerPwaUpdate,
     setScreensaverActive,

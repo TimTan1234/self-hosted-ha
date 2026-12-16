@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { mdiDotsHorizontal } from '@mdi/js';
 import type { Scene } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
+import { useDevicesStore } from '@/stores/devices';
 import { useConnectionStore } from '@/stores/connection';
 import { useScenesStore } from '@/stores/scenes';
 import { useUiStore } from '@/stores/ui';
@@ -25,8 +26,12 @@ const connection = useConnectionStore();
 const ui = useUiStore();
 const dialogOpen = ref(false);
 
+const devices = useDevicesStore();
+const multipleRooms = computed(() => new Set(
+  props.scene.actions.map(a => devices.byAlias[a.device]?.room).filter(Boolean),
+).size > 1);
 const running = computed(() => scenesStore.isRunning(props.scene.id));
-const disabled = computed(() => running.value || !connection.haConnected);
+const disabled = computed(() => running.value || connection.controlsBlocked);
 
 watch(
   () => ui.screensaverActive,
@@ -54,6 +59,7 @@ async function runAndClose(): Promise<void> {
     >
       <MdiIcon :path="resolveSceneIcon(scene.icon)" :size="18" />
       <span>{{ running ? '执行中…' : scene.name }}</span>
+      <span v-if="multipleRooms && !running" class="scope">跨房间</span>
       <span v-if="scene.auto?.enabled && !running" class="scene-chip-auto">自动</span>
     </button>
 
@@ -79,6 +85,7 @@ async function runAndClose(): Promise<void> {
 </template>
 
 <style scoped>
+.scope { font-size: 13px; color: var(--color-ink-muted); }
 .scene-chip-group {
   display: inline-flex;
   align-items: stretch;

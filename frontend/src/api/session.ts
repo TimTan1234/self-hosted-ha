@@ -41,14 +41,16 @@ function clearCacheSaveTimer(): void {
 }
 
 function scheduleSnapshotCacheSave(): void {
-  clearCacheSaveTimer();
+  const connection = useConnectionStore();
+  if (connection.awaitingSnapshot || connection.usingCachedSnapshot) return;
+  connection.lastSnapshotAt = new Date().toISOString();
+  if (cacheSaveTimer !== null) return;
   cacheSaveTimer = setTimeout(() => {
     cacheSaveTimer = null;
-    const connection = useConnectionStore();
     const rooms = useRoomsStore();
     const devices = useDevicesStore();
-    if (Object.keys(devices.byAlias).length > 0) {
-      connection.saveSnapshotCache(devices.byAlias, rooms.rooms, connection.haConnected);
+    if (!connection.awaitingSnapshot && !connection.usingCachedSnapshot) {
+      connection.saveSnapshotCache(devices.confirmedSnapshot(), rooms.rooms, connection.haConnected);
     }
   }, 250);
 }
@@ -69,9 +71,9 @@ export function handleWsMessage(message: WsServerMessage): void {
     case 'snapshot': {
       clearCacheSaveTimer();
       connection.setHaConnected(message.ha_connected);
-      connection.markLiveSnapshot();
       rooms.setRooms(message.rooms);
       devices.applySnapshot(message.devices);
+      connection.markLiveSnapshot();
       discovery.applyWsSnapshot(message.discovery);
       scheduleSnapshotCacheSave();
       if (message.kiosk_layouts && typeof message.kiosk_layouts === 'object') {
@@ -181,6 +183,10 @@ export function hydrateOfflineSnapshot(): boolean {
   return true;
 }
 
+export function reconnectSession(): void {
+  wsClient?.reconnect();
+}
+
 export function startSession(token: string): void {
   const trimmed = token.trim();
   if (!trimmed) return;
@@ -199,8 +205,10 @@ export function startSession(token: string): void {
   hydrateOfflineSnapshot();
 
   wsClient = new HomeWsClient({
+    snapshotTimeoutMs: 12_000,
     onStatus: (status) => {
       connection.setWsStatus(status);
+      if (status === 'disconnected') devices.handleConnectionChange(false, true);
     },
     onMessage: handleWsMessage,
     onAuthFailed: () => {
@@ -231,7 +239,7 @@ export function startSession(token: string): void {
   activityFetchTimer = setTimeout(() => {
     activityFetchTimer = null;
     if (!sessionStartedToken) return;
-    if (!activity.loading && activity.items.length === 0) {
+    if (!activity.loading && !activity.loaded && !activity.error) {
       void activity.fetchActivity(50).catch(() => {});
     }
   }, 1000);

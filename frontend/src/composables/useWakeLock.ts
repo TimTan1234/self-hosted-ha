@@ -10,25 +10,47 @@ export function useWakeLock() {
   let acquiring = false;
   let sentinel: WakeLockSentinel | null = null;
   let listenerAttached = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryDelay = 2000;
+
+  function cancelRetry(): void {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+
+  // The OS can revoke a granted lock without hiding the page. Back off if
+  // grants are short-lived, but leave permission denials to a user gesture.
+  function onRelease(lock: WakeLockSentinel, since: number): void {
+    if (sentinel !== lock) return;
+    sentinel = null;
+    active.value = false;
+    if (!enabled || document.visibilityState !== 'visible') return;
+    if (Date.now() - since >= 60_000) retryDelay = 2000;
+    retryTimer = setTimeout(() => { void acquire(); }, retryDelay);
+    retryDelay = Math.min(60_000, retryDelay * 2);
+  }
 
   async function acquire(): Promise<boolean> {
     if (!supported.value || !enabled || acquiring || sentinel) return false;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
       return false;
     }
+    cancelRetry();
     acquiring = true;
     try {
       const obtained = await navigator.wakeLock.request('screen');
-      if (!enabled) {
+      if (!enabled || document.visibilityState !== 'visible') {
         await obtained.release().catch(() => {});
         return false;
       }
       sentinel = obtained;
+      const since = Date.now();
+      if (obtained.released) {
+        onRelease(obtained, since);
+        return false;
+      }
+      obtained.addEventListener('release', () => onRelease(obtained, since), { once: true });
       active.value = true;
-      sentinel.addEventListener('release', () => {
-        active.value = false;
-        sentinel = null;
-      });
       return true;
     } catch {
       active.value = false;
@@ -39,7 +61,11 @@ export function useWakeLock() {
   }
 
   function handleVisibilityChange(): void {
-    if (document.visibilityState === 'visible' && enabled && !sentinel) {
+    if (document.visibilityState !== 'visible') {
+      cancelRetry();
+      return;
+    }
+    if (enabled && !sentinel) {
       void acquire();
     }
   }
@@ -62,20 +88,17 @@ export function useWakeLock() {
 
   async function disable(): Promise<void> {
     enabled = false;
+    cancelRetry();
+    retryDelay = 2000;
     if (listenerAttached && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       document.removeEventListener('pointerdown', handleUserGesture);
       listenerAttached = false;
     }
-    if (sentinel) {
-      try {
-        await sentinel.release();
-      } catch {
-        // Ignore release errors
-      }
-      sentinel = null;
-    }
+    const previous = sentinel;
+    sentinel = null;
     active.value = false;
+    if (previous) await previous.release().catch(() => {});
   }
 
   onUnmounted(() => {

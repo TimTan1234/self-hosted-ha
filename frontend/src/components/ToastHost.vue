@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { mdiAlertCircleOutline, mdiCheckCircleOutline, mdiChevronDown, mdiClose } from '@mdi/js';
+import { mdiAlertCircleOutline, mdiCheckCircleOutline, mdiChevronDown, mdiClose, mdiInformationOutline } from '@mdi/js';
 import { useDevicesStore } from '@/stores/devices';
 import { useUiStore } from '@/stores/ui';
 import MdiIcon from './MdiIcon.vue';
@@ -23,6 +23,7 @@ watch(
 
 function toggleDetails(id: string): void {
   expanded.value[id] = !expanded.value[id];
+  ui.holdToast(id, 'details', expanded.value[id]);
 }
 
 function dismissToast(id: string): void {
@@ -36,6 +37,7 @@ function resolveDeviceName(alias: string | null): string {
 }
 
 function variantIcon(variant: string): string {
+  if (variant === 'info') return mdiInformationOutline;
   if (variant === 'success') return mdiCheckCircleOutline;
   return mdiAlertCircleOutline;
 }
@@ -47,6 +49,10 @@ function variantIcon(variant: string): string {
       v-for="toast in ui.toasts"
       :key="toast.id"
       class="toast-card"
+      @mouseenter="ui.holdToast(toast.id, 'hover', true)"
+      @mouseleave="ui.holdToast(toast.id, 'hover', false)"
+      @focusin="ui.holdToast(toast.id, 'focus', true)"
+      @focusout="ui.holdToast(toast.id, 'focus', false)"
       :data-variant="toast.variant"
       :role="toast.variant === 'error' ? 'alert' : 'status'"
       :aria-live="toast.variant === 'error' ? 'assertive' : 'polite'"
@@ -99,16 +105,22 @@ function variantIcon(variant: string): string {
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 6px 0 32px;
   pointer-events: none;
 }
 
 .toast-card {
   width: min(100%, 460px);
+  min-height: calc(var(--touch-min) + 2 * var(--space-2) + 2px);
+  flex-shrink: 0;
   pointer-events: auto;
   background: var(--color-surface-elevated);
   border: 1px solid color-mix(in srgb, var(--color-accent) 42%, var(--color-border));
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sheet);
+  box-shadow: var(--shadow-tile-active);
   padding: var(--space-2) var(--space-3);
 }
 
@@ -197,6 +209,9 @@ function variantIcon(variant: string): string {
 
 .toast-details {
   margin-top: var(--space-2);
+  max-height: min(24dvh, 240px);
+  overflow: auto;
+  overscroll-behavior: contain;
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-border);
   display: flex;
@@ -225,6 +240,9 @@ function variantIcon(variant: string): string {
   overflow-wrap: anywhere;
   text-align: right;
 }
+
+.toast-leave-active { pointer-events: none; }
+.toast-move { transition: transform var(--duration-base) var(--ease-out); }
 
 .toast-enter-active {
   transition:

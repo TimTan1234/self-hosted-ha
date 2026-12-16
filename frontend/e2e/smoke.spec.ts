@@ -97,11 +97,11 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
     // Open device secondary detail page via card body hit area (Mi Home logic)
     await page
       .getByRole('button', {
-        name: new RegExp(`^${escapeRegExp(favLight!.name)}，.*进入控制详情$`),
+        name: new RegExp(`^${escapeRegExp(favLight!.name)}[ ]*，.*进入控制详情$`),
       })
       .click();
     await page.waitForURL(`/device/${encodeURIComponent(favLight!.alias)}`);
-    await expect(page.locator('.hw-stage-light svg')).toBeVisible();
+    await expect(page.locator('.device-drawer .hw-stage-light svg')).toBeVisible();
 
     await page.getByRole('button', { name: '阅读 60%' }).click();
     await expect(page.locator('.hero-readout')).toContainText('60%');

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, ref, watch, onUnmounted } from 'vue';
+import { useRoute, useRouter, type RouteLocationNormalizedLoaded, type RouteLocationNormalized } from 'vue-router';
 import {
+  mdiChartAreaspline,
   mdiCogOutline,
   mdiCogSyncOutline,
   mdiCreation,
@@ -12,30 +13,75 @@ import {
   mdiRefresh,
   mdiWeatherNight,
   mdiWhiteBalanceSunny,
-  mdiWifi,
-  mdiWifiAlert,
-  mdiWifiOff,
 } from '@mdi/js';
 import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useUiStore } from '@/stores/ui';
 import MdiIcon from './MdiIcon.vue';
+import RecoveryNotice from './RecoveryNotice.vue';
 
-const route = useRoute();
+const props = defineProps<{ background?: RouteLocationNormalizedLoaded }>();
+const currentRoute = useRoute();
+const route = computed(() => props.background ?? currentRoute);
 const assistantStore = useAssistantStore();
 const connection = useConnectionStore();
 const ui = useUiStore();
 
-const hideChrome = computed(() => Boolean(route.meta.hideChrome));
+const hideChrome = computed(() => Boolean(route.value.meta.hideChrome));
 const hideTabbar = computed(
-  () => Boolean(route.meta.hideChrome || route.meta.hideTabbar || ui.kioskMode),
+  () => Boolean(route.value.meta.hideChrome || route.value.meta.hideTabbar || ui.kioskMode),
 );
 const showRail = computed(() => !hideChrome.value && !ui.kioskMode);
-const isKioskRoomView = computed(() => ui.kioskMode && route.name === 'room');
+const isKioskRoomView = computed(() => ui.kioskMode && route.value.name === 'room');
+
+const main = ref<HTMLElement>();
+const router = useRouter();
+const navigating = ref(false);
+let pending: RouteLocationNormalized | undefined;
+let delay: ReturnType<typeof setTimeout>;
+let entrance: Animation | undefined;
+function finish(to: RouteLocationNormalized) {
+  if (pending !== to) return;
+  clearTimeout(delay);
+  pending = undefined;
+  navigating.value = false;
+}
+const offStart = router.beforeEach(to => {
+  clearTimeout(delay);
+  pending = to;
+  delay = setTimeout(() => { navigating.value = true; }, 180);
+});
+const offEnd = router.afterEach(finish);
+const offError = router.onError((_error, to) => {
+  if (pending !== to) return;
+  finish(to);
+  ui.pushToast('页面加载失败，请检查连接后重试', 'error');
+});
+onUnmounted(() => {
+  clearTimeout(delay);
+  entrance?.cancel();
+  offStart();
+  offEnd();
+  offError();
+});
+
+// Observe the visible page, so opening a drawer leaves focus and scroll restoration to Dialog.
+watch(() => route.value.path, () => {
+  entrance?.cancel();
+  const el = main.value;
+  if (!el || hideChrome.value || ui.kioskMode) return;
+  if (document.activeElement?.matches('.rail-link:focus-visible, .tab-link:focus-visible')) {
+    el.focus({ preventScroll: true });
+  }
+  if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    entrance = el.animate?.([{ opacity: .65 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
+  }
+}, { flush: 'post' });
 
 const navItems = [
   { key: 'home', label: '首页', to: '/', icon: mdiHomeOutline },
   { key: 'room', label: '房间', to: '/room', icon: mdiFloorPlan },
+  { key: 'insights', label: '环境与能源', to: '/insights', icon: mdiChartAreaspline },
   { key: 'scenes', label: '场景', to: '/scenes', icon: mdiLightningBoltOutline },
   { key: 'automations', label: '自动化', to: '/automations', icon: mdiCogSyncOutline },
   { key: 'activity', label: '动态', to: '/activity', icon: mdiHistory },
@@ -43,34 +89,10 @@ const navItems = [
 ] as const;
 
 const connectionMeta = computed(() => {
-  switch (connection.status) {
-    case 'connected':
-      return {
-        label: '已连接',
-        icon: mdiWifi,
-        tone: 'ok',
-        banner: null,
-      };
-    case 'ha_offline':
-      return {
-        label: '中枢离线',
-        icon: mdiWifiAlert,
-        tone: 'warn',
-        banner: '中枢离线：后端暂未连接到 Home Assistant，所有设备控制已暂停',
-      };
-    default:
-      return {
-        label: '离线 · 数据可能已过期',
-        icon: mdiWifiOff,
-        tone: 'danger',
-        banner:
-          connection.wsStatus === 'disconnected'
-            ? connection.usingCachedSnapshot
-              ? '离线 · 数据可能已过期（当前显示上次保存的快照）'
-              : '离线 · 数据可能已过期，正在尝试重新连接后端'
-            : null,
-      };
-  }
+  if (connection.status === 'connected') return { label: '已连接', tone: 'ok' };
+  if (connection.status === 'ha_offline') return { label: '中枢离线', tone: 'warn' };
+  if (connection.wsStatus === 'connected') return { label: '同步中', tone: 'warn' };
+  return { label: '正在连接', tone: 'danger' };
 });
 const isDarkActive = computed(() => {
   if (ui.theme === 'dark') return true;
@@ -94,7 +116,7 @@ watch(
     if (next === prev) return;
     if (next === 'connected') statusAnnouncement.value = '家居中枢已重新连接';
     else if (next === 'ha_offline') statusAnnouncement.value = '智能家居中枢未连接';
-    else statusAnnouncement.value = '网络连接已断开，当前显示离线快照';
+    else statusAnnouncement.value = '设备状态同步中';
   },
 );
 </script>
@@ -107,34 +129,42 @@ watch(
       'has-tabbar': !hideTabbar,
       'has-fab': !hideChrome && !ui.kioskMode && assistantStore.enabled,
       'is-kiosk-room': isKioskRoomView,
+      'is-insights': route.name === 'insights',
     }"
   >
     <a class="skip-link" href="#main-content">跳到主内容</a>
     <span class="sr-only" role="status" aria-live="polite">{{ statusAnnouncement }}</span>
 
+    <div v-if="navigating" class="route-progress" role="status"><span class="sr-only">正在打开页面</span></div>
     <aside v-if="showRail" class="side-rail">
       <div class="rail-brand">
         <span class="brand-mark" aria-hidden="true">
-          <MdiIcon :path="mdiHomeOutline" :size="18" />
+          <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+            <path d="M7 19 20 8l13 11M10 17v13h20V17" stroke="currentColor" fill="none"
+              stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+            <path d="M17 22h6v8h-6z" fill="#ffca82"/>
+          </svg>
         </span>
         <div>
-          <p class="brand-title">家</p>
+          <p class="brand-title">我的家</p>
           <p class="brand-sub">智能家居</p>
         </div>
       </div>
 
       <nav class="rail-nav" aria-label="主导航">
-        <RouterLink
-          v-for="item in navItems"
-          :key="item.key"
-          :to="item.to"
-          class="rail-link"
-          :aria-current="route.meta.nav === item.key ? 'page' : undefined"
-          :data-active="route.meta.nav === item.key || undefined"
-        >
-          <MdiIcon :path="item.icon" :size="20" />
-          <span>{{ item.label }}</span>
-        </RouterLink>
+        <template v-for="item in navItems" :key="item.key">
+          <p v-if="item.key === 'home'" class="rail-section">家庭</p>
+          <p v-if="item.key === 'scenes'" class="rail-section">管理</p>
+          <RouterLink
+            :to="item.to"
+            class="rail-link"
+            :aria-current="route.meta.nav === item.key ? 'page' : undefined"
+            :data-active="route.meta.nav === item.key || undefined"
+          >
+            <MdiIcon :path="item.icon" :size="20" />
+            <span>{{ item.label }}</span>
+          </RouterLink>
+        </template>
       </nav>
 
       <div class="rail-footer">
@@ -179,17 +209,12 @@ watch(
         </button>
       </div>
 
-      <div
-        v-if="!hideChrome && !isKioskRoomView && connectionMeta.banner"
+      <RecoveryNotice
+        v-if="!hideChrome && !isKioskRoomView && connection.status !== 'connected'"
         class="system-banner"
-        :data-tone="connectionMeta.tone"
-        role="status"
-      >
-        <MdiIcon :path="connectionMeta.icon" :size="18" />
-        <span>{{ connectionMeta.banner }}</span>
-      </div>
+      />
 
-      <main id="main-content" class="main-content" tabindex="-1">
+      <main ref="main" :aria-busy="navigating || undefined" id="main-content" class="main-content" tabindex="-1">
         <slot />
       </main>
     </div>
@@ -204,12 +229,12 @@ watch(
         :data-active="route.meta.nav === item.key || undefined"
       >
         <MdiIcon :path="item.icon" :size="22" />
-        <span>{{ item.label }}</span>
+        <span>{{ item.key === "insights" ? "环境" : item.label }}</span>
       </RouterLink>
     </nav>
 
     <button
-      v-if="!hideChrome && !ui.kioskMode && assistantStore.enabled && !assistantStore.panelOpen"
+      v-if="!background && !hideChrome && !ui.kioskMode && assistantStore.enabled && !assistantStore.panelOpen"
       type="button"
       class="assistant-fab"
       :aria-label="`打开${assistantStore.name}`"
@@ -276,6 +301,8 @@ watch(
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
 }
 
+.app-shell.is-insights .main-content { max-width: 1440px; }
+
 .app-shell.is-kiosk-room .main-content {
   max-width: none;
   padding: 0;
@@ -294,7 +321,7 @@ watch(
   padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
-.system-banner {
+.pwa-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -302,20 +329,6 @@ watch(
   padding: var(--space-2) var(--space-4);
   font-size: var(--text-sm);
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.system-banner[data-tone='warn'] {
-  background: var(--color-warn-soft);
-  color: var(--color-warn);
-}
-
-.system-banner[data-tone='danger'] {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-
-.pwa-banner {
   background: var(--color-accent-soft);
   color: var(--color-ink);
 }
@@ -346,7 +359,7 @@ watch(
   left: 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   min-height: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px));
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -385,6 +398,9 @@ watch(
     position: sticky;
     top: 0;
     height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
     width: var(--rail-width);
     flex-shrink: 0;
     display: flex;
@@ -406,11 +422,12 @@ watch(
   .brand-mark {
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-    background: var(--color-ink);
-    color: var(--color-surface);
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    background: linear-gradient(145deg, #44657b, #152638);
+    box-shadow: inset 0 0 0 1px #ffffff26, 0 4px 10px #07142419;
+    color: #fff;
     flex-shrink: 0;
   }
 
@@ -432,7 +449,16 @@ watch(
     flex: 1;
   }
 
+  .rail-section {
+    padding: 8px 14px 5px;
+    font-size: 12px;
+    color: var(--color-ink-subtle);
+    letter-spacing: .14em;
+  }
+  .rail-section:not(:first-child) { margin-top: 12px; }
+
   .rail-link {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-3);
@@ -466,6 +492,14 @@ watch(
     font-weight: 600;
   }
 
+  .rail-link[data-active]::before {
+    content: '';
+    position: absolute;
+    inset: 12px auto 12px 0;
+    width: 3px;
+    border-radius: var(--radius-pill);
+    background: currentColor;
+  }
   .rail-footer {
     display: flex;
     flex-direction: column;
@@ -525,7 +559,10 @@ watch(
     height: 8px;
     border-radius: var(--radius-pill);
     background: var(--color-ok);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-ok) 12%, transparent);
   }
+
+  .rail-status:not([data-tone='ok']) .status-dot { box-shadow: none; }
 
   .rail-status[data-tone='warn'] .status-dot {
     background: var(--color-warn);
@@ -600,5 +637,21 @@ watch(
 
 .app-shell:not(.has-tabbar) .assistant-fab {
   bottom: max(var(--space-4), env(safe-area-inset-bottom, 0px));
+}
+
+.route-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  z-index: 1600;
+  pointer-events: none;
+  background: var(--color-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .route-progress { animation: loading-route 1.2s infinite ease-in-out; }
+  @keyframes loading-route {
+    from { transform: translateX(-100%) scaleX(.45); }
+    to { transform: translateX(100%) scaleX(.45); }
+  }
 }
 </style>

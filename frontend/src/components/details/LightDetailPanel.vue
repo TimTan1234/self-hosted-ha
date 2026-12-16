@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { mdiPower } from '@mdi/js';
 import type { LightDevice } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
@@ -21,6 +21,32 @@ const props = defineProps<{
 
 const devicesStore = useDevicesStore();
 
+// Drag previews are local. The store keeps the last real reading for rollback.
+const preview = ref<Partial<LightDevice> | null>(null);
+const draft = ref('');
+const draftRgb = computed<[number, number, number] | null>(() => {
+  if (!draft.value) return null;
+  const n = parseInt(draft.value.slice(1), 16);
+  return [n >> 16, (n >> 8) & 255, n & 255];
+});
+function hex(rgb: [number, number, number]) {
+  return '#' + rgb.map(c => c.toString(16).padStart(2, '0')).join('');
+}
+const currentHex = computed(() => props.device.rgb ? hex(props.device.rgb) : '#ffca83');
+
+function selectSwatch(rgb: [number, number, number]) {
+  if (draft.value) draft.value = hex(rgb);
+  else void devicesStore.dispatchAction(props.device.alias, 'turn_on', { rgb });
+}
+
+function applyColor() {
+  if (!draftRgb.value || props.offline || !canColorRgb.value) return;
+  void devicesStore.dispatchAction(props.device.alias, 'turn_on', { rgb: draftRgb.value });
+  draft.value = '';
+}
+const display = computed(() => draftRgb.value
+  ? { ...props.device, on: true, rgb: draftRgb.value, color_temp_k: null }
+  : preview.value ? { ...props.device, ...preview.value } : props.device);
 const visualType = computed(() => effectiveDisplayType(props.device));
 const canBrightness = computed(() => props.device.actions.includes('set_brightness'));
 const canColorTemp = computed(
@@ -33,27 +59,34 @@ const canColorRgb = computed(
     props.device.actions.includes('turn_on') &&
     props.device.color_modes.some((m) => ['hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(m)),
 );
+watch([() => props.device.alias, () => props.offline, canColorRgb], () => {
+  draft.value = '';
+  preview.value = null;
+});
 const canPowerToggle = computed(() =>
   props.device.actions.some((a) => a === 'toggle' || a === 'turn_on' || a === 'turn_off'),
 );
 const heroReadout = computed(() => {
+  if (props.offline) return '设备离线';
+  if (draft.value) return '颜色预览';
   if (canBrightness.value) {
-    return props.device.on ? `${props.device.brightness ?? 100}%` : '已关闭';
+    return display.value.on ? `${display.value.brightness ?? 100}%` : '已关闭';
   }
-  return formatVisualStatus(visualType.value, props.device.on, props.offline);
+  return formatVisualStatus(visualType.value, display.value.on, props.offline);
 });
 const heroSub = computed(() =>
-  props.device.on && canColorTemp.value ? `色温 ${activeCt.value}K` : '',
+  draft.value ? draft.value.toUpperCase() :
+  !props.offline && display.value.on && !display.value.rgb && canColorTemp.value && display.value.color_temp_k != null ? `色温 ${activeCt.value}K` : '',
 );
 
 const ctRange = computed(() => resolveColorTempRange(props.device));
 const activeCt = computed(() => {
   const [minCt, maxCt] = ctRange.value;
-  const val = props.device.color_temp_k ?? 3400;
+  const val = display.value.color_temp_k ?? 3400;
   return Math.max(minCt, Math.min(maxCt, val));
 });
 
-const displayBrightness = computed(() => (props.device.on ? (props.device.brightness ?? 100) : 0));
+const displayBrightness = computed(() => (display.value.on ? (display.value.brightness ?? 100) : 0));
 
 const briPresets = [
   { label: '夜灯 10%', value: 10 },
@@ -82,10 +115,10 @@ const colorSwatches: Array<{ label: string; rgb: [number, number, number] }> = [
 
 function handleBrightnessPreview(val: number | [number, number]): void {
   const pct = Array.isArray(val) ? val[0] : val;
-  devicesStore.previewDragState(props.device.alias, {
+  preview.value = {
     on: pct > 0,
     brightness: pct > 0 ? pct : null,
-  });
+  };
 }
 
 function handleBrightnessSend(val: number | [number, number]): void {
@@ -95,10 +128,11 @@ function handleBrightnessSend(val: number | [number, number]): void {
 
 function handleCtPreview(val: number | [number, number]): void {
   const ct = Array.isArray(val) ? val[0] : val;
-  devicesStore.previewDragState(props.device.alias, {
+  preview.value = {
     on: true,
     color_temp_k: ct,
-  });
+    rgb: null,
+  };
 }
 
 function handleCtSend(val: number | [number, number]): void {
@@ -113,13 +147,14 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
 
 <template>
   <div class="detail-layout">
-    <section class="hero-card" aria-label="设备状态与主控">
-      <DeviceVisualStage :device="device" :offline="offline" />
+    <section class="hero-card control-hero" aria-label="设备状态与主控">
+      <DeviceVisualStage :device="display" :offline="offline" />
       <div class="hero-info">
         <p class="hero-readout tabular-nums">{{ heroReadout }}</p>
         <p v-if="heroSub" class="hero-sub tabular-nums">{{ heroSub }}</p>
+        <div v-if="draft" class="preview-chip" :style="{ backgroundColor: draft }" />
         <button
-          v-if="canPowerToggle"
+          v-else-if="canPowerToggle"
           type="button"
           class="primary-toggle hero-power-btn"
           :data-on="device.on || undefined"
@@ -141,13 +176,14 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
         :min="0"
         :max="100"
         :step="1"
+        :fine-step="1"
+        track-variant="brightness"
         min-label="0%"
         max-label="100%"
-        :disabled="offline"
-        @drag-start="devicesStore.beginDrag(device.alias)"
+        :disabled="offline || !!draft"
         @preview="handleBrightnessPreview"
         @send="handleBrightnessSend"
-        @drag-end="devicesStore.endDrag(device.alias)"
+        @drag-end="preview = null"
       />
 
       <div v-if="canBrightness" class="preset-grid" role="group" aria-label="亮度预设">
@@ -156,8 +192,8 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
           :key="preset.value"
           type="button"
           class="preset-btn"
-          :aria-pressed="device.on && device.brightness === preset.value"
-          :disabled="offline"
+          :aria-pressed="display.on && display.brightness === preset.value"
+          :disabled="offline || !!draft"
           @click="
             devicesStore.dispatchAction(device.alias, 'set_brightness', {
               brightness: preset.value,
@@ -168,20 +204,49 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
         </button>
       </div>
 
+      <section v-if="canColorRgb" class="color-box" aria-label="彩色氛围">
+        <h2 class="sub-heading">彩色氛围</h2>
+        <div class="swatch-row">
+          <button
+            v-for="swatch in colorSwatches"
+            :key="swatch.label"
+            type="button"
+            class="swatch-btn"
+            :aria-label="swatch.label"
+            :aria-pressed="display.on && sameRgb(display.rgb, swatch.rgb)"
+            :disabled="offline"
+            :style="{ backgroundColor: `rgb(${swatch.rgb.join(',')})` }"
+            @click="selectSwatch(swatch.rgb)"
+          />
+          <label class="picker">
+            自定义
+            <input type="color" aria-label="自定义灯光颜色" :disabled="offline"
+              :value="draft || currentHex" @input="draft = ($event.target as HTMLInputElement).value" />
+          </label>
+        </div>
+        <div v-if="draft" class="draft-actions">
+          <span role="status">预览 {{ draft.toUpperCase() }}</span>
+          <button type="button" @click="draft = ''">取消</button>
+          <button type="button" class="apply-color" @click="applyColor">{{ device.on ? '应用颜色' : '开灯并应用' }}</button>
+        </div>
+      </section>
+
       <TickSlider
         v-if="canColorTemp"
         :model-value="activeCt"
         label="色温"
-        :display-value="`${activeCt}K`"
+        :display-value="display.color_temp_k != null ? `${activeCt}K` : '—'"
         :min="ctRange[0]"
         :max="ctRange[1]"
-        :step="100"
+        :step="1"
+        :fine-step="100"
+        :min-label="'暖光 ' + ctRange[0] + 'K'"
+        :max-label="'冷光 ' + ctRange[1] + 'K'"
         track-variant="color-temp"
-        :disabled="offline"
-        @drag-start="devicesStore.beginDrag(device.alias)"
+        :disabled="offline || !!draft"
         @preview="handleCtPreview"
         @send="handleCtSend"
-        @drag-end="devicesStore.endDrag(device.alias)"
+        @drag-end="preview = null"
       />
 
       <div
@@ -195,8 +260,8 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
           :key="preset.value"
           type="button"
           class="preset-btn"
-          :aria-pressed="device.on && Math.abs(activeCt - preset.value) <= 100"
-          :disabled="offline"
+          :aria-pressed="device.on && display.color_temp_k === preset.value"
+          :disabled="offline || !!draft"
           @click="
             devicesStore.dispatchAction(device.alias, 'set_color_temp', {
               color_temp_k: preset.value,
@@ -206,27 +271,6 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
           {{ preset.label }}
         </button>
       </div>
-
-      <section v-if="canColorRgb" class="color-box" aria-label="彩色氛围">
-        <h2 class="sub-heading">色彩</h2>
-        <div class="swatch-row">
-          <button
-            v-for="swatch in colorSwatches"
-            :key="swatch.label"
-            type="button"
-            class="swatch-btn"
-            :aria-label="swatch.label"
-            :aria-pressed="sameRgb(device.rgb, swatch.rgb)"
-            :disabled="offline"
-            :style="{ backgroundColor: `rgb(${swatch.rgb.join(',')})` }"
-            @click="
-              devicesStore.dispatchAction(device.alias, 'turn_on', {
-                rgb: swatch.rgb,
-              })
-            "
-          />
-        </div>
-      </section>
 
       <WeeklyScheduleCard :device-alias="device.alias" />
     </div>
@@ -241,6 +285,8 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
   gap: var(--space-4);
 }
 
+.detail-controls-col { gap: 12px; }
+
 .hero-card {
   display: grid;
   grid-template-columns: 1fr;
@@ -254,7 +300,7 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
 
 @media (min-width: 640px) {
   .hero-card {
-    grid-template-columns: 272px minmax(0, 1fr);
+    grid-template-columns: 244px minmax(0, 1fr);
     align-items: center;
   }
 }
@@ -324,7 +370,7 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
 
 .preset-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 8px;
 }
 
@@ -388,4 +434,28 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
     0 0 0 2px var(--color-bg),
     0 0 0 4px var(--color-accent);
 }
+
+.preview-chip { height: 46px; max-width: 265px; border-radius: var(--radius-pill); border: 1px solid #ffffff50; }
+.draft-actions button:not(.apply-color) { background: transparent; color: var(--color-ink); }
+.picker, .draft-actions button {
+  position: relative;
+  padding: 10px 16px;
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.picker { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.picker::before {
+  content: '';
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: conic-gradient(#ff927c,#ffdb82,#82d9b3,#70bfff,#b996ff,#ff927c);
+}
+.picker input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.picker:focus-within { outline: 2px solid var(--color-accent); }
+.draft-actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: var(--text-sm); }
+.draft-actions span { margin-right: auto; }
+.apply-color { background: var(--color-accent); color: var(--color-accent-ink); }
 </style>

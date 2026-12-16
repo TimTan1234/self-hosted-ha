@@ -28,6 +28,7 @@ export interface WsClientOptions {
   jitterRatio?: number;
   pingIntervalMs?: number;
   pongTimeoutMs?: number;
+  snapshotTimeoutMs?: number;
   onStatus?: (status: WsConnectionStatus) => void;
   onMessage?: (message: WsServerMessage) => void;
   onAuthFailed?: () => void;
@@ -50,6 +51,9 @@ export class HomeWsClient {
   private readonly maxRetryMs: number;
   private readonly jitterRatio: number;
   private readonly pingIntervalMs: number;
+  private readonly snapshotTimeoutMs: number;
+  private syncTimer: ReturnType<typeof setTimeout> | null = null;
+  private hiddenAt: number | null = null;
   private readonly pongTimeoutMs: number;
   private readonly onStatus?: (status: WsConnectionStatus) => void;
   private readonly onMessage?: (message: WsServerMessage) => void;
@@ -75,6 +79,7 @@ export class HomeWsClient {
     this.maxRetryMs = options.maxRetryMs ?? 30_000;
     this.jitterRatio = options.jitterRatio ?? 0.25;
     this.pingIntervalMs = options.pingIntervalMs ?? 25_000;
+    this.snapshotTimeoutMs = options.snapshotTimeoutMs ?? 0;
     this.pongTimeoutMs = options.pongTimeoutMs ?? 10_000;
     this.onStatus = options.onStatus;
     this.onMessage = options.onMessage;
@@ -110,6 +115,7 @@ export class HomeWsClient {
     this.token = null;
     this.retryAttempt = 0;
     this.clearTimers();
+    this.hiddenAt = null;
     this.detachEnvironmentListeners();
     this.teardownSocket(true);
     this.setStatus('idle');
@@ -150,12 +156,22 @@ export class HomeWsClient {
     this.teardownSocket(true);
     this.setStatus('connecting');
 
-    const socket = new this.wsCtor(this.buildUrl(this.token));
+    let socket: SocketLike;
+    try {
+      socket = new this.wsCtor(this.buildUrl(this.token));
+    } catch {
+      this.retry();
+      return;
+    }
     this.ws = socket;
+    // Cover both a stalled handshake and an open socket that never sends state.
+    if (this.snapshotTimeoutMs > 0) {
+      this.syncTimer = setTimeout(() => this.retry(), this.snapshotTimeoutMs);
+    }
 
     socket.onopen = () => {
       if (this.ws !== socket) return;
-      this.retryAttempt = 0;
+      if (!this.snapshotTimeoutMs) this.retryAttempt = 0;
       this.setStatus('connected');
       this.startHeartbeat();
     };
@@ -168,6 +184,13 @@ export class HomeWsClient {
         parsed = JSON.parse(event.data) as WsServerMessage;
       } catch {
         return;
+      }
+      if (!parsed || typeof parsed !== 'object') return;
+      if (parsed.type === 'snapshot') {
+        if (!Array.isArray(parsed.rooms) || !parsed.devices || typeof parsed.devices !== 'object' ||
+            Array.isArray(parsed.devices) || typeof parsed.ha_connected !== 'boolean') return;
+        this.clearSyncTimer();
+        this.retryAttempt = 0;
       }
       if (parsed.type === 'pong') {
         this.clearPongTimer();
@@ -183,6 +206,7 @@ export class HomeWsClient {
     socket.onclose = (event: CloseEvent) => {
       if (this.ws !== socket) return;
       this.ws = null;
+      this.clearSyncTimer();
       this.stopHeartbeat();
 
       if (event.code === 4401) {
@@ -203,6 +227,7 @@ export class HomeWsClient {
   }
 
   private teardownSocket(closeExisting: boolean): void {
+    this.clearSyncTimer();
     const existing = this.ws;
     this.ws = null;
     this.stopHeartbeat();
@@ -220,21 +245,38 @@ export class HomeWsClient {
     }
   }
 
+  private clearSyncTimer(): void {
+    if (this.syncTimer !== null) clearTimeout(this.syncTimer);
+    this.syncTimer = null;
+  }
+
+  private retry(): void {
+    this.teardownSocket(true);
+    if (!this.shouldReconnect) return;
+    this.setStatus('disconnected');
+    this.scheduleReconnect();
+  }
+
+  reconnect(): void {
+    if (!this.shouldReconnect || !this.token) return;
+    this.setStatus('disconnected');
+    this.retryAttempt = 0;
+    this.openSocket();
+  }
+
+  private ping(): void {
+    if (!this.isOpen || !this.ws || this.pongTimer !== null) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'ping' }));
+      this.pongTimer = setTimeout(() => this.retry(), this.pongTimeoutMs);
+    } catch {
+      this.retry();
+    }
+  }
+
   private startHeartbeat(): void {
     this.stopHeartbeat();
-    this.pingTimer = setInterval(() => {
-      if (!this.isOpen || !this.ws) return;
-      this.ws.send(JSON.stringify({ type: 'ping' }));
-      this.clearPongTimer();
-      this.pongTimer = setTimeout(() => {
-        // Missed pong: assume stalled connection and reconnect
-        this.teardownSocket(true);
-        if (this.shouldReconnect) {
-          this.setStatus('disconnected');
-          this.scheduleReconnect();
-        }
-      }, this.pongTimeoutMs);
-    }, this.pingIntervalMs);
+    this.pingTimer = setInterval(() => this.ping(), this.pingIntervalMs);
   }
 
   private stopHeartbeat(): void {
@@ -282,25 +324,29 @@ export class HomeWsClient {
 
   private readonly handleResume = (): void => {
     if (!this.shouldReconnect || !this.token) return;
-    if (this.doc.visibilityState !== undefined && this.doc.visibilityState !== 'visible') {
+    if (this.doc.visibilityState === 'hidden') {
+      this.hiddenAt = Date.now();
       return;
     }
-    if (this.isOpen || this.status === 'connecting') return;
-    this.retryAttempt = 0;
-    this.openSocket();
+    const slept = this.hiddenAt !== null && Date.now() - this.hiddenAt >= 30_000;
+    this.hiddenAt = null;
+    if (slept || (!this.isOpen && this.status !== 'connecting')) this.reconnect();
+    else this.ping();
+  };
+
+  private readonly handleOffline = (): void => {
+    if (this.shouldReconnect) this.retry();
   };
 
   private readonly handleOnline = (): void => {
-    if (!this.shouldReconnect || !this.token) return;
-    if (this.isOpen || this.status === 'connecting') return;
-    this.retryAttempt = 0;
-    this.openSocket();
+    if (this.status !== 'connecting') this.reconnect();
   };
 
   private attachEnvironmentListeners(): void {
     if (this.listenersAttached) return;
     this.listenersAttached = true;
     this.doc.addEventListener('visibilitychange', this.handleResume);
+    this.win.addEventListener('offline', this.handleOffline);
     this.win.addEventListener('online', this.handleOnline);
   }
 
@@ -308,6 +354,7 @@ export class HomeWsClient {
     if (!this.listenersAttached) return;
     this.listenersAttached = false;
     this.doc.removeEventListener('visibilitychange', this.handleResume);
+    this.win.removeEventListener('offline', this.handleOffline);
     this.win.removeEventListener('online', this.handleOnline);
   }
 }

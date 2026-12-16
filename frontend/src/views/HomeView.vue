@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
+  mdiChevronDown,
   mdiFloorPlan,
   mdiPencilOutline,
   mdiPlus,
@@ -12,10 +13,15 @@ import {
 } from '@mdi/js';
 import type {
   ClimateDevice,
+  Device,
   EVChargerDevice,
   SensorDevice,
   VehicleDevice,
 } from '@/api/types';
+import { roomMetrics, roomStyleFor } from '@/utils/roomMetrics';
+import RoomLandscape from '@/components/RoomLandscape.vue';
+import DeviceVisualStage from '@/components/stages/DeviceVisualStage.vue';
+import HomeLandscape from '@/components/HomeLandscape.vue';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
 import AssistantPendingCard from '@/components/assistant/AssistantPendingCard.vue';
@@ -41,6 +47,8 @@ import {
   formatHvacAction,
   formatSensorValue,
   isControllableActive,
+  isAirPurifierDevice,
+  resolveMdiName,
 } from '@/utils/deviceMeta';
 import { filterVisibleGridDevices } from '@/utils/deviceGroups';
 
@@ -58,6 +66,26 @@ const UNASSIGNED_ROOM_ID = '__unassigned__';
 const sceneEditorOpen = ref(false);
 const favoritesEditorOpen = ref(false);
 const selectedRoomId = ref<string>('all');
+
+function moveRoomFocus(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const track = event.currentTarget as HTMLElement;
+  const tabs = Array.from(track.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const index = tabs.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  let next: number;
+  switch (event.key) {
+    case 'ArrowRight': next = (index + 1) % tabs.length; break;
+    case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+    case 'Home': next = 0; break;
+    case 'End': next = tabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  tabs[next].focus({ preventScroll: true });
+  tabs[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  tabs[next].click();
+}
 
 const isDarkActive = computed(() => {
   if (ui.theme === 'dark') return true;
@@ -99,6 +127,10 @@ const clockText = computed(() =>
 );
 
 const allDevices = computed(() => Object.values(devicesStore.byAlias));
+const offlineDevices = computed(() => connection.controlsBlocked ? [] : allDevices.value.filter(d => !d.available));
+const dateLabel = computed(() => now.value.toLocaleDateString('zh-CN', {
+  month: 'long', day: 'numeric', weekday: 'long',
+}));
 const isInitialLoading = computed(
   () =>
     !connection.lastSnapshotAt &&
@@ -116,7 +148,7 @@ const outdoorSensors = computed(() => {
   let temp: SensorDevice | null = null;
   let humidity: SensorDevice | null = null;
   for (const dev of allDevices.value) {
-    if (dev.type !== 'sensor' || !outdoorRoomIds.has(dev.room)) continue;
+    if (devicesStore.isDeviceOffline(dev.alias) || dev.type !== 'sensor' || !outdoorRoomIds.has(dev.room)) continue;
     const sensor = dev as SensorDevice;
     if (sensor.device_class === 'temperature' && !temp) temp = sensor;
     if (sensor.device_class === 'humidity' && !humidity) humidity = sensor;
@@ -171,61 +203,73 @@ const deviceSectionTitle = computed(() => {
   return roomsStore.roomById(selectedRoomId.value)?.name ?? '房间设备';
 });
 
-const envOverview = computed(() => {
-  const outdoorRoomIds = new Set(
-    roomsStore.rooms.filter((r) => r.name.includes('室外')).map((r) => r.id),
-  );
-  let indoorTemp: string | null = null;
-  let indoorHumidity: string | null = null;
-  let climateTemp: number | null = null;
-  let lightsOn = 0;
+const visibleScenes = computed(() => scenesStore.scenes.filter(scene =>
+  selectedRoomId.value === 'all' || scenesStore.localTo(scene, selectedRoomId.value),
+));
 
-  for (const dev of allDevices.value) {
-    if (effectiveDisplayType(dev) === 'light' && isControllableActive(dev)) {
-      lightsOn += 1;
-    }
-    if (dev.type === 'climate' && climateTemp === null) {
-      const c = dev as ClimateDevice;
-      if (typeof c.current_temp === 'number' && Number.isFinite(c.current_temp)) {
-        climateTemp = c.current_temp;
-      }
-    }
-    if (dev.type === 'sensor' && !outdoorRoomIds.has(dev.room)) {
-      const s = dev as SensorDevice;
-      if (s.value !== null) {
-        if (!indoorTemp && s.device_class === 'temperature') {
-          indoorTemp = formatSensorValue(s);
-        }
-        if (!indoorHumidity && s.device_class === 'humidity') {
-          indoorHumidity = formatSensorValue(s);
-        }
-      }
-    }
+const devicesByRoom = computed(() => {
+  const groups = new Map<string, Device[]>();
+  for (const d of allDevices.value) {
+    const list = groups.get(d.room) ?? [];
+    list.push(d);
+    groups.set(d.room, list);
   }
-
-  const tempLabel = indoorTemp || climateTemp !== null ? '室内温度' : '室外温度';
-  const tempValue =
-    indoorTemp ??
-    (climateTemp !== null
-      ? `${climateTemp.toFixed(1)}°C`
-      : outdoorSensors.value.temp && outdoorSensors.value.temp.value !== null
-        ? formatSensorValue(outdoorSensors.value.temp)
-        : '--');
-
-  const humidityValue =
-    indoorHumidity ??
-    (outdoorSensors.value.humidity && outdoorSensors.value.humidity.value !== null
-      ? formatSensorValue(outdoorSensors.value.humidity)
-      : '--');
-
-  return {
-    tempLabel,
-    tempValue,
-    humidityValue,
-    lightsText: lightsOn > 0 ? `${lightsOn} 盏开启` : '全部关闭',
-    lightsOn,
-  };
+  return groups;
 });
+const activeRoom = computed(() => roomsStore.roomById(selectedRoomId.value));
+const localDevices = computed(() => devicesByRoom.value.get(selectedRoomId.value) ?? []);
+const confirmed = (d: Device) => !devicesStore.isDeviceOffline(d.alias) && !devicesStore.isDevicePending(d.alias);
+const lights = computed(() => allDevices.value.filter(d => effectiveDisplayType(d) === 'light'));
+const lightsOpen = ref(false);
+watch(selectedRoomId, () => { lightsOpen.value = false; });
+watch(() => roomsStore.rooms, () => {
+  if (!['all', UNASSIGNED_ROOM_ID].includes(selectedRoomId.value) && !activeRoom.value) selectedRoomId.value = 'all';
+});
+const lightGroups = computed(() => {
+  const groups = new Map<string, Device[]>();
+  for (const d of lights.value) {
+    const list = groups.get(d.room) ?? [];
+    list.push(d);
+    groups.set(d.room, list);
+  }
+  return Array.from(groups, ([room, items]) => ({ room, items }));
+});
+const lightSummary = computed(() => {
+  const known = lights.value.filter(confirmed);
+  const unknown = lights.value.length - known.length;
+  const count = known.filter(isControllableActive).length;
+  return { count, text: !known.length ? '状态未知' : unknown ? count + ' 盏开启，' + unknown + ' 盏待确认'
+    : count ? count + ' 盏开启' : '全部关闭' };
+});
+const homeReadings = computed(() => {
+  if (selectedRoomId.value !== 'all') {
+    const list = activeRoom.value ? localDevices.value : unassignedDevices.value;
+    const metrics = roomMetrics(selectedRoomId.value, list, confirmed);
+    if (metrics.length) return metrics;
+    return list.filter(d => d.type === 'sensor').slice(0, 3).map(d => ({
+      label: d.name, alias: d.alias, value: confirmed(d) ? formatSensorValue(d as SensorDevice) : '待确认',
+    }));
+  }
+  const available = allDevices.value.filter(d => confirmed(d) && d.room !== 'other' && !/nas[_ .-]/i.test(d.alias));
+  return ['temperature', 'humidity'].flatMap(kind => {
+    const sensors = available.filter((d): d is SensorDevice => d.type === 'sensor' &&
+      'device_class' in d && d.device_class === kind && 'value' in d && d.value != null);
+    const sensor = sensors.find(d => d.alias === 'gaming_room.' + kind) ?? sensors[0];
+    const climate = kind === 'temperature' && available.find((d): d is ClimateDevice =>
+      d.type === 'climate' && 'current_temp' in d && d.current_temp != null);
+    const source = sensor ?? climate;
+    if (!source) return [];
+    const room = roomsStore.roomById(source.room)?.name;
+    return [{
+      label: (room ? room + ' · ' : '') + (kind === 'temperature' ? '温度' : '湿度'),
+      alias: source.alias,
+      value: sensor ? formatSensorValue(sensor) : climate ? climate.current_temp + '°C' : '—',
+    }];
+  });
+});
+function hasModel(device: Device) {
+  return ['light', 'fan', 'purifier'].includes(effectiveDisplayType(device)) || isAirPurifierDevice(device);
+}
 
 const roomTones = ['warm', 'earth', 'moss', 'cool'] as const;
 
@@ -234,19 +278,9 @@ function openDevice(alias: string): void {
 }
 
 const roomSummaries = computed<Record<string, string>>(() => {
-  const byRoom = new Map<string, (typeof allDevices.value)[number][]>();
-  for (const dev of allDevices.value) {
-    let list = byRoom.get(dev.room);
-    if (!list) {
-      list = [];
-      byRoom.set(dev.room, list);
-    }
-    list.push(dev);
-  }
-
   const out: Record<string, string> = {};
   for (const room of roomsStore.rooms) {
-    const roomDevs = byRoom.get(room.id) ?? [];
+    const roomDevs = devicesByRoom.value.get(room.id) ?? [];
     let lightsOn = 0;
     let climate: ClimateDevice | undefined;
     let charger: EVChargerDevice | undefined;
@@ -256,19 +290,22 @@ const roomSummaries = computed<Record<string, string>>(() => {
     let activeCount = 0;
 
     for (const d of roomDevs) {
+      if (devicesStore.isDeviceOffline(d.alias) || devicesStore.isDevicePending(d.alias)) continue;
       if (effectiveDisplayType(d) === 'light' && isControllableActive(d)) lightsOn += 1;
       if (!climate && d.type === 'climate') climate = d as ClimateDevice;
       if (!charger && d.type === 'ev_charger') charger = d as EVChargerDevice;
       if (!vehicle && d.type === 'vehicle') vehicle = d as VehicleDevice;
       if (d.type === 'sensor') {
         const s = d as SensorDevice;
-        if (!temp && s.device_class === 'temperature') temp = s;
+        if (room.id !== 'other' && !temp && s.device_class === 'temperature') temp = s;
         if (!hum && s.device_class === 'humidity') hum = s;
       }
       if (isControllableActive(d)) activeCount += 1;
     }
 
     const parts: string[] = [];
+    const unavailable = roomDevs.filter(d => devicesStore.isDeviceOffline(d.alias)).length;
+    if (unavailable) parts.push(unavailable + (connection.controlsBlocked ? ' 台待确认' : ' 台离线'));
     if (lightsOn > 0) parts.push(`${lightsOn} 盏灯亮着`);
     if (climate && climate.mode && climate.mode !== 'off') {
       const act = formatHvacAction(climate.hvac_action);
@@ -282,6 +319,12 @@ const roomSummaries = computed<Record<string, string>>(() => {
     }
     if (temp && temp.value !== null) parts.push(formatSensorValue(temp));
     if (hum && hum.value !== null) parts.push(formatSensorValue(hum));
+    const pm = roomDevs.find(d => d.type === 'sensor' && d.alias.endsWith('.pm25') && confirmed(d)) as SensorDevice | undefined;
+    if (pm?.value != null && !temp) parts.push('PM2.5 ' + formatSensorValue(pm));
+    const fan = roomDevs.find(d => effectiveDisplayType(d) === 'fan' && !isAirPurifierDevice(d) && confirmed(d));
+    if (fan && !climate && !temp && isControllableActive(fan)) parts.push('风扇运行中');
+    const pending = roomDevs.filter(d => devicesStore.isDevicePending(d.alias) && !devicesStore.isDeviceOffline(d.alias)).length;
+    if (pending) parts.push(pending + ' 台同步中');
     if (parts.length > 0) {
       out[room.id] = parts.join(' · ');
     } else if (activeCount > 0) {
@@ -296,62 +339,85 @@ const roomSummaries = computed<Record<string, string>>(() => {
 
 <template>
   <div class="page-stack">
-    <header class="home-header">
-      <div>
-        <h1>{{ greeting }}</h1>
-        <p class="header-meta tabular-nums">
-          <span>{{ clockText }}</span>
-          <span v-if="outdoorSensors.temp && outdoorSensors.temp.value !== null" class="env-chip">
-            <MdiIcon :path="mdiThermometer" :size="15" />
-            <span>室外 {{ formatSensorValue(outdoorSensors.temp) }}</span>
-          </span>
-          <span
-            v-if="outdoorSensors.humidity && outdoorSensors.humidity.value !== null"
-            class="env-chip"
+    <div class="home-horizon" :data-space="roomStyleFor(selectedRoomId)">
+      <RoomLandscape v-if="activeRoom" class="home-art focused-art" :room="activeRoom.id" :devices="localDevices" />
+      <HomeLandscape v-else class="home-art" :night="ui.isNight" :lit="lightSummary.count > 0" />
+      <header class="home-header">
+        <div>
+          <h1>{{ selectedRoomId === 'all' ? greeting : deviceSectionTitle }}<time>{{ clockText }}</time></h1>
+          <p class="header-meta tabular-nums">
+            <span>{{ dateLabel }}</span>
+            <RouterLink v-if="activeRoom" class="room-entry" :to="{ name: 'room', params: { id: activeRoom.id } }">进入房间 →</RouterLink>
+            <span v-if="selectedRoomId === 'all' && outdoorSensors.temp && !homeReadings.some(r => r.alias === outdoorSensors.temp?.alias) && outdoorSensors.temp.value !== null" class="env-chip">
+              <MdiIcon :path="mdiThermometer" :size="15" />
+              <span>室外 {{ formatSensorValue(outdoorSensors.temp) }}</span>
+            </span>
+            <span
+              v-if="selectedRoomId === 'all' && outdoorSensors.humidity && !homeReadings.some(r => r.alias === outdoorSensors.humidity?.alias) && outdoorSensors.humidity.value !== null"
+              class="env-chip"
+            >
+              <MdiIcon :path="mdiWaterPercent" :size="15" />
+              <span>湿度 {{ formatSensorValue(outdoorSensors.humidity) }}</span>
+            </span>
+          </p>
+        </div>
+        <div class="header-actions">
+          <ConnectionPill />
+          <button
+            type="button"
+            class="theme-icon-btn"
+            :aria-label="isDarkActive ? '切换浅色主题' : '切换深色主题'"
+            @click="toggleThemeQuick"
           >
-            <MdiIcon :path="mdiWaterPercent" :size="15" />
-            <span>湿度 {{ formatSensorValue(outdoorSensors.humidity) }}</span>
-          </span>
-        </p>
-      </div>
-      <div class="header-actions">
-        <ConnectionPill />
-        <button
-          type="button"
-          class="theme-icon-btn"
-          :aria-label="isDarkActive ? '切换浅色主题' : '切换深色主题'"
-          @click="toggleThemeQuick"
-        >
-          <MdiIcon :path="isDarkActive ? mdiWhiteBalanceSunny : mdiWeatherNight" :size="18" />
+            <MdiIcon :path="isDarkActive ? mdiWhiteBalanceSunny : mdiWeatherNight" :size="18" />
+          </button>
+        </div>
+      </header>
+      <section
+        v-if="!isInitialLoading && allDevices.length"
+        class="env-overview-card"
+        aria-label="家居环境概览"
+      >
+        <button v-for="item in homeReadings" :key="item.alias" class="env-metric" type="button"
+          title="查看详情" @click="openDevice(item.alias)">
+          <span class="env-metric-label">{{ item.label }}</span>
+          <span class="env-metric-value tabular-nums">{{ item.value }}</span>
+        </button>
+        <button v-if="selectedRoomId === 'all' && lights.length" type="button" class="env-metric lights-trigger"
+          :aria-expanded="lightsOpen" aria-controls="home-light-list" @click="lightsOpen = !lightsOpen">
+          <span class="env-metric-label">全屋灯光 <MdiIcon :path="mdiChevronDown" :size="16" /></span>
+          <span class="env-metric-value tabular-nums">{{ lightSummary.text }}</span>
+        </button>
+        <span v-if="!homeReadings.length && (selectedRoomId !== 'all' || !lights.length)" class="room-fallback">
+          {{ roomSummaries[selectedRoomId] || (connection.controlsBlocked ? '等待设备同步' : deviceSectionTitle) }}
+        </span>
+      </section>
+    </div>
+
+    <section v-show="lightsOpen && lights.length" id="home-light-list" aria-label="全屋灯光清单">
+      <div v-for="group in lightGroups" :key="group.room" class="light-group">
+        <h3>{{ roomsStore.roomById(group.room)?.name ?? '未分配' }}</h3>
+        <button v-for="light in group.items" :key="light.alias" type="button"
+          :class="{ illuminated: confirmed(light) && isControllableActive(light) }" @click="openDevice(light.alias)">
+          {{ light.name }}
+          <span>{{ !confirmed(light) ? '待确认' : isControllableActive(light) ? '开启' : '关闭' }}</span>
         </button>
       </div>
-    </header>
-
-    <RouterLink
-      v-if="discoveryStore.isAdmin && !discoveryStore.disabled && discoveryStore.count > 0"
-      to="/discovery"
-      class="discovery-banner"
-    >
-      <span class="discovery-banner-left">
-        <span class="discovery-dot" aria-hidden="true" />
-        <span class="discovery-title tabular-nums">
-          发现 {{ discoveryStore.count }} 个新设备
-        </span>
-      </span>
-      <span class="discovery-cta">去查看</span>
-    </RouterLink>
+    </section>
 
     <div
       v-if="roomsStore.rooms.length || unassignedDevices.length"
       class="room-filter-track"
       role="tablist"
       aria-label="按房间筛选设备"
+      @keydown="moveRoomFocus"
     >
       <button
         type="button"
         role="tab"
         class="room-filter-chip"
         :aria-selected="selectedRoomId === 'all'"
+        :tabindex="selectedRoomId === 'all' ? 0 : -1"
         @click="selectedRoomId = 'all'"
       >
         全部
@@ -363,6 +429,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
         role="tab"
         class="room-filter-chip"
         :aria-selected="selectedRoomId === room.id"
+        :tabindex="selectedRoomId === room.id ? 0 : -1"
         @click="selectedRoomId = room.id"
       >
         {{ room.name }}
@@ -373,30 +440,12 @@ const roomSummaries = computed<Record<string, string>>(() => {
         role="tab"
         class="room-filter-chip tabular-nums"
         :aria-selected="selectedRoomId === UNASSIGNED_ROOM_ID"
+        :tabindex="selectedRoomId === UNASSIGNED_ROOM_ID ? 0 : -1"
         @click="selectedRoomId = UNASSIGNED_ROOM_ID"
       >
         未分配 · {{ unassignedDevices.length }}
       </button>
     </div>
-
-    <section
-      v-if="!isInitialLoading && allDevices.length"
-      class="env-overview-card"
-      aria-label="家居环境概览"
-    >
-      <div class="env-metric">
-        <span class="env-metric-label">{{ envOverview.tempLabel }}</span>
-        <span class="env-metric-value is-temp tabular-nums">{{ envOverview.tempValue }}</span>
-      </div>
-      <div class="env-metric">
-        <span class="env-metric-label">相对湿度</span>
-        <span class="env-metric-value tabular-nums">{{ envOverview.humidityValue }}</span>
-      </div>
-      <div class="env-metric">
-        <span class="env-metric-label">灯光状态</span>
-        <span class="env-metric-value tabular-nums">{{ envOverview.lightsText }}</span>
-      </div>
-    </section>
 
     <section
       v-if="assistantStore.enabled && assistantStore.openPending.length"
@@ -417,13 +466,13 @@ const roomSummaries = computed<Record<string, string>>(() => {
       </div>
     </section>
 
-    <section aria-labelledby="home-scenes-title">
+    <section v-if="visibleScenes.length || selectedRoomId === 'all'" aria-labelledby="home-scenes-title">
       <div class="section-head">
         <h2 id="home-scenes-title" class="section-title">常用场景</h2>
         <RouterLink to="/scenes" class="section-link">全部场景</RouterLink>
       </div>
       <div class="scene-row">
-        <SceneChip v-for="scene in scenesStore.scenes" :key="scene.id" :scene="scene" />
+        <SceneChip v-for="scene in visibleScenes" :key="scene.id" :scene="scene" />
         <button type="button" class="scene-add-chip" @click="sceneEditorOpen = true">
           <MdiIcon :path="mdiPlus" :size="16" />
           <span>新建场景</span>
@@ -458,19 +507,31 @@ const roomSummaries = computed<Record<string, string>>(() => {
           {{ selectedRoomId === 'all' ? '暂无置顶常用设备，可从上方选择房间控制' : '该房间暂无设备' }}
         </p>
         <div v-else class="tile-grid">
-          <DeviceTile
-            v-for="dev in visibleHomeDevices"
-            :key="dev.alias"
-            :device="dev"
-            :context="selectedRoomId === 'all' ? 'home' : 'room'"
-            @open="openDevice"
-          />
+          <template v-for="dev in visibleHomeDevices" :key="dev.alias">
+            <div v-if="hasModel(dev)" class="favorite-portrait" :data-type="isAirPurifierDevice(dev) ? 'purifier' : effectiveDisplayType(dev)">
+              <DeviceTile :device="dev" :context="selectedRoomId === 'all' ? 'home' : 'room'" @open="openDevice" />
+              <div class="mini-model" inert aria-hidden="true">
+                <DeviceVisualStage :device="dev" :offline="!confirmed(dev)" :selectable="false" />
+              </div>
+            </div>
+            <DeviceTile v-else
+              :device="dev"
+              :context="selectedRoomId === 'all' ? 'home' : 'room'"
+              @open="openDevice"
+            />
+          </template>
         </div>
       </section>
 
       <section aria-labelledby="home-rooms-title">
-        <div class="section-head">
+        <div class="section-head rooms-heading">
           <h2 id="home-rooms-title" class="section-title">房间概览</h2>
+          <details v-if="offlineDevices.length" class="offline-list">
+            <summary>全屋 {{ offlineDevices.length }} 台设备离线</summary>
+            <button v-for="device in offlineDevices" :key="device.alias" @click="openDevice(device.alias)">
+              {{ roomsStore.roomById(device.room)?.name ?? '未分配' }} · {{ device.name }}
+            </button>
+          </details>
         </div>
         <div v-if="isInitialLoading" class="room-grid" aria-hidden="true">
           <div v-for="n in 4" :key="n" class="skeleton-room" />
@@ -484,8 +545,11 @@ const roomSummaries = computed<Record<string, string>>(() => {
             class="room-card"
             :data-tone="roomTones[idx % roomTones.length]"
           >
+            <div v-if="roomStyleFor(room.id) !== 'other'" class="room-preview" :data-space="roomStyleFor(room.id)">
+              <RoomLandscape :room="room.id" :devices="devicesByRoom.get(room.id) ?? []" />
+            </div>
             <div class="room-card-head">
-              <MdiIcon :path="mdiFloorPlan" :size="20" />
+              <MdiIcon :path="resolveMdiName(room.icon) ?? mdiFloorPlan" :size="20" />
               <h3>{{ room.name }}</h3>
             </div>
             <p class="room-summary">{{ roomSummaries[room.id] }}</p>
@@ -493,6 +557,20 @@ const roomSummaries = computed<Record<string, string>>(() => {
         </div>
       </section>
     </div>
+
+    <RouterLink
+      v-if="discoveryStore.isAdmin && !discoveryStore.disabled && discoveryStore.count > 0"
+      to="/discovery"
+      class="discovery-banner"
+    >
+      <span class="discovery-banner-left">
+        <span class="discovery-dot" aria-hidden="true" />
+        <span class="discovery-title tabular-nums">
+          发现 {{ discoveryStore.count }} 个新设备
+        </span>
+      </span>
+      <span class="discovery-cta">去查看</span>
+    </RouterLink>
 
     <SceneEditorSheet v-if="sceneEditorOpen" v-model:open="sceneEditorOpen" />
     <FavoritesEditorDialog v-if="favoritesEditorOpen" v-model:open="favoritesEditorOpen" />
@@ -598,6 +676,11 @@ const roomSummaries = computed<Record<string, string>>(() => {
 }
 
 .env-metric {
+  background: none;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  align-items: flex-start;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -624,9 +707,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
   text-overflow: ellipsis;
 }
 
-.env-metric-value.is-temp {
-  color: var(--color-accent-text);
-}
+.env-metric:first-child .env-metric-value { color: var(--color-accent-text); }
 
 .home-header h1 {
   font-size: var(--text-xl);
@@ -923,5 +1004,112 @@ const roomSummaries = computed<Record<string, string>>(() => {
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+}
+.home-art { display: none; }
+.home-header h1 { display: flex; gap: 18px; align-items: baseline; }
+.home-header time { font-size: .72em; font-weight: 400; font-variant-numeric: tabular-nums; }
+.rooms-heading { align-items: flex-start; min-height: 32px; }
+.rooms-heading h2 { flex-shrink: 0; }
+.offline-list { color: var(--color-warn); text-align: right; font-size: 14px; }
+.offline-list summary { cursor: pointer; line-height: 32px; }
+.offline-list button { overflow-wrap: anywhere; text-align: left; }
+.offline-list button {
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  color: var(--color-ink); padding: 12px 18px; border-radius: 12px; margin: 4px;
+}
+@media (max-width: 959px) {
+  .env-overview-card { margin-top: 14px; }
+}
+@media (min-width: 960px) {
+  .home-horizon {
+    --horizon: #223c50;
+    background: var(--horizon); color: #fff; padding: 24px 30px;
+    position: relative; isolation: isolate; border-radius: 24px; overflow: hidden;
+  }
+  html[data-circadian="night"] .home-horizon { --horizon: #172635; }
+  .home-art {
+    display: block; position: absolute; z-index: -1; right: 0; bottom: 0;
+    height: 100%; width: 55%; pointer-events: none;
+  }
+  .home-header h1 { font-size: 32px; }
+  .header-meta { color: #d0dfeb; font-size: 15px; }
+  .env-overview-card {
+    width: 59%; margin-top: 24px; padding: 0; border: none;
+    background: transparent; grid-template-columns: repeat(2,minmax(0,1fr)) minmax(0,1.25fr);
+  }
+  .env-metric { padding: 0 12px 0 0; }
+  .env-metric-label { color: #cddce6; font-size: 14px; white-space: normal; overflow-wrap: anywhere; }
+  .env-metric-value { font-size: 21px; color: #fff; white-space: normal; }
+  .env-metric + .env-metric { border-color: #ffffff35; padding-left: 18px; }
+  .room-card::before { display: none; }
+  .room-card:hover { border-color: var(--color-border-control); }
+  .room-card-head { gap: 10px; }
+  .room-card-head :deep(svg) { color: var(--color-accent-text); }
+  .room-summary { line-height: 1.5; font-size: 14px; }
+  .room-filter-track { background: transparent; padding: 0; gap: 8px; }
+  .room-filter-chip { min-height: 44px; border: 1px solid var(--color-border); }
+  .room-filter-chip[aria-selected='true'] { color: var(--color-bg); background: var(--color-ink); }
+}
+.env-metric:hover .env-metric-label, .room-entry:hover { text-decoration: underline; text-underline-offset: 4px; }
+.lights-trigger .env-metric-label { display: flex; gap: 4px; align-items: center; }
+.lights-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
+.room-entry { color: inherit; font-weight: 600; }
+.room-fallback { grid-column: 1 / -1; }
+#home-light-list {
+  padding: 6px 20px; background: var(--color-surface);
+  border-radius: 20px; border: 1px solid var(--color-border);
+}
+.light-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 0; }
+.light-group + .light-group { border-top: 1px solid var(--color-border); }
+.light-group h3 { width: 100%; font-size: 15px; }
+.light-group button {
+  font-size: 14px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
+  background: var(--color-bg-subtle); border: 1px solid transparent; overflow-wrap: anywhere;
+}
+.light-group button:hover { border-color: var(--color-border-control); }
+.light-group span { color: var(--color-ink-muted); margin-left: 8px; }
+.light-group .illuminated { background: var(--color-accent-soft); }
+.illuminated span { color: var(--color-accent-text); font-weight: 600; }
+.favorite-portrait { position: relative; min-width: 0; }
+.favorite-portrait :deep(.tile) { height: 100%; }
+.mini-model, .room-preview { display: none; }
+@media (min-width: 960px) {
+  .home-horizon { min-height: 206px; }
+  .home-horizon .home-header { width: 55%; }
+  .home-header h1 { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .home-art.focused-art { width: 45%; right: 1%; height: auto; max-height: 100%; }
+  .home-horizon[data-space="living"], .room-preview[data-space="living"] { background: linear-gradient(115deg,#173744,#405f60); }
+  .home-horizon[data-space="studio"], .room-preview[data-space="studio"] { background: linear-gradient(110deg,#192c42,#343858 68%,#1f2a40); }
+  .home-horizon[data-space="bedroom"], .room-preview[data-space="bedroom"] { background: linear-gradient(115deg,#332e47,#654557); }
+  .env-overview-card { width: 54%; grid-template-columns: repeat(auto-fit,minmax(0,1fr)); }
+  .env-metric { min-height: 48px; justify-content: flex-start; }
+  .env-metric:first-child .env-metric-value { color: #ffcf89; }
+  .env-metric-value { overflow-wrap: anywhere; font-size: 20px; }
+  .mini-model {
+    display: block; position: absolute; top: 4px; left: 26%; width: 48%;
+    pointer-events: none; height: 68px;
+  }
+  .mini-model :deep(.hw-stage) { height: 68px; background: transparent; border: none; }
+  .mini-model :deep(.hw-stage-caption) { display: none; }
+  .mini-model :deep([data-fixture="ceiling"] svg) { transform: translateY(6px); }
+  .room-card { border-radius: 18px; justify-content: flex-start; gap: 6px; min-height: 90px; }
+  .room-preview {
+    display: flex; align-items: flex-end; justify-content: center; height: 78px;
+    margin: -14px -14px 4px; overflow: hidden;
+  }
+  .room-preview :deep(svg) { height: auto; width: 100%; max-height: 100%; }
+  .room-card-head h3 { font-size: 15px; }
+  .room-summary { font-size: 13px; }
+  .room-card:hover { border-color: var(--color-accent); }
+  .favorite-portrait[data-type="fan"] :deep(.tile[data-on="true"]),
+  .favorite-portrait[data-type="purifier"] :deep(.tile[data-on="true"]) {
+    background: color-mix(in srgb, var(--color-cool) 10%, var(--color-surface));
+    border-color: color-mix(in srgb, var(--color-cool) 28%, var(--color-border));
+  }
+  .room-filter-track { flex-wrap: wrap; border-radius: 0; overflow: visible; }
+  .scene-row { flex-wrap: wrap; overflow: visible; }
+  .home-columns { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); }
+  .page-stack { gap: 18px; }
+  .room-filter-chip { padding-inline: 14px; }
 }
 </style>

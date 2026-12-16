@@ -44,7 +44,7 @@ const lampRgb = computed(() => kelvinToRgb(props.device.color_temp_k));
 const tileStyle = computed(() => {
   if (!props.device.on || visualType.value !== 'light') return undefined;
   return {
-    '--tile-lamp-rgb': `${lampRgb.value.r}, ${lampRgb.value.g}, ${lampRgb.value.b}`,
+    '--tile-lamp-rgb': props.device.rgb?.join(', ') ?? `${lampRgb.value.r}, ${lampRgb.value.g}, ${lampRgb.value.b}`,
   };
 });
 

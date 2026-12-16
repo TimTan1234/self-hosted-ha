@@ -6,8 +6,11 @@ import { setToken } from '@/api/auth';
 import { ApiHttpError, verifyToken } from '@/api/http';
 import { startSession } from '@/api/session';
 import MdiIcon from '@/components/MdiIcon.vue';
+import HomeLandscape from '@/components/HomeLandscape.vue';
+import { useUiStore } from '@/stores/ui';
 import { isSafeRedirect } from '@/router';
 
+const ui = useUiStore();
 const route = useRoute();
 const router = useRouter();
 
@@ -57,10 +60,10 @@ async function handleSubmit(): Promise<void> {
   <section class="login-page" aria-labelledby="login-heading">
     <div class="login-panel">
       <header class="login-header">
-        <span class="login-dot" aria-hidden="true" />
+        <HomeLandscape class="login-art" :night="ui.isNight" lit />
         <div>
           <h1 id="login-heading">欢迎回家</h1>
-          <p class="login-sub">输入家庭访问令牌以连接设备中枢</p>
+          <p class="login-sub">连接这台设备，管理家中的灯光与日常场景</p>
         </div>
       </header>
 
@@ -76,7 +79,7 @@ async function handleSubmit(): Promise<void> {
               class="password-input"
               autocomplete="current-password"
               required
-              placeholder="输入配置中的访问令牌"
+              placeholder="输入家庭访问令牌"
               autocorrect="off"
               autocapitalize="off"
               spellcheck="false"
@@ -100,7 +103,7 @@ async function handleSubmit(): Promise<void> {
             </button>
           </div>
           <p id="login-token-hint" class="field-hint">
-            令牌仅保存在本机浏览器中；也可使用管理员分享的快捷链接自动登录。
+            令牌会保存在此浏览器，请在可信设备上使用。也可以通过管理员分享的链接登录。
           </p>
           <p v-if="errorMsg" id="login-token-error" class="field-error" role="alert">
             {{ errorMsg }}
@@ -133,11 +136,11 @@ async function handleSubmit(): Promise<void> {
 }
 
 .login-panel {
-  width: min(100%, 420px);
+  width: min(100%, 480px);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--space-6);
+  overflow: hidden;
   box-shadow: var(--shadow-tile-active);
   display: flex;
   flex-direction: column;
@@ -145,28 +148,50 @@ async function handleSubmit(): Promise<void> {
 }
 
 .login-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  --horizon: transparent;
+  --sky: #577e9e;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  min-height: 265px;
+  padding: 26px 32px;
+  background: linear-gradient(#193246, var(--sky) calc(100% - 140px));
 }
-
-.login-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  flex-shrink: 0;
+html[data-circadian="night"] .login-header { --sky: #142334; }
+.login-art {
+  position: absolute;
+  width: 128%;
+  max-width: none;
+  right: 0;
+  bottom: 0;
+  z-index: -2;
+  mask-image: linear-gradient(transparent, #000 18%);
 }
-
-.login-header h1 {
-  font-size: var(--text-xl);
-  font-weight: 600;
+.login-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#142638ee, #14263880 38%, transparent 64%);
 }
-
-.login-sub {
-  margin-top: var(--space-1);
-  font-size: var(--text-sm);
-  color: var(--color-ink-muted);
+.login-header h1 { font-size: 32px; font-weight: 600; letter-spacing: .04em; }
+.login-sub { margin-top: 6px; font-size: var(--text-sm); color: #f1f6fa; }
+@media (min-width: 960px) {
+  .login-panel {
+    width: min(94%, 922px);
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 0;
+    border-radius: 28px;
+  }
+  .login-header { min-height: 386px; padding: 42px; }
+  .login-header h1 { font-size: 36px; }
+  .login-art { width: 134%; }
+  .login-form { justify-content: center; padding: 44px; }
+}
+@media (max-width: 959px) {
+  .login-form { padding: 0 24px 28px; }
 }
 
 .login-form {

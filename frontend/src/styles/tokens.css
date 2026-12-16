@@ -123,6 +123,7 @@
     --text-base: 1rem;
     --text-lg: 1.1875rem;
     --text-xl: 1.5rem;
+    --text-page-title: var(--text-xl);
     --text-2xl: 2.25rem;
     --text-kiosk-clock: 5rem;
 
@@ -271,6 +272,38 @@
     }
   }
 
+  /* Large displays use a cooler slate ground and warm light indicators. */
+  @media (min-width: 960px) {
+    :root {
+      --text-page-title: 1.75rem;
+      --raw-dark-bg: #161c21;
+      --raw-dark-bg-subtle: #1d252d;
+      --raw-dark-surface: #253038;
+      --raw-dark-surface-active: #303e49;
+      --raw-dark-surface-elevated: #2b3842;
+      --raw-dark-border: #384852;
+      --raw-dark-border-control: #768997;
+      --raw-dark-ink: #f3f5f6;
+      --raw-dark-ok: #73d7a1;
+      --raw-dark-ink-muted: #c4d1da;
+      --raw-dark-ink-subtle: #adbdc8;
+      --raw-dark-accent: #ffca7e;
+      --raw-dark-accent-hover: #ffda9d;
+      --raw-dark-accent-text: #ffcf89;
+      --raw-dark-accent-soft: rgb(255 202 126 / 12%);
+      --raw-light-bg: #f1f4f6;
+      --raw-light-surface: #ffffff;
+      --raw-light-bg-subtle: #e6ecf0;
+      --raw-light-border: #d7dfe5;
+      --raw-light-ink: #1a2937;
+      --raw-light-ink-muted: #465967;
+      --raw-light-ink-subtle: #526372;
+      --raw-light-accent: #975211;
+      --raw-light-accent-text: #85420a;
+      --raw-light-accent-soft: rgb(161 88 17 / 10%);
+    }
+  }
+
   /* Scoped theme overrides for manual container previews (used in M0 prototype & theme previews) */
   [data-theme="dark"] {
     color-scheme: dark;
@@ -345,36 +378,34 @@
   }
 
   /* Circadian Night Mode Shift (22:00 - 07:00) in dark context */
-  [data-circadian="night"][data-theme="dark"],
-  :root[data-circadian="night"]:has(> head > meta[name="color-scheme"][content="dark"]) {
-    --color-bg: #110F0D;
-    --color-bg-subtle: #171411;
-    --color-surface: #1B1815;
-    --color-surface-active: #25201C;
-    --color-surface-elevated: #211D19;
-    --color-ink: #E5DDD2;
-    --color-ink-muted: #ADA395;
-    --color-accent: #DC5827;
-    --color-accent-text: #E97C53;
+  :root[data-circadian="night"][data-theme="dark"] {
+    --color-bg: #10171d;
+    --color-bg-subtle: #161e25;
+    --color-surface: #1e2831;
+    --color-surface-active: #273641;
+    --color-surface-elevated: #23303a;
+    --color-ink: #e1e7e9;
+    --color-ink-muted: #b4c2cb;
+    --color-accent: #eaba71;
+    --color-accent-text: #efc083;
   }
 
   @media (prefers-color-scheme: dark) {
-    :root[data-circadian="night"]:not(:has(> head > meta[name="color-scheme"][content="light"])) {
-      --color-bg: #110F0D;
-      --color-bg-subtle: #171411;
-      --color-surface: #1B1815;
-      --color-surface-active: #25201C;
-      --color-surface-elevated: #211D19;
-      --color-ink: #E5DDD2;
-      --color-ink-muted: #ADA395;
-      --color-accent: #DC5827;
-      --color-accent-text: #E97C53;
+    :root[data-circadian="night"]:not([data-theme]) {
+      --color-bg: #10171d;
+      --color-bg-subtle: #161e25;
+      --color-surface: #1e2831;
+      --color-surface-active: #273641;
+      --color-surface-elevated: #23303a;
+      --color-ink: #e1e7e9;
+      --color-ink-muted: #b4c2cb;
+      --color-accent: #eaba71;
+      --color-accent-text: #efc083;
     }
   }
 
   /* Circadian Night Mode Shift (22:00 - 07:00) in light context: warmer parchment glare softening */
-  [data-circadian="night"][data-theme="light"],
-  :root[data-circadian="night"]:has(> head > meta[name="color-scheme"][content="light"]) {
+  :root[data-circadian="night"][data-theme="light"] {
     --color-bg: #EAE3D5;
     --color-bg-subtle: #E1D8C8;
     --color-surface: #F6F1E6;
@@ -383,13 +414,38 @@
   }
 
   @media (prefers-color-scheme: light) {
-    :root[data-circadian="night"]:not(:has(> head > meta[name="color-scheme"][content="dark"])) {
+    :root[data-circadian="night"]:not([data-theme]) {
       --color-bg: #EAE3D5;
       --color-bg-subtle: #E1D8C8;
       --color-surface: #F6F1E6;
       --color-surface-active: #FAF6EE;
       --color-surface-elevated: #F6F1E6;
     }
+  }
+
+  /* Override both OS and explicit light theme for the wall display only. */
+  :root[data-kiosk="true"][data-circadian="night"] {
+    color-scheme: dark;
+    --color-bg: #0d1217;
+    --color-bg-subtle: #131b21;
+    --color-surface: #192228;
+    --color-surface-active: #1e292e;
+    --color-surface-elevated: #222d34;
+    --color-border: #364147;
+    --color-border-control: #738087;
+    --color-ink: #e3dace;
+    --color-ink-muted: #c1b9ae;
+    --color-ink-subtle: #afa89e;
+    --color-accent: #e4b579;
+    --color-accent-text: #edc58f;
+    --color-accent-hover: #f1c58c;
+    --color-accent-soft: rgb(228 181 121 / 14%);
+    --color-accent-ink: #211a13;
+    --color-ok: #77caa2;
+    --color-cool: #78b8c5;
+    --color-danger: #f69b92;
+    --color-warn: #e7b377;
+    --color-overlay: rgb(6 9 12 / 72%);
   }
 
   /* Kiosk Distance-Scaling Context (2m - 3m wall tablet legibility) */

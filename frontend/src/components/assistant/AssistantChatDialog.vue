@@ -5,6 +5,9 @@ import {
   mdiChatPlusOutline,
   mdiClose,
   mdiCreation,
+  mdiLightbulbOutline,
+  mdiHomeOutline,
+  mdiViewGridOutline,
   mdiMicrophoneOutline,
   mdiSend,
   mdiStopCircleOutline,
@@ -22,6 +25,7 @@ import {
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useAssistantStore } from '@/stores/assistant';
 import { useDevicesStore } from '@/stores/devices';
+import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
 import { ASSISTANT_VOICE_MIN_MS, formatActionDoneLabel } from '@/utils/assistant';
 import { formatRecordDuration, VoiceRecorderController } from '@/utils/voiceRecorder';
@@ -56,7 +60,15 @@ const openModel = computed({
 
 const WAVE_BAR_WEIGHTS = [0.46, 0.72, 0.96, 1.0, 0.88, 0.64, 0.42] as const;
 
-const starterPrompts = ['打开床头灯', '现在室内温度多少？', '列出所有场景'];
+const roomsStore = useRoomsStore();
+const starterPrompts = computed(() => {
+  const room = roomsStore.rooms.find(r => Object.values(devicesStore.byAlias).some(d => d.room === r.id));
+  return [
+    { icon: mdiHomeOutline, text: room ? room.name + '有哪些设备？' : '家里有哪些设备？' },
+    { icon: mdiLightbulbOutline, text: '家里哪些灯还开着？' },
+    { icon: mdiViewGridOutline, text: '列出所有场景' },
+  ];
+});
 
 const canSendText = computed(() => {
   if (!draftText.value.trim() || assistantStore.sending || recording.value) return false;
@@ -221,10 +233,11 @@ function handleToggleLive(): void {
   }
 }
 
-function sendStarter(prompt: string): void {
+function fillStarter(prompt: string): void {
   if (assistantStore.sending || recording.value || assistantStore.liveActive) return;
   voiceError.value = '';
-  void assistantStore.sendText(prompt);
+  draftText.value = prompt;
+  textInputEl.value?.focus();
 }
 
 function attachWindowRelease(): void {
@@ -401,19 +414,23 @@ onUnmounted(() => {
           v-if="!assistantStore.messages.length && !assistantStore.sending && !assistantStore.liveActive"
           class="empty-stage"
         >
-          <p class="empty-title">需要我帮你控制或查看什么？</p>
-          <p class="empty-hint">可直接开关灯光与风扇；其余设备、场景及定时操作会在提交后等你确认。</p>
+          <span class="assistant-orbit"><MdiIcon :path="mdiCreation" :size="36" /></span>
+          <p class="empty-title">想了解家里的什么情况？</p>
+          <p class="empty-hint">发送后，灯光和风扇开关可能直接执行。其他设备、场景和定时操作需要确认。</p>
           <div class="starter-row">
             <button
               v-for="prompt in starterPrompts"
-              :key="prompt"
+              :key="prompt.text"
               type="button"
               class="starter-chip"
-              @click="sendStarter(prompt)"
+              :disabled="recording || (!!draftText.trim() && !starterPrompts.some(item => item.text === draftText))"
+              @click="fillStarter(prompt.text)"
             >
-              {{ prompt }}
+              <MdiIcon :path="prompt.icon" :size="20" />
+              {{ prompt.text }}
             </button>
           </div>
+          <p class="empty-hint">点选问题填入草稿，发送前可以修改。</p>
         </div>
 
         <div
@@ -603,7 +620,7 @@ onUnmounted(() => {
             v-model="draftText"
             type="text"
             class="chat-input"
-            :placeholder="assistantStore.liveActive ? '实时对话中，也可输入文字…' : '输入指令，例如：打开床头灯'"
+            :placeholder="assistantStore.liveActive ? '实时对话中，也可输入文字…' : '输入问题或设备指令'"
             maxlength="4000"
             :disabled="assistantStore.sending || recording || assistantStore.liveState === 'connecting'"
           />
@@ -845,30 +862,33 @@ onUnmounted(() => {
   max-width: 38ch;
 }
 
-.starter-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
+.assistant-orbit {
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  color: #ffcf89;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 15%, #53758a, #203448 76%);
+  box-shadow: 0 0 0 8px #7798ae14, 0 0 0 17px #7798ae0a;
+  margin-bottom: 20px;
 }
-
+.starter-row { display: grid; width: min(100%, 300px); gap: 8px; margin-top: 12px; }
 .starter-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid transparent;
+  gap: 14px;
+  text-align: left;
+  padding: 12px 18px;
+  min-height: 50px;
+  border-radius: 15px;
+  border: 1px solid var(--color-border);
   background: var(--color-bg-subtle);
-  color: var(--color-ink);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
+  font-size: var(--text-sm);
 }
-
-.starter-chip:hover {
+.starter-chip svg { color: var(--color-accent-text); }
+.starter-chip:disabled { opacity: .55; cursor: default; }
+.starter-chip:hover:enabled {
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
 }
@@ -1126,6 +1146,8 @@ onUnmounted(() => {
   align-items: center;
   gap: var(--space-2);
 }
+
+.chat-input::placeholder { color: var(--color-ink-muted); }
 
 .chat-input {
   flex: 1 1 auto;

@@ -278,6 +278,14 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
 
       await pageA.locator('.assistant-fab').click();
       await expect(pageA.locator('.chat-sheet')).toBeVisible();
+      const starter = pageA.locator('.starter-chip').last();
+      await expect(starter).toBeVisible();
+      if (process.env.HA_UI_PREVIEW) await pageA.screenshot({ path: 'screenshots/assistant-start.png' });
+      await starter.click();
+      await expect(pageA.locator('#assistant-text-input')).toHaveValue('列出所有场景');
+      await expect(pageA.locator('.msg-bubble')).toHaveCount(0);
+      await pageA.locator('#assistant-text-input').fill('自定义草稿');
+      await expect(starter).toBeDisabled();
       await pageA.locator('#assistant-text-input').fill('打开床头灯');
       await pageA.getByRole('button', { name: '发送文字指令' }).click();
 
@@ -338,6 +346,13 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
       await expect(pageA.locator('.kiosk-assistant-btn')).toContainText('问管家');
       await pageA.locator('.kiosk-edit-btn').click();
       await expect(pageA.locator('.kiosk-assistant-btn')).toHaveCount(0);
+
+      // Recommendations require manual history. Assistant calls do not count.
+      const history = await pageB.request.post(
+        `http://127.0.0.1:${backendPort}/api/devices/bedroom.bed_light/actions/turn_off`,
+        { headers: { Authorization: `Bearer ${DEV_TOKEN}` }, data: {} },
+      );
+      expect(history.ok()).toBe(true);
 
       // 5. Automations AI suggestions -> Refresh -> Accept -> redirects to SceneEditorSheet
       await pageB.goto(`http://127.0.0.1:${vitePort}/automations`);

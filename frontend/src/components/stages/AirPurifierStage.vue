@@ -81,11 +81,14 @@ const caption = computed(() => {
           <stop offset="100%" stop-color="#141210" stop-opacity="0" />
         </radialGradient>
         <linearGradient :id="`${uid}-body`" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#2c2722" />
-          <stop offset="28%" stop-color="#3a332c" />
-          <stop offset="76%" stop-color="#28231e" />
-          <stop offset="100%" stop-color="#201c18" />
+          <stop offset="0%" stop-color="#647989" />
+          <stop offset="28%" stop-color="#d8e3e8" />
+          <stop offset="76%" stop-color="#a4b7c3" />
+          <stop offset="100%" stop-color="#576975" />
         </linearGradient>
+        <pattern :id="uid + '-mesh'" width="4" height="4" patternUnits="userSpaceOnUse">
+          <circle cx="2" cy="2" r="1.1" fill="#354a58"/>
+        </pattern>
       </defs>
 
       <!-- 洁净空气扩散光晕 -->
@@ -150,14 +153,14 @@ const caption = computed(() => {
         height="107"
         rx="16"
         :fill="`url(#${uid}-body)`"
-        stroke="#574e45"
+        stroke="#607789"
         stroke-width="1.2"
       />
       <line x1="126" y1="68" x2="126" y2="162" stroke="rgba(255,255,255,0.08)" stroke-width="2" stroke-linecap="round" />
 
       <!-- 顶部出风栅格与边缘光环 -->
-      <ellipse cx="160" cy="65" rx="38" ry="6.5" fill="#181512" stroke="#4d443b" stroke-width="1" />
-      <ellipse cx="160" cy="65" rx="28" ry="4" fill="none" stroke="#36302a" stroke-width="1" />
+      <ellipse cx="160" cy="65" rx="38" ry="6.5" fill="#17232a" stroke="#92a6ae" stroke-width="1" />
+      <ellipse cx="160" cy="65" rx="28" ry="4" fill="none" stroke="#62788a" stroke-width="1" />
       <ellipse
         cx="160"
         cy="65"
@@ -182,14 +185,9 @@ const caption = computed(() => {
       <circle cx="160" cy="89" r="3" :fill="active ? '#4BB57D' : '#4a433c'" />
 
       <!-- 下部 360° 环绕进气细孔矩阵 -->
-      <g :stroke="active ? '#4d453d' : '#3d3731'" stroke-width="2" stroke-linecap="round" stroke-dasharray="2 5">
-        <line x1="127" y1="114" x2="193" y2="114" />
-        <line x1="127" y1="122" x2="193" y2="122" />
-        <line x1="127" y1="130" x2="193" y2="130" />
-        <line x1="127" y1="138" x2="193" y2="138" />
-        <line x1="127" y1="146" x2="193" y2="146" />
-        <line x1="127" y1="154" x2="193" y2="154" />
-      </g>
+      <rect x="120" y="109" width="80" height="50" rx="8"
+        :fill="'url(#'+uid+'-mesh)'" :opacity="active ? .9 : .65"/>
+      <path d="M124 159Q160 168 196 159" stroke="#536571" fill="none" opacity=".55"/>
     </svg>
 
     <span class="hw-stage-caption tabular-nums">{{ caption }}</span>
@@ -204,8 +202,8 @@ const caption = computed(() => {
   justify-content: center;
   height: 204px;
   border-radius: var(--radius-md);
-  background: radial-gradient(circle at 50% 34%, #24201c 0%, #141210 100%);
-  border: 1px solid #2e2924;
+  background: radial-gradient(circle at 50% 34%, #344c60 0%, #101820 100%);
+  border: 1px solid #34424d;
   overflow: hidden;
 }
 

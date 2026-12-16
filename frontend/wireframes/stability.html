@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>家庭中控 · 稳定性验收</title>
+<style>
+:root{color-scheme:dark;font:15px/1.6 "Microsoft Yahei",sans-serif;background:#0f1820;color:#e8f1fc;font-variant-numeric:tabular-nums;--gold:#ffcf89;--cyan:#88dbd9;--line:#334453;--muted:#a9bdcd}
+*{box-sizing:border-box}body{margin:0 auto;width:min(1180px,95%);padding:34px 0}
+h1,h2,p{margin:0}h1{font-size:30px}h2{font-size:18px}header,nav,.head,.legend{display:flex;gap:12px;align-items:center}header,.head{justify-content:space-between}
+p,small,footer{color:var(--muted)}small,footer{font-size:13px}
+nav{border-radius:26px;background:#121e29;padding:4px;gap:2px;border:1px solid var(--line)}
+button{background:none;border:0;padding:9px 18px;border-radius:22px;cursor:pointer;font:inherit;color:var(--muted)}
+button:hover{color:white}button[aria-pressed=true]{color:var(--gold);background:#3c3832}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);padding:24px 0;background:linear-gradient(110deg,#28465d,#1c3143 65%,#163b42);border-radius:20px;margin:24px 0 18px}
+.stats div{padding:0 30px}.stats div+div{border-left:1px solid #ffffff26}.stats p{color:#cbdde9}
+strong{font-size:32px;font-weight:500;margin-right:7px}
+article,aside{background:#192630;border:1px solid var(--line);border-radius:21px;padding:22px 26px;min-width:0}
+main{display:grid;grid-template-columns:minmax(590px,2.15fr) minmax(320px,1fr);gap:18px}
+.legend{margin-top:14px;gap:24px}.legend span:first-child{color:var(--gold)}.legend span:nth-child(2){color:var(--cyan)}
+.legend small{margin-left:auto}svg{display:block;width:100%;height:auto;cursor:crosshair}
+text{font:12px sans-serif;fill:var(--muted)}
+aside section{padding:17px 0}aside section+section{border-top:1px solid var(--line)}aside section:last-child{padding-bottom:0}
+b{font-weight:600}aside b{color:var(--cyan)}aside p{margin-top:6px;font-size:14px}
+footer{margin:17px 2px}input{accent-color:var(--gold);width:calc(100% - 70px);margin:0 20px 0 50px}
+@media(max-width:980px){main{grid-template-columns:1fr}header{flex-wrap:wrap}.stats{grid-template-columns:repeat(2,1fr);gap:10px}}
+</style>
+<header>
+<div><h1>家庭中控稳定性验收</h1><p>2026 年 12 月 16 日　·　Chromium 生产构建　·　模拟家庭</p></div>
+<nav id="runs" aria-label="测试批次"><button>第一轮</button><button>修复后复测</button></nav>
+</header>
+<div class="stats">
+<div><p>实际运行时长</p><strong id="duration"></strong>秒</div>
+<div><p>侧栏页面切换</p><strong id="changes"></strong>次</div>
+<div><p>设备抽屉开合</p><strong id="drawers"></strong>轮</div>
+<div><p>浏览与唤醒发出控制指令</p><strong id="sent"></strong>次</div>
+</div>
+<main>
+<article>
+<div class="head">
+<h2>浏览器采样</h2>
+<nav id="metrics" aria-label="查看指标"><button>JS 堆内存</button><button>DOM 节点</button><button>事件监听器</button></nav>
+</div>
+<div class="legend" aria-live="polite"><span id="desk"></span><span id="wall"></span><small id="stamp"></small></div>
+<svg viewBox="0 0 740 262" role="img" aria-label="桌面与墙屏指标随时间的变化"></svg>
+<input type="range" min="0" aria-label="选择采样时刻">
+</article>
+<aside>
+<h2>验收结果</h2>
+<section><b>桌面与墙屏持续连接</b><p id="sockets"></p></section>
+<section><b>三端并发与断网恢复</b><p>两个窗口并发调节同一盏灯，第三个窗口断网后重连。5 轮均与中枢读数一致，观察端未发送控制指令。</p></section>
+<section><b>加速模拟昼夜变化</b><p>按小时推进浏览器时钟，完成 24 次屏保唤醒。另用虚拟计时器验证 72 小时心跳和 100 次独立断线恢复。</p></section>
+</aside>
+</main>
+<footer>每轮切换七个页面并开合一次抽屉，控制指令按 WebSocket 帧计数。JS 堆在垃圾回收后采样，不含整机内存。实机长时间常亮与无线网络切换仍需验证。</footer>
+<script>
+const data=[{"samples": [{"seconds": 1, "rounds": 1, "desktop": {"heapMiB": 6.06, "nodes": 1062, "jsEventListeners": 121, "documents": 3}, "wall": {"heapMiB": 3.75, "nodes": 494, "jsEventListeners": 106, "documents": 2}, "sleeping": false}, {"seconds": 17, "rounds": 27, "desktop": {"heapMiB": 8.99, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.83, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 33, "rounds": 53, "desktop": {"heapMiB": 9.32, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.84, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 48, "rounds": 77, "desktop": {"heapMiB": 9.57, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.85, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 64, "rounds": 104, "desktop": {"heapMiB": 9.77, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.85, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 80, "rounds": 129, "desktop": {"heapMiB": 9.94, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.86, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 95, "rounds": 153, "desktop": {"heapMiB": 10.09, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.86, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 111, "rounds": 178, "desktop": {"heapMiB": 10.08, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.87, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 127, "rounds": 203, "desktop": {"heapMiB": 10.18, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.91, "nodes": 532, "jsEventListeners": 116, "documents": 2}, "sleeping": true}], "summary": {"seconds": 136, "rounds": 216, "probes": [{"sockets": 1, "pongs": 5, "actions": 0}, {"sockets": 1, "pongs": 5, "actions": 0}], "desktop": {"heapMiB": 10.12, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.96, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "errors": []}}, {"samples": [{"seconds": 1, "rounds": 1, "desktop": {"heapMiB": 6.09, "nodes": 1062, "jsEventListeners": 121, "documents": 3}, "wall": {"heapMiB": 3.73, "nodes": 494, "jsEventListeners": 106, "documents": 2}, "sleeping": false}, {"seconds": 17, "rounds": 26, "desktop": {"heapMiB": 9.04, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.77, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 32, "rounds": 52, "desktop": {"heapMiB": 9.35, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.82, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 48, "rounds": 76, "desktop": {"heapMiB": 9.61, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.83, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 64, "rounds": 102, "desktop": {"heapMiB": 9.74, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.83, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 80, "rounds": 128, "desktop": {"heapMiB": 9.92, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.83, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 96, "rounds": 152, "desktop": {"heapMiB": 9.94, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.84, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 112, "rounds": 176, "desktop": {"heapMiB": 10.12, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.85, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "sleeping": false}, {"seconds": 128, "rounds": 199, "desktop": {"heapMiB": 10.28, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.89, "nodes": 532, "jsEventListeners": 116, "documents": 2}, "sleeping": true}, {"seconds": 143, "rounds": 223, "desktop": {"heapMiB": 10.31, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.89, "nodes": 532, "jsEventListeners": 116, "documents": 2}, "sleeping": true}, {"seconds": 159, "rounds": 247, "desktop": {"heapMiB": 10.2, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.91, "nodes": 532, "jsEventListeners": 116, "documents": 2}, "sleeping": true}, {"seconds": 175, "rounds": 271, "desktop": {"heapMiB": 10.38, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.91, "nodes": 532, "jsEventListeners": 116, "documents": 2}, "sleeping": true}], "summary": {"seconds": 181, "rounds": 279, "probes": [{"sockets": 1, "pongs": 7, "actions": 0}, {"sockets": 1, "pongs": 7, "actions": 0}], "desktop": {"heapMiB": 10.53, "nodes": 1073, "jsEventListeners": 131, "documents": 3}, "wall": {"heapMiB": 3.94, "nodes": 495, "jsEventListeners": 110, "documents": 2}, "errors": []}}];
+const find=id=>document.getElementById(id);
+let run=1, metric=0;
+const slider=document.querySelector('input');
+const svg=document.querySelector('svg');
+function draw(){
+ const {samples,summary}=data[run];
+ const list=[...samples,summary];
+ const index=Number(slider.value),item=list[index];
+ const field=['heapMiB','nodes','jsEventListeners'][metric];
+ const yMax=[12,1200,160][metric];
+ const unit=metric===0?' MiB':'';
+ const x=s=>50+s.seconds/summary.seconds*670;
+ const y=n=>222-n/yMax*196;
+ find('duration').textContent=summary.seconds;
+ find('changes').textContent=summary.rounds*7;
+ find('drawers').textContent=summary.rounds;
+ find('sent').textContent=summary.probes.reduce((sum,p)=>sum+p.actions,0);
+ find('sockets').textContent='桌面和墙屏分别收到 '+summary.probes.map(p=>p.pongs).join(' 次和 ')+' 次心跳响应，各建立一条连接。未捕获页面脚本错误。';
+ find('desk').textContent='桌面　'+item.desktop[field]+unit;
+ find('wall').textContent='墙屏　'+item.wall[field]+unit;
+ find('stamp').textContent=item.seconds+' 秒　·　第 '+item.rounds+' 轮　·　'+(item.sleeping?'屏保中':'控制界面');
+ let markup='';
+ for(let n=0;n<=4;n++){
+   const v=n*yMax/4;
+   markup+='<path stroke="#334453" d="M50 '+y(v)+'H720"/><text x="39" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text>';
+ }
+ for(let n=0;n<=summary.seconds;n+=30)markup+='<text x="'+x({seconds:n})+'" y="248" text-anchor="middle">'+n+' s</text>';
+ markup+='<path stroke="#92aabb" stroke-dasharray="4 5" d="M'+x(item)+' 18V222"/>';
+ for(const [key,color] of [['desktop','#ffcf89'],['wall','#88dbd9']]){
+  markup+='<polyline fill="none" stroke="'+color+'" stroke-width="2.5" points="'+list.map(s=>x(s)+','+y(s[key][field])).join(' ')+'"/>';
+  for(const s of list)markup+='<circle cx="'+x(s)+'" cy="'+y(s[key][field])+'" r="'+(s===item?5:2.5)+'" fill="'+color+'"/>';
+ }
+ svg.innerHTML=markup;
+ for (const [id,selected] of [['runs',run],['metrics',metric]]) Array.from(find(id).children).forEach((btn,i)=>btn.setAttribute('aria-pressed',i===selected));
+}
+function changeRun(index){
+ run=index;
+ slider.max=data[run].samples.length;
+ slider.value=slider.max;
+ draw();
+}
+Array.from(find('runs').children).forEach((button,i)=>button.onclick=()=>changeRun(i));
+Array.from(find('metrics').children).forEach((button,i)=>button.onclick=()=>{metric=i;draw()});
+slider.oninput=draw;
+svg.onpointermove=e=>{
+ const rect=svg.getBoundingClientRect();
+ const {samples,summary}=data[run];
+ const t=((e.clientX-rect.left)*740/rect.width-50)/670*summary.seconds;
+ const all=[...samples,summary];
+ slider.value=all.reduce((best,s,i)=>Math.abs(s.seconds-t)<Math.abs(all[best].seconds-t)?i:best,0);
+ draw();
+};
+changeRun(1);
+</script>
+</html>

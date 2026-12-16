@@ -1,0 +1,3 @@
+services:
+  web:
+    image: "${HA_UI_IMAGE:?Set HA_UI_IMAGE to a local image tag}"

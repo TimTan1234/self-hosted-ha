@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import LoadingRows from '@/components/LoadingRows.vue';
+import { useConnectionStore } from '@/stores/connection';
+import SceneScope from '@/components/SceneScope.vue';
 import { defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -23,7 +26,7 @@ import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useDevicesStore } from '@/stores/devices';
 import { useScenesStore } from '@/stores/scenes';
 import { useSchedulesStore } from '@/stores/schedules';
-import { formatActionChinese, resolveSceneIcon } from '@/utils/deviceMeta';
+import { resolveSceneIcon } from '@/utils/deviceMeta';
 import { formatSceneAutoSummary } from '@/utils/sceneAuto';
 
 const SceneEditorSheet = defineAsyncComponent(
@@ -32,6 +35,7 @@ const SceneEditorSheet = defineAsyncComponent(
 
 const route = useRoute();
 const router = useRouter();
+const connection = useConnectionStore();
 const scenesStore = useScenesStore();
 const schedulesStore = useSchedulesStore();
 const devicesStore = useDevicesStore();
@@ -156,14 +160,10 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
-function formatActionLabel(
-  alias: string,
-  action: string,
-  params: Record<string, unknown> = {},
-): string {
-  const dev = devicesStore.byAlias[alias];
-  const name = dev?.name ?? alias;
-  return `${name} → ${formatActionChinese(action, params, dev?.type)}`;
+function sceneTone(scene: Scene): string {
+  if (scene.actions.length && scene.actions.every(a => a.action === 'turn_off')) return 'rest';
+  if (scene.actions.some(a => a.action === 'turn_on')) return 'light';
+  return 'mixed';
 }
 
 function formatAutoFiredTime(iso: string | null | undefined): string {
@@ -181,7 +181,7 @@ function formatAutoFiredTime(iso: string | null | undefined): string {
 
 function failedResults(sceneId: string): ActionResult[] {
   const res = scenesStore.lastResults[sceneId];
-  return res ? res.results.filter((r) => !r.ok) : [];
+  return res ? res.results.filter((r) => !r.ok || r.superseded) : [];
 }
 
 function toggleFailureExpand(sceneId: string): void {
@@ -434,7 +434,7 @@ onUnmounted(() => {
     <header class="page-head">
       <div>
         <h1>场景模式</h1>
-        <p class="page-sub">一键联动多台设备协同工作，可拖动排序或自由编排</p>
+        <p class="page-sub">展开动作查看每个房间的设备，拖动左侧手柄调整顺序。</p>
       </div>
       <div class="head-right">
         <ConnectionPill />
@@ -447,9 +447,7 @@ onUnmounted(() => {
 
     <div class="sr-only" role="status" aria-live="polite">{{ reorderAnnouncement }}</div>
 
-    <div v-if="scenesStore.loading && !scenesStore.scenes.length" class="state-box">
-      正在加载场景…
-    </div>
+    <LoadingRows v-if="scenesStore.loading && !scenesStore.scenes.length" label="正在加载场景…" />
 
     <div
       v-else-if="scenesStore.error && !scenesStore.scenes.length"
@@ -488,6 +486,7 @@ onUnmounted(() => {
         :key="scene.id"
         :ref="(el) => setItemRef(scene.id, el)"
         class="scene-card"
+        :data-tone="sceneTone(scene)"
         :data-dragging="pointerDrag?.sceneId === scene.id || undefined"
         :data-grabbed="grabbedSceneId === scene.id || undefined"
         :style="
@@ -518,7 +517,7 @@ onUnmounted(() => {
             </button>
 
             <span class="scene-badge-icon" aria-hidden="true">
-              <MdiIcon :path="resolveSceneIcon(scene.icon)" :size="20" />
+              <MdiIcon :path="resolveSceneIcon(scene.icon)" :size="30" />
             </span>
 
             <div class="scene-info">
@@ -529,12 +528,12 @@ onUnmounted(() => {
                   自动已暂停
                 </span>
               </div>
-              <p class="scene-actions">
-                {{
-                  scene.actions
-                    .map((a) => formatActionLabel(a.device, a.action, a.params))
-                    .join(' · ') || '无动作'
-                }}
+              <SceneScope :scene="scene" />
+              <p class="scene-feedback" role="status" :data-ok="scenesStore.feedback[scene.id]?.ok">
+                <template v-if="scenesStore.isRunning(scene.id)">正在执行，请稍候…</template>
+                <template v-else-if="scenesStore.feedback[scene.id]">
+                  {{ scenesStore.feedback[scene.id]?.at }}　{{ scenesStore.feedback[scene.id]?.text }}
+                </template>
               </p>
               <p v-if="scene.auto" class="scene-auto-summary">
                 {{ formatSceneAutoSummary(scene.auto, devicesStore.byAlias) }}
@@ -577,7 +576,7 @@ onUnmounted(() => {
             <button
               type="button"
               class="run-scene-btn"
-              :disabled="scenesStore.isRunning(scene.id)"
+              :disabled="connection.controlsBlocked || scenesStore.isRunning(scene.id)"
               :aria-label="`执行场景 ${scene.name}`"
               @click="scenesStore.executeScene(scene.id)"
             >
@@ -597,13 +596,13 @@ onUnmounted(() => {
             :aria-expanded="Boolean(expandedFailures[scene.id])"
             @click="toggleFailureExpand(scene.id)"
           >
-            <span>上次执行：{{ failedResults(scene.id).length }} 项失败</span>
+            <span>查看 {{ failedResults(scene.id).length }} 项未完成的动作</span>
             <MdiIcon :path="mdiChevronDown" :size="18" />
           </button>
           <ul v-if="expandedFailures[scene.id]" class="failure-list">
             <li v-for="(item, idx) in failedResults(scene.id)" :key="`${scene.id}-err-${idx}`">
               <span>{{ devicesStore.byAlias[item.alias || '']?.name ?? item.alias ?? '未知设备' }}</span>
-              <span>{{ item.message || item.error || '执行失败' }}</span>
+              <span>{{ item.superseded ? '已被新指令替代' : item.message || item.error || '执行失败' }}</span>
             </li>
           </ul>
         </div>
@@ -687,7 +686,7 @@ onUnmounted(() => {
 }
 
 .page-head h1 {
-  font-size: var(--text-xl);
+  font-size: var(--text-page-title);
   font-weight: 600;
 }
 
@@ -886,13 +885,30 @@ onUnmounted(() => {
   color: var(--color-danger);
 }
 
-.scene-actions {
-  margin-top: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-  overflow-wrap: anywhere;
+.scene-feedback {
+  font-size: 14px; color: var(--color-danger); overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
-
+.scene-feedback:not([data-ok]) { color: var(--color-ink-muted); }
+.scene-feedback[data-ok='true'] { color: var(--color-ok); }
+@media (min-width: 960px) {
+  .scene-card { padding: 20px; border-radius: 19px; }
+  .scene-lead { gap: 16px; align-items: start; }
+  .drag-handle { margin-top: 12px; }
+  .scene-info h2 { font-size: 21px; }
+  .scene-badge-icon {
+    width: 88px; height: 72px; border-radius: 15px;
+    background: linear-gradient(140deg,#416a79,#233846); color: #c6f7ef;
+  }
+  [data-tone='rest'] .scene-badge-icon {
+    background: linear-gradient(145deg,#515c82,#262d45); color: #d8dfff;
+  }
+  [data-tone='light'] .scene-badge-icon {
+    background: radial-gradient(ellipse at 50% 0%,#a16b43,#49372e 92%); color: #ffe0a0;
+  }
+  .scene-top-row { align-items: start; }
+  .scene-controls { padding-top: 12px; }
+}
 .scene-controls {
   display: flex;
   align-items: center;

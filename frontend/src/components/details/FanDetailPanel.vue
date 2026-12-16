@@ -5,6 +5,7 @@ import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
 import type { FanDevice } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import TickSlider from '@/components/controls/TickSlider.vue';
+import PurifierReadings from './PurifierReadings.vue';
 import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import DeviceVisualStage from '@/components/stages/DeviceVisualStage.vue';
 import { useDevicesStore } from '@/stores/devices';
@@ -46,11 +47,18 @@ const canDirection = computed(() => props.device.actions.includes('set_direction
 
 const speedCount = computed(() => resolveFanSpeedCount(props.device.percentage_step));
 
-const displayPct = computed(() => (props.device.on ? (props.device.percentage ?? 50) : 0));
+const displayPct = computed(() => (props.device.on ? (props.device.percentage ?? 0) : 0));
+const speedKnown = computed(() => !props.offline && (!props.device.on || props.device.percentage != null));
 const sliderIndex = computed(() => fanPctToStepIndex(displayPct.value, speedCount.value));
 
 const speedPresets = computed(() => {
-  if (speedCount.value > 6) return [];
+  if (speedCount.value > 6) {
+    return ['轻风', '适中', '强风', '全速'].map((name, i) => {
+      const idx = Math.round(speedCount.value * (i + 1) / 4);
+      const pct = fanStepIndexToPct(idx, speedCount.value);
+      return { idx, pct, label: name + ' ' + pct + '%' };
+    });
+  }
   return Array.from({ length: speedCount.value + 1 }, (_, idx) => {
     const pct = fanStepIndexToPct(idx, speedCount.value);
     return {
@@ -106,11 +114,11 @@ function handleOscillateChange(checked: boolean): void {
 
 <template>
   <div class="detail-layout">
-    <section class="hero-card" aria-label="设备状态与主控">
+    <section class="hero-card control-hero" aria-label="设备状态与主控">
       <DeviceVisualStage :device="device" :offline="offline" />
       <div class="hero-info">
         <p class="hero-readout tabular-nums">{{ heroReadout }}</p>
-        <p v-if="heroSub" class="hero-sub">{{ heroSub }}</p>
+        <p v-if="heroSub && !offline && device.on" class="hero-sub">{{ heroSub }}</p>
         <button
           v-if="canPowerToggle"
           type="button"
@@ -125,12 +133,14 @@ function handleOscillateChange(checked: boolean): void {
       </div>
     </section>
 
+    <PurifierReadings v-if="isPurifier" :room="device.room" />
     <div class="detail-controls-col">
       <div v-if="canSpeed" class="speed-panel">
         <TickSlider
           :model-value="sliderIndex"
           label="风速档位"
-          :display-value="`${displayPct}%`"
+          :display-value="speedKnown ? displayPct + '%' : '—'"
+          :fine-step="speedKnown ? 1 : undefined"
           :min="0"
           :max="speedCount"
           :step="1"
@@ -146,7 +156,7 @@ function handleOscillateChange(checked: boolean): void {
             :key="preset.idx"
             type="button"
             class="preset-btn tabular-nums"
-            :aria-pressed="sliderIndex === preset.idx"
+            :aria-pressed="speedKnown && sliderIndex === preset.idx"
             :disabled="offline"
             @click="handleSpeedSend(preset.idx)"
           >
@@ -157,7 +167,7 @@ function handleOscillateChange(checked: boolean): void {
 
       <div v-if="canPresets || canOscillate || canDirection" class="secondary-grid">
         <section v-if="canPresets" class="group-box" aria-label="预设模式">
-          <h2 class="sub-heading">风感模式</h2>
+          <h2 class="sub-heading">{{ isPurifier ? '净化模式' : '风感模式' }}</h2>
           <div class="seg-row">
             <button
               v-for="mode in device.preset_modes"

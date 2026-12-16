@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadingRows from '@/components/LoadingRows.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
@@ -370,11 +371,9 @@ onMounted(() => {
         </button>
       </div>
 
-      <p v-if="discoveryStore.loading && !discoveryStore.loaded" class="empty-note">
-        正在扫描 HA 新设备…
-      </p>
+      <LoadingRows v-if="discoveryStore.loading && !discoveryStore.loaded" label="正在扫描 HA 新设备…" />
 
-      <div v-else-if="groups.length === 0" class="empty-card">
+      <div v-else-if="groups.length === 0 && !discoveryStore.fetchError" class="empty-card">
         <p>暂未发现新的 HA 设备。</p>
         <p class="hint">在 Home Assistant 配对新设备后会自动出现，也可点击右上角刷新立即扫描。</p>
       </div>
@@ -755,7 +754,7 @@ onMounted(() => {
 }
 
 .bar-titles h1 {
-  font-size: var(--text-xl);
+  font-size: var(--text-page-title);
   font-weight: 700;
   letter-spacing: -0.01em;
 }

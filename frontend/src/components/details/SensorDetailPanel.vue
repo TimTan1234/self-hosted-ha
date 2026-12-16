@@ -9,13 +9,23 @@ const SensorHistoryChart = defineAsyncComponent(
 );
 
 const props = defineProps<{
+  offline?: boolean;
   device: SensorDevice | BinarySensorDevice;
 }>();
 
 const relTime = useRelativeTime(() => props.device.last_changed);
 
+const meterLabel = computed(() => {
+  const d = props.device;
+  if (d.type === 'sensor') {
+    if (d.device_class === 'power' || ['W', 'kW'].includes(d.unit ?? '')) return '当前功率';
+    if (d.device_class === 'energy' || ['Wh', 'kWh'].includes(d.unit ?? '')) return '电量读数';
+  }
+  return '';
+});
+
 const hasHistory = computed(
-  () => props.device.type === 'sensor' && props.device.options?.history === true,
+  () => props.device.type === 'sensor' && (props.device.options?.history ?? !!meterLabel.value),
 );
 
 const precision = computed(() => {
@@ -40,8 +50,8 @@ const formattedTimestamp = computed(() => {
 <template>
   <div class="detail-layout">
     <div class="sensor-readout-card">
-      <p class="readout-label">当前状态读数</p>
-      <p class="hero-readout tabular-nums">{{ heroValue }}</p>
+      <p class="readout-label">{{ meterLabel || '当前状态读数' }}</p>
+      <p class="hero-readout tabular-nums">{{ offline ? '暂无实时读数' : heroValue }}</p>
       <p class="readout-time">
         最近变化：{{ relTime || '--' }}
         <span class="readout-iso">({{ formattedTimestamp }})</span>
@@ -67,7 +77,8 @@ const formattedTimestamp = computed(() => {
 .sensor-readout-card {
   padding: var(--space-6) var(--space-4);
   border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
+  background: radial-gradient(ellipse at 50% 150%, #226270, transparent 65%), linear-gradient(115deg,#223954,#111f30);
+  color: #f5faff;
   border: 1px solid var(--color-border);
   text-align: center;
   display: flex;
@@ -77,22 +88,22 @@ const formattedTimestamp = computed(() => {
 
 .readout-label {
   font-size: var(--text-sm);
-  color: var(--color-ink-muted);
+  color: #c2d3e4;
 }
 
 .hero-readout {
-  font-size: var(--text-2xl);
+  font-size: 42px;
   font-weight: 600;
 }
 
 .readout-time {
   font-size: var(--text-xs);
-  color: var(--color-ink-muted);
+  color: #c2d3e4;
 }
 
 .readout-iso {
   display: block;
   margin-top: 2px;
-  color: var(--color-ink-subtle);
+  color: #a9c9d6;
 }
 </style>

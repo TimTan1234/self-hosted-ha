@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
+  mdiTuneVariant,
   mdiClockOutline,
   mdiClose,
   mdiHomeOutline,
@@ -9,8 +10,7 @@ import {
   mdiPencilOutline,
   mdiPlus,
   mdiPower,
-  mdiWifiAlert,
-  mdiWifiOff,
+
 } from '@mdi/js';
 import {
   Dialog,
@@ -21,8 +21,10 @@ import {
 } from '@ui-sdk/vue/dialog';
 import { ApiHttpError } from '@/api/http';
 import type { Device, KioskLayoutPayload, KioskReading, KioskScreensaverConfig } from '@/api/types';
+import RoomLandscape from '@/components/RoomLandscape.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useAssistantStore } from '@/stores/assistant';
+import RecoveryNotice from '@/components/RecoveryNotice.vue';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useKioskStore } from '@/stores/kiosk';
@@ -31,6 +33,7 @@ import { useScenesStore } from '@/stores/scenes';
 import { useSchedulesStore } from '@/stores/schedules';
 import { useUiStore } from '@/stores/ui';
 import {
+  effectiveDisplayType,
   isControllableActive,
   resolveDeviceIcon,
   resolveMdiName,
@@ -126,6 +129,19 @@ function setTileSlotRef(idx: number, el: unknown): void {
 }
 
 const activeRoom = computed(() => roomsStore.roomById(props.roomId));
+const roomDevices = computed(() => Object.values(devicesStore.byAlias).filter(d => d.room === props.roomId));
+const roomStatus = computed(() => {
+  const known = roomDevices.value.filter(d =>
+    !devicesStore.isDeviceOffline(d.alias) && !devicesStore.isDevicePending(d.alias));
+  const unknown = roomDevices.value.length - known.length;
+  const lights = known.filter(d => effectiveDisplayType(d) === 'light');
+  const running = known.filter(d => effectiveDisplayType(d) !== 'light' && isControllableActive(d));
+  const summary = [];
+  if (lights.length) summary.push(lights.filter(isControllableActive).length + ' 盏灯开启');
+  if (running.length) summary.push(running.length + ' 台其他设备运行中');
+  if (unknown) summary.push(unknown + ' 台状态待确认');
+  return summary.join('　·　');
+});
 const roomIcon = computed(() => resolveMdiName(activeRoom.value?.icon) ?? mdiHomeOutline);
 const storedLayout = computed(() => kioskStore.layoutForRoom(props.roomId));
 
@@ -150,7 +166,7 @@ const fallbackLayout = computed<KioskLayoutPayload>(() => {
     .map((d) => ({ device: d.alias, attr: null }));
   const roomAliasSet = new Set(all.filter((d) => d.room === props.roomId).map((d) => d.alias));
   const scenes = scenesStore.scenes
-    .filter((sc) => sc.actions.some((a) => roomAliasSet.has(a.device)))
+    .filter((sc) => sc.actions.length && sc.actions.every((a) => roomAliasSet.has(a.device)))
     .slice(0, 4)
     .map((sc) => sc.id);
   return {
@@ -206,11 +222,15 @@ const dateText = computed(() => {
 });
 
 const readingEntries = computed(() =>
-  activePayload.value.readings.map((r, index) => ({
-    index,
-    raw: r,
-    formatted: formatKioskReading(r, devicesStore.byAlias[r.device], activeRoom.value?.name),
-  })),
+  activePayload.value.readings.map((r, index) => {
+    const formatted = formatKioskReading(r, devicesStore.byAlias[r.device], activeRoom.value?.name);
+    if (devicesStore.isDeviceOffline(r.device)) {
+      formatted.valueText = '—';
+      formatted.unitText = '';
+      formatted.tone = 'default';
+    }
+    return { index, raw: r, formatted };
+  }),
 );
 
 const nextSchedule = computed(() =>
@@ -218,10 +238,10 @@ const nextSchedule = computed(() =>
 );
 
 const sceneEntries = computed(() =>
-  activePayload.value.scenes.map((sid) => ({
-    id: sid,
-    scene: scenesStore.sceneById(sid),
-  })),
+  activePayload.value.scenes.map(id => {
+    const scene = scenesStore.sceneById(id);
+    return { id, scene, local: scene && scenesStore.localTo(scene, props.roomId) };
+  }),
 );
 
 const tileEntries = computed(() =>
@@ -230,30 +250,22 @@ const tileEntries = computed(() =>
       const dev = devicesStore.byAlias[alias];
       return { alias, index, device: dev };
     })
-    .filter((entry): entry is { alias: string; index: number; device: Device } => Boolean(entry.device)),
+    .filter((entry): entry is { alias: string; index: number; device: Device } => Boolean(entry.device))
+    .map(entry => {
+      const offline = devicesStore.isDeviceOffline(entry.alias);
+      const pending = devicesStore.isDevicePending(entry.alias);
+      const display = offline && connection.controlsBlocked
+        ? { pill: '待确认', subtitle: '等待状态同步', progressPct: null }
+        : formatKioskTilePresentation(entry.device, offline, pending);
+      return { ...entry, display, offline, pending };
+    }),
 );
 
 const hasActiveRoomDevices = computed(() =>
-  tileEntries.value.some((entry) => Boolean(offActionForKioskDevice(entry.device))),
+  tileEntries.value.some(({ device, alias }) => device.room === props.roomId &&
+    alias !== 'gaming_room.pc_socket' && !devicesStore.isDeviceOffline(alias) &&
+    !devicesStore.isDevicePending(alias) && Boolean(offActionForKioskDevice(device))),
 );
-
-const offlineBanner = computed(() => {
-  if (connection.status === 'connected') return null;
-  if (connection.status === 'ha_offline') {
-    return {
-      icon: mdiWifiAlert,
-      tone: 'warn',
-      text: '智能家居中枢未连接，设备控制已暂停',
-    };
-  }
-  return {
-    icon: mdiWifiOff,
-    tone: 'danger',
-    text: connection.usingCachedSnapshot
-      ? '网络已断开，当前显示离线快照'
-      : '网络连接已断开，正在重连',
-  };
-});
 
 function tileVisualStyle(device: Device): Record<string, string> | undefined {
   if (!isControllableActive(device)) return undefined;
@@ -312,7 +324,7 @@ function onViewTileClick(device: Device, event: MouseEvent): void {
     event.stopPropagation();
     return;
   }
-  if (devicesStore.isDeviceOffline(device.alias)) return;
+  if (devicesStore.isDeviceOffline(device.alias) || devicesStore.isDevicePending(device.alias)) return;
   const pres = formatKioskTilePresentation(
     device,
     devicesStore.isDeviceOffline(device.alias),
@@ -325,25 +337,47 @@ function onViewTileClick(device: Device, event: MouseEvent): void {
   }
 }
 
+const batchBusy = ref(false);
+const batchResult = ref('');
+watch(() => props.roomId, () => { batchResult.value = ''; });
+
+function confirmedOff(device?: Device): boolean {
+  if (!device?.available) return false;
+  if (device.type === 'cover' && 'moving' in device) return !device.moving && (device.position === 0 ||
+    (device.position == null && device.state === 'closed'));
+  if (device.type === 'climate' && 'mode' in device) return device.mode === 'off';
+  return 'on' in device && device.on === false;
+}
+
 async function turnOffAllRoomDevices(): Promise<void> {
-  if (editMode.value) return;
-  const targets = tileEntries.value
-    .map((entry) => {
-      if (devicesStore.isDeviceOffline(entry.alias)) return null;
-      const act = offActionForKioskDevice(entry.device);
-      return act ? { alias: entry.alias, ...act } : null;
-    })
-    .filter((x): x is { alias: string; action: string; params: Record<string, unknown> } => Boolean(x));
-
-  if (!targets.length) {
-    ui.pushToast('本房间暂无可关闭的运行中设备', 'info');
-    return;
+  if (editMode.value || batchBusy.value || connection.controlsBlocked) return;
+  const room = props.roomId;
+  const skipped: string[] = [];
+  const targets = tileEntries.value.flatMap(({ alias, device }) => {
+    if (device.type === 'ev_charger' || device.type === 'vehicle') return [];
+    if (devicesStore.isDeviceOffline(alias) || devicesStore.isDevicePending(alias) ||
+      alias === 'gaming_room.pc_socket' || device.room !== room) {
+      skipped.push(device.name);
+      return [];
+    }
+    const act = offActionForKioskDevice(device);
+    return act ? [{ alias, name: device.name, ...act }] : [];
+  });
+  batchBusy.value = true;
+  batchResult.value = '';
+  try {
+    const results = await Promise.all(targets.map(async t =>
+      confirmedOff(await devicesStore.dispatchAndConfirm(t.alias, t.action, t.params))));
+    if (room !== props.roomId) return;
+    const failed = targets.filter((_, i) => !results[i]).map(t => t.name);
+    const summary = ['已确认关闭 ' + (targets.length - failed.length) + ' 台'];
+    if (failed.length) summary.push('未确认：' + failed.join('、'));
+    if (skipped.length) summary.push('跳过：' + skipped.join('、'));
+    if (failed.length || skipped.length) batchResult.value = summary.join('。');
+    else ui.pushToast(summary[0]!, 'success');
+  } finally {
+    batchBusy.value = false;
   }
-
-  await Promise.all(
-    targets.map((t) => devicesStore.dispatchAction(t.alias, t.action, t.params)),
-  );
-  ui.pushToast(`已关闭 ${targets.length} 台设备`, 'success');
 }
 
 function enterEditMode(): void {
@@ -558,41 +592,39 @@ onUnmounted(() => {
     :class="{ 'is-edit': editMode }"
     :aria-label="`${activeRoom?.name ?? roomId} 壁挂终端`"
   >
+    <button v-if="batchResult" class="batch-result" @click="batchResult = ''">
+      <span role="status">{{ batchResult }}</span>　关闭提示
+    </button>
     <div class="sr-only" role="status" aria-live="polite">{{ editAnnouncement }}</div>
-
-    <div
-      v-if="offlineBanner"
-      class="kiosk-offline-banner"
-      :data-tone="offlineBanner.tone"
-      role="status"
-    >
-      <MdiIcon :path="offlineBanner.icon" :size="20" />
-      <span>{{ offlineBanner.text }}</span>
-    </div>
 
     <div class="kiosk-grid">
       <aside class="kiosk-ambient">
-        <header class="ambient-head">
-          <div class="room-title-row">
-            <MdiIcon :path="roomIcon" :size="24" />
-            <h1 class="room-name-text">{{ activeRoom?.name ?? roomId }}</h1>
-          </div>
+        <div class="room-window">
+          <header class="ambient-head">
+            <div class="room-title-row">
+              <MdiIcon :path="roomIcon" :size="24" />
+              <h1 class="room-name-text">{{ activeRoom?.name ?? roomId }}</h1>
+            </div>
 
-          <button
-            v-if="!editMode"
-            type="button"
-            class="kiosk-edit-btn"
-            @click="enterEditMode"
-          >
-            <MdiIcon :path="mdiPencilOutline" :size="20" />
-            <span>编辑</span>
-          </button>
-        </header>
+            <button
+              v-if="!editMode"
+              type="button"
+              class="kiosk-edit-btn"
+              @click="enterEditMode"
+            >
+              <MdiIcon :path="mdiPencilOutline" :size="20" />
+              <span>编辑</span>
+            </button>
+          </header>
 
-        <p class="ambient-date">{{ dateText }}</p>
-        <p class="ambient-clock tabular-nums">{{ timeText }}</p>
+          <p class="ambient-date">{{ dateText }}</p>
+          <p class="ambient-clock tabular-nums">{{ timeText }}</p>
+          <RecoveryNotice v-if="connection.status !== 'connected'" class="kiosk-offline-banner" />
+          <RoomLandscape v-else-if="!editMode" class="wall-art" :room="roomId" :devices="roomDevices" />
+        </div>
 
-        <div class="readings-grid">
+        <p v-if="!editMode && roomStatus" class="room-status">{{ roomStatus }}</p>
+        <div v-if="editMode || readingEntries.length" class="readings-grid">
           <div
             v-for="entry in readingEntries"
             :key="`${entry.formatted.key}-${entry.index}`"
@@ -632,6 +664,7 @@ onUnmounted(() => {
         </p>
 
         <div class="scenes-dock">
+          <h2 v-if="!editMode && sceneEntries.length" class="dock-title">快捷场景</h2>
           <div
             v-for="entry in sceneEntries"
             :key="entry.id"
@@ -641,11 +674,14 @@ onUnmounted(() => {
               v-if="!editMode"
               type="button"
               class="kiosk-scene-btn"
-              :disabled="!connection.haConnected || scenesStore.isRunning(entry.id)"
-              @click="scenesStore.executeScene(entry.id)"
+              :disabled="!entry.scene || connection.controlsBlocked || scenesStore.isRunning(entry.id)"
+              @click="scenesStore.executeScene(entry.id, roomId)"
             >
               <MdiIcon :path="resolveSceneIcon(entry.scene?.icon)" :size="26" />
-              <span>{{ scenesStore.isRunning(entry.id) ? '执行中…' : (entry.scene?.name ?? entry.id) }}</span>
+              <span class="scene-caption">
+                {{ scenesStore.isRunning(entry.id) ? '执行中…' : (entry.scene?.name ?? '场景已移除') }}
+                <small v-if="entry.scene && !entry.local">涉及其他房间</small>
+              </span>
             </button>
 
             <div v-else class="kiosk-scene-btn is-edit-card">
@@ -675,11 +711,11 @@ onUnmounted(() => {
           <button
             type="button"
             class="kiosk-scene-btn scene-all-off"
-            :disabled="editMode || !connection.haConnected || !hasActiveRoomDevices"
+            :disabled="editMode || batchBusy || connection.controlsBlocked || !hasActiveRoomDevices"
             @click="turnOffAllRoomDevices"
           >
             <MdiIcon :path="mdiPower" :size="24" />
-            <span>本房间全关</span>
+            <span>{{ batchBusy ? '正在核对设备…' : '关闭面板设备' }}</span>
           </button>
 
           <button
@@ -723,12 +759,12 @@ onUnmounted(() => {
               v-if="!editMode"
               type="button"
               class="kiosk-tile"
-              :data-on="isControllableActive(entry.device) ? 'true' : 'false'"
-              :data-pending="devicesStore.isDevicePending(entry.alias) ? 'true' : 'false'"
-              :data-disabled="devicesStore.isDeviceOffline(entry.alias) ? 'true' : 'false'"
+              :data-on="!entry.offline && isControllableActive(entry.device) ? 'true' : 'false'"
+              :data-pending="entry.pending ? 'true' : 'false'"
+              :aria-disabled="entry.offline || entry.pending"
+              :data-disabled="entry.offline ? 'true' : 'false'"
               :data-error="devicesStore.hasDeviceErrorFlash(entry.alias) ? 'true' : 'false'"
-              :style="tileVisualStyle(entry.device)"
-              :aria-label="`${entry.device.name}，${formatKioskTilePresentation(entry.device, devicesStore.isDeviceOffline(entry.alias), devicesStore.isDevicePending(entry.alias)).subtitle}`"
+              :style="entry.offline ? undefined : tileVisualStyle(entry.device)"
               @pointerdown="onViewTilePointerDown(entry.alias, $event)"
               @pointermove="onViewTilePointerMove"
               @pointerup="onViewTilePointerEnd"
@@ -744,41 +780,25 @@ onUnmounted(() => {
                   />
                 </span>
                 <span class="tile-pill">
-                  {{
-                    formatKioskTilePresentation(
-                      entry.device,
-                      devicesStore.isDeviceOffline(entry.alias),
-                      devicesStore.isDevicePending(entry.alias),
-                    ).pill
-                  }}
+                  {{ entry.display.pill }}
                 </span>
               </span>
 
               <span class="tile-name">{{ entry.device.name }}</span>
               <span class="tile-state tabular-nums">
-                {{
-                  formatKioskTilePresentation(
-                    entry.device,
-                    devicesStore.isDeviceOffline(entry.alias),
-                    devicesStore.isDevicePending(entry.alias),
-                  ).subtitle
-                }}
+                {{ entry.display.subtitle }}
               </span>
 
               <span
                 v-if="
-                  formatKioskTilePresentation(
-                    entry.device,
-                    devicesStore.isDeviceOffline(entry.alias),
-                    devicesStore.isDevicePending(entry.alias),
-                  ).progressPct !== null
+                  entry.display.progressPct !== null
                 "
                 class="tile-bar"
                 aria-hidden="true"
               >
                 <i
                   :style="{
-                    width: `${formatKioskTilePresentation(entry.device, devicesStore.isDeviceOffline(entry.alias), devicesStore.isDevicePending(entry.alias)).progressPct}%`,
+                    width: `${entry.display.progressPct}%`,
                   }"
                 />
               </span>
@@ -787,8 +807,8 @@ onUnmounted(() => {
             <div
               v-else
               class="kiosk-tile is-edit-tile"
-              :data-on="isControllableActive(entry.device) ? 'true' : 'false'"
-              :style="tileVisualStyle(entry.device)"
+              :data-on="!entry.offline && isControllableActive(entry.device) ? 'true' : 'false'"
+              :style="entry.offline ? undefined : tileVisualStyle(entry.device)"
               tabindex="0"
               role="group"
               :aria-label="`${entry.device.name}，按方向键可调整排序`"
@@ -806,29 +826,19 @@ onUnmounted(() => {
 
               <span class="tile-name">{{ entry.device.name }}</span>
               <span class="tile-state tabular-nums">
-                {{
-                  formatKioskTilePresentation(
-                    entry.device,
-                    devicesStore.isDeviceOffline(entry.alias),
-                    devicesStore.isDevicePending(entry.alias),
-                  ).subtitle
-                }}
+                {{ entry.display.subtitle }}
               </span>
 
               <span
                 v-if="
-                  formatKioskTilePresentation(
-                    entry.device,
-                    devicesStore.isDeviceOffline(entry.alias),
-                    devicesStore.isDevicePending(entry.alias),
-                  ).progressPct !== null
+                  entry.display.progressPct !== null
                 "
                 class="tile-bar"
                 aria-hidden="true"
               >
                 <i
                   :style="{
-                    width: `${formatKioskTilePresentation(entry.device, devicesStore.isDeviceOffline(entry.alias), devicesStore.isDevicePending(entry.alias)).progressPct}%`,
+                    width: `${entry.display.progressPct}%`,
                   }"
                 />
               </span>
@@ -843,6 +853,15 @@ onUnmounted(() => {
                 <MdiIcon :path="mdiClose" :size="18" />
               </button>
             </div>
+            <button
+              v-if="!editMode"
+              type="button"
+              class="tile-adjust"
+              :aria-label="'调节' + entry.device.name"
+              @click="openDeviceDetail(entry.alias)"
+            >
+              <MdiIcon :path="mdiTuneVariant" :size="24" />
+            </button>
           </div>
 
           <button
@@ -947,6 +966,12 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.batch-result {
+  position: fixed; z-index: 30; left: 50%; bottom: 20px; transform: translateX(-50%);
+  padding: 18px 24px; max-width: 80vw; max-height: 35vh; overflow: auto;
+  background: var(--color-surface-elevated); color: var(--color-ink);
+  border: 1px solid var(--color-warn); border-radius: 16px; box-shadow: var(--shadow-sheet);
+}
 .kiosk-v2 {
   min-height: 100dvh;
   display: flex;
@@ -964,27 +989,8 @@ onUnmounted(() => {
 }
 
 .kiosk-offline-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 18px;
   margin-bottom: 18px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.kiosk-offline-banner[data-tone='warn'] {
-  background: var(--color-warn-soft);
-  border-color: var(--color-warn);
-  color: var(--color-warn);
-}
-
-.kiosk-offline-banner[data-tone='danger'] {
-  background: var(--color-danger-soft);
-  border-color: var(--color-danger);
-  color: var(--color-danger);
 }
 
 .kiosk-grid {
@@ -997,7 +1003,7 @@ onUnmounted(() => {
 
 @media (min-width: 900px) {
   .kiosk-grid {
-    grid-template-columns: 40fr 60fr;
+    grid-template-columns: minmax(350px, 35fr) minmax(0, 65fr);
   }
 }
 
@@ -1628,5 +1634,65 @@ onUnmounted(() => {
   .kiosk-tile {
     transition: none;
   }
+}
+.room-status {
+  color: var(--color-ink-muted); margin-top: 18px;
+  font-size: 17px; line-height: 1.5; text-align: center;
+}
+.scene-caption { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.scene-caption small { color: var(--color-ink-muted); font-size: 14px; font-weight: 400; }
+.dock-title { grid-column: 1 / -1; font-size: 19px; }
+.wall-art { display: none; }
+.tile-adjust {
+  position: absolute; top: 30px; right: 22px; width: 50px; height: 50px;
+  display: grid; place-items: center; border-radius: 50%;
+  border: 1px solid var(--color-border); color: var(--color-ink);
+  background: var(--color-surface);
+}
+.tile-adjust:hover { border-color: var(--color-accent); }
+.kiosk-tile:not(.is-edit-tile) .tile-top-row { padding-right: 58px; }
+@media (min-width: 900px) {
+  .kiosk-v2:not(.is-edit) .room-window {
+    position: relative; isolation: isolate; overflow: hidden;
+    padding: 20px 24px 0; color: #f6f9fb;
+    background: linear-gradient(130deg, #203448, #334e60);
+    border-radius: 26px;
+  }
+  .kiosk-v2:not(.is-edit) .kiosk-offline-banner {
+    min-height: clamp(88px, 18vh, 190px);
+    margin: 4px auto 0;
+    padding: 8px 0;
+    background: transparent;
+    border-radius: 0;
+    border-bottom: 0;
+    border-top: 1px solid #ffffff33;
+    gap: 10px;
+  }
+  .kiosk-offline-banner :deep(button) { padding: 0 10px; }
+  .wall-art { display: block; margin: 4px auto 0; height: clamp(88px, 18vh, 190px); width: 100%; }
+  .room-window .room-title-row, .room-window .room-name-text, .room-window .ambient-clock { color: inherit; }
+  .room-window .room-name-text { font-size: 24px; font-weight: 600; }
+  .room-window .ambient-clock { font-size: clamp(54px, 5.3vw, 84px); }
+  .room-window .ambient-date { margin-top: 12px; font-size: 18px; }
+  .kiosk-v2:not(.is-edit) .ambient-date { color: #cddce6; }
+  .room-window .kiosk-edit-btn { color: inherit; border-color: #ffffff55; padding: 0 16px; }
+  .kiosk-v2:not(.is-edit) .readings-grid { gap: 14px; margin-top: 20px; justify-content: space-evenly; }
+  .kiosk-v2:not(.is-edit) .reading-val { font-size: clamp(26px, 2.4vw, 38px); overflow-wrap: anywhere; }
+  .kiosk-v2:not(.is-edit) .kiosk-scene-btn { min-height: 64px; padding: 8px 14px; }
+  .scenes-dock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-height: 760px) {
+  .wall-art { height: 88px; }
+  .kiosk-v2:not(.is-edit) .kiosk-offline-banner { min-height: 88px; }
+  .room-window .ambient-date { margin-top: 0; }
+  .kiosk-v2:not(.is-edit) .kiosk-tile { padding: 18px; }
+  .tile-adjust { top: 25px; right: 16px; }
+}
+html[data-circadian="night"] .kiosk-v2:not(.is-edit) .room-window {
+  background: linear-gradient(130deg, #172330, #1b2b35); color: #e3dace;
+}
+html[data-circadian="night"] .wall-art { filter: brightness(.65) saturate(.65); }
+html[data-circadian="night"] .kiosk-tile[data-on='true'] {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tile-tint) 9%, var(--color-surface)), var(--color-surface));
 }
 </style>

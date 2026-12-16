@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>游戏室 · 家庭面板设计预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#161c21;color:#f3f5f6;font:18px "Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1500px;margin:auto;padding:0 4vw}header,nav,section,footer,article{display:flex;align-items:center;gap:20px}header{height:76px;border-bottom:1px solid #364049}strong{font-size:25px}small,footer,nav{font-size:16px;color:#b4c2cb}span{margin-left:auto}nav{gap:32px;margin-left:42px}b{color:#ffcf89}section{margin:22px 0;gap:36px;align-items:stretch}aside{width:185px;flex:none}aside div{padding:16px;margin-bottom:6px;color:#c4cfd6}aside div:nth-child(2){background:#303940;color:white;border-radius:12px;box-shadow:inset 4px 0 #ffcf89}aside small{display:block;padding:14px 16px}figure{position:relative;margin:0;background:linear-gradient(110deg,#293743,#1d2832);height:222px;border-radius:22px;overflow:hidden;padding:32px 38px}svg{position:absolute;right:0;bottom:0;width:55%;height:100%}h1{font-size:40px;margin:0 0 8px}h2{font-size:21px;margin:20px 0 12px}p{position:absolute;bottom:14px;color:#ccd6db}article{gap:14px}button{background:#253038;color:inherit;font:inherit;border:1px solid #40505a;border-radius:14px;text-align:left;padding:16px 20px;flex:1;cursor:pointer}button:hover,button:focus-visible{outline:2px solid #ffcf89}button small{display:block;margin-top:6px}button[aria-pressed=true]{color:#ffcf89;background:#36302a;border-color:#63533c}i{float:right;font-style:normal;font-size:24px}footer{padding:14px 0;border-top:1px solid #364049}output{color:#a9e1cf}figure.dim svg{opacity:.32}
+</style>
+<main><header><strong>家</strong><nav>全屋 <b>房间</b> 场景　 动态</nav><span>21:46　 <small>●　模拟数据</small></span></header>
+<section><aside><div>客厅</div><div>游戏室</div><div>Yi Nuo 卧室</div><div>Poo Yee 卧室</div><div>其他设备</div><small>阳台　未配置</small></aside>
+<div style="flex:1"><figure>
+<svg viewBox="0 0 510 260" aria-hidden="true">
+<defs><radialGradient id="a"><stop stop-color="#ffbc65" stop-opacity=".65"/><stop offset="1" stop-color="#ffbc65" stop-opacity="0"/></radialGradient><linearGradient id="s" x2="1" y2="1"><stop stop-color="#6999ae"/><stop offset="1" stop-color="#24364d"/></linearGradient></defs>
+<ellipse cx="265" cy="150" rx="239" ry="166" fill="url(#a)"/>
+<g stroke="#0e1a24" stroke-width="6" fill="#1e2934"><path d="M60 270V191H456V270M60 200H456"/><rect x="138" y="60" width="224" height="112" rx="6" fill="url(#s)"/><path d="M250 172v19m-34 0h68"/><rect x="83" y="132" width="31" height="56" rx="4"/><rect x="387" y="132" width="31" height="56" rx="4"/></g>
+<path d="M142 154L209 99L269 147L318 112L359 150V169H142Z" fill="#31485d"/><circle cx="289" cy="95" r="14" fill="#f8d397"/>
+<path id="bar" d="M177 59H323" stroke="#ffe2aa" stroke-width="6" stroke-linecap="round"/><path id="strip" d="M61 192H455" stroke="#ffbd6b" stroke-width="4"/>
+<path d="M174 272L184 221Q186 204 205 204H295Q314 204 316 221L326 272" fill="#14202a"/></svg>
+<h1>游戏室</h1><small>26.4 °C　　湿度 58%　　PM2.5　12 μg/m³</small><p id="status"></p></figure>
+<h2>常用设备</h2><article id="devices"></article>
+<h2>仅游戏室</h2><article><button onclick="applyScene(true)">游戏模式 <small>开灯带、屏幕灯和风扇，关 3 盏灯泡</small></button><button onclick="applyScene(false)">离开游戏室 <small>关 8 路灯和风扇，电脑插座保持原状</small></button></article>
+</div></section><footer><output>设计预览，点击设备或场景可模拟操作</output><span>导航仅示意　／　未连接家庭设备</span></footer></main>
+<script>
+let state=[true,true,false], names=['灯带','屏幕灯','风扇'];
+function render(){
+devices.innerHTML=names.map((n,i)=>`<button aria-pressed="${state[i]}" onclick="toggle(${i})"><i>${state[i]?"●":"○"}</i>${n}<small>${state[i]?'已开启':'已关闭'}</small></button>`).join('');
+document.querySelector('#status').textContent=Number(state[0])+Number(state[1])+' 路灯开启　／　风扇'+(state[2]?'已开启':'已关闭');
+document.querySelector('figure').classList.toggle('dim',!state[0]&&!state[1]);
+strip.style.opacity=+state[0];bar.style.opacity=+state[1]}
+function toggle(i){state[i]=!state[i];render();devices.children[i].focus();document.querySelector('output').textContent='模拟操作　'+names[i]+(state[i]?'已开启':'已关闭')}
+function applyScene(v){state=[v,v,v];render();document.querySelector('output').textContent='模拟完成　'+(v?'游戏模式':'离开游戏室')}
+render()
+</script></html>
