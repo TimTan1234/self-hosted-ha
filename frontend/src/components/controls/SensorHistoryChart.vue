@@ -298,4 +298,14 @@ onUnmounted(() => {
   width: 100%;
   overflow: hidden;
 }
+
+@media (max-width: 639px) {
+  .history-head { display: grid; justify-content: stretch; gap: 8px; }
+  .ranges button { flex: 1; min-height: 44px; padding: 6px; white-space: nowrap; }
+  .stats { grid-template-columns: repeat(3,minmax(0,1fr)); padding: 10px 0; overflow-wrap: anywhere; }
+  .stats strong { font-size: clamp(15px,4.5vw,20px); }
+  .stats time { display: block; }
+  .stats span { display: flex; flex-direction: column; justify-content: space-between; }
+}
+
 </style>

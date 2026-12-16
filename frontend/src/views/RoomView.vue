@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, ref } from 'vue';
+import { computed, defineAsyncComponent, inject, ref, watch } from 'vue';
 import { routerViewLocationKey, useRoute, useRouter } from 'vue-router';
 import type {
   ClimateDevice,
@@ -60,6 +60,18 @@ const roomDevices = computed(() => {
     return aSensor - bSensor;
   });
 });
+
+const roomTabs = ref<HTMLElement>();
+watch([roomTabs, activeRoomId, () => roomsStore.rooms.length], () => {
+  const tabs = roomTabs.value;
+  const active = tabs?.querySelector<HTMLElement>('[data-active]');
+  if (!tabs || !active || tabs.scrollWidth <= tabs.clientWidth) return;
+  const box = tabs.getBoundingClientRect();
+  const item = active.getBoundingClientRect();
+  if (item.left < box.left || item.right > box.right) {
+    tabs.scrollLeft += item.left - box.left - (box.width - item.width) / 2;
+  }
+}, { flush: 'post' });
 
 const scenes = useScenesStore();
 const classic = ref(false);
@@ -191,7 +203,7 @@ function openDevice(alias: string): void {
       </div>
     </header>
 
-    <nav class="room-tabs" aria-label="房间切换">
+    <nav ref="roomTabs" class="room-tabs" aria-label="房间切换">
       <RouterLink
         v-for="room in roomsStore.rooms"
         :key="room.id"
@@ -394,4 +406,30 @@ h2 { font-size: 19px; margin-bottom: 12px; }
     bottom: 0; right: 0;
   }
 }
+
+@media (max-width: 959px) {
+  .room-copy { min-width: 0; overflow-wrap: anywhere; }
+  .landscape .room-header {
+    position: relative; isolation: isolate; overflow: hidden;
+    padding: 16px; border-radius: 20px; background: #203448; color: white;
+  }
+  .landscape .room-copy { width: 100%; }
+  .landscape .room-header h1 { padding-right: 106px; font-size: 21px; }
+  .landscape .room-header-actions { position: absolute; top: 12px; right: 12px; color: var(--color-ink); }
+  .landscape .room-header:has([data-conn="offline"]) .room-header-actions { position: static; }
+  .landscape .room-header:has([data-conn="offline"]) h1 { padding-right: 0; }
+  .landscape .room-sub { color: #d2ddea; margin-top: 10px; }
+  .room-metrics { flex-wrap: wrap; gap: 10px; }
+  .room-metrics button { min-height: 44px; }
+  .room-metrics button + button { padding-left: 10px; }
+  .room-metrics span { color: #d2ddea; font-size: 13px; }
+  .room-metrics strong { color: #ffda9f; font-size: 16px; }
+  .room-art {
+    display: block; position: absolute; z-index: -1; right: 0; bottom: 0;
+    width: 62%; opacity: .5; mask-image: linear-gradient(to right,transparent,black);
+  }
+  .room-scene { flex-direction: column; align-items: start; gap: 6px; }
+  .room-scene > span { padding-left: 10px; font-size: 13px; }
+}
+
 </style>

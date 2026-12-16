@@ -6,6 +6,17 @@
 
 依据为仓库截图、当前源码与 config.home 的静态配置。旧截图中的空调、窗帘等是演示内容，不能代表当前部署。样稿用断网 Chromium 渲染，读数与设备状态均为模拟，导航仅示意。初审后已在模拟环境运行升级版应用。未连接真实 HA 或验证实机延迟。
 
+## 第十三轮 · 手机 PWA
+
+| 375 × 812 | 首页 | 房间 | 环境与能源 |
+| --- | --- | --- | --- |
+| 浅色 | [首页](screenshots/mobile/home-light.png) | [房间](screenshots/mobile/gaming_room-light.png) | [环境](screenshots/mobile/insights-light.png) |
+| 深色 | [首页](screenshots/mobile/home-dark.png) | [房间](screenshots/mobile/gaming_room-dark.png) | [环境](screenshots/mobile/insights-dark.png) |
+
+首页将温湿度来源与指标分行，房间页自动滚动到当前标签，离线提示换行。环境页使用双列读数和独立的时间范围控件。底栏保留七个入口，助手缩成图标。
+
+在 frontend 目录运行 `npx playwright test mobile.spec.ts`。使用模拟设备和 Chromium 触屏模式，检查 13 个页面在 320×568、375×812、430×932、844×390 下的整页宽度及关键控件溢出。另测灯光清单、常用设备编辑、断线提示、趋势切换。真机仍需检查加入主屏幕后安全区、软键盘和后台恢复。
+
 ## 第十二轮实现记录
 
 [桌面验收图册](wireframes/release.html) · [夜间登录预览](screenshots/release/login-dark-1280.png) · [发布与回退](release/README.md)

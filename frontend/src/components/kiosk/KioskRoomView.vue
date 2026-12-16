@@ -1695,4 +1695,13 @@ html[data-circadian="night"] .wall-art { filter: brightness(.65) saturate(.65); 
 html[data-circadian="night"] .kiosk-tile[data-on='true'] {
   background: linear-gradient(135deg, color-mix(in srgb, var(--tile-tint) 9%, var(--color-surface)), var(--color-surface));
 }
+
+@media (max-width: 520px) {
+  .devices-grid, .is-edit .devices-grid { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .readings-grid, .is-edit .readings-grid { grid-template-columns: repeat(auto-fit,minmax(104px,1fr)); gap: 12px; }
+  .reading-val { font-size: 26px; overflow-wrap: anywhere; }
+  .kiosk-tile { min-width: 0; padding: 18px; }
+  .tile-adjust { top: 24px; right: 18px; }
+}
+
 </style>

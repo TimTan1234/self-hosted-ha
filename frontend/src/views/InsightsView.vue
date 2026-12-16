@@ -211,4 +211,24 @@ aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .landscape { opacity: .4; }
   .columns { grid-template-columns: minmax(0,1fr); }
 }
+
+@media (max-width: 639px) {
+  .insights { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .lake { padding: 18px 12px 12px; }
+  .landscape { width: 100%; opacity: .28; }
+  .lake h2 { padding-inline: 6px; font-size: 19px; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin-top: 16px; }
+  .metrics button { min-width: 0; padding: 8px; }
+  .metrics button:first-child { margin-left: 0; }
+  .metrics strong { font-size: clamp(23px,7vw,30px); }
+  .zones { max-width: 100%; gap: 3px; }
+  .zones button { padding: 8px 12px; min-height: 44px; overflow-wrap: anywhere; }
+  .trend { padding: 10px 12px; }
+  .trend header { display: grid; grid-template-columns: minmax(0,1fr) 44px auto; gap: 4px; padding-bottom: 6px; }
+  select { width: 100%; max-width: none; min-width: 0; }
+  .refresh, .detail, select { height: 44px; }
+  .refresh { width: 44px; }
+  .panel { padding: 16px; }
+}
+
 </style>

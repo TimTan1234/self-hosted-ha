@@ -654,4 +654,17 @@ watch(
     to { transform: translateX(100%) scaleX(.45); }
   }
 }
+
+@media (max-width: 899px) {
+  .bottom-tabbar { grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .tab-link { min-width: 0; font-size: clamp(11px, 3.2vw, 13px); gap: 5px; }
+  .tab-link[data-active] { background: linear-gradient(var(--color-accent-soft), transparent); }
+  .tab-link[data-active]::before {
+    content: ''; position: absolute; top: 0; width: 28px; height: 3px;
+    border-radius: 0 0 3px 3px; background: currentColor;
+  }
+  .assistant-fab { width: 48px; padding: 0; justify-content: center; }
+  .assistant-fab > span:not(.fab-badge) { display: none; }
+  .fab-badge { position: absolute; right: -6px; top: -6px; }
+}
 </style>

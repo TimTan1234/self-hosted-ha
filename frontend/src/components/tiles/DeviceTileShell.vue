@@ -426,4 +426,10 @@ const fullStatusText = computed(() => {
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+@media (max-width: 639px) {
+  .tile { padding: 12px; }
+  .tile-status { font-size: 13px; line-height: 1.45; text-wrap: balance; }
+}
+
 </style>

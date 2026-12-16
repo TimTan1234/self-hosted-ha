@@ -261,7 +261,7 @@ const homeReadings = computed(() => {
     if (!source) return [];
     const room = roomsStore.roomById(source.room)?.name;
     return [{
-      label: (room ? room + ' · ' : '') + (kind === 'temperature' ? '温度' : '湿度'),
+      room, label: kind === 'temperature' ? '温度' : '湿度',
       alias: source.alias,
       value: sensor ? formatSensorValue(sensor) : climate ? climate.current_temp + '°C' : '—',
     }];
@@ -380,7 +380,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
       >
         <button v-for="item in homeReadings" :key="item.alias" class="env-metric" type="button"
           title="查看详情" @click="openDevice(item.alias)">
-          <span class="env-metric-label">{{ item.label }}</span>
+          <span class="env-metric-label"><span v-if="'room' in item && item.room" class="metric-room">{{ item.room }}<span> · </span></span>{{ item.label }}</span>
           <span class="env-metric-value tabular-nums">{{ item.value }}</span>
         </button>
         <button v-if="selectedRoomId === 'all' && lights.length" type="button" class="env-metric lights-trigger"
@@ -1112,4 +1112,41 @@ const roomSummaries = computed<Record<string, string>>(() => {
   .page-stack { gap: 18px; }
   .room-filter-chip { padding-inline: 14px; }
 }
+
+@media (max-width: 959px) {
+  .page-stack { gap: 16px; }
+  .home-horizon {
+    position: relative; isolation: isolate; overflow: hidden;
+    border-radius: 20px; background: #20394e; color: white;
+  }
+  .home-art {
+    display: block; position: absolute; z-index: -1; right: 0; top: 0;
+    width: 78%; height: 110px; pointer-events: none;
+    mask-image: linear-gradient(to right, transparent, black 48%);
+  }
+  .home-header { min-height: 110px; padding: 14px; align-items: start; gap: 6px; }
+  .theme-icon-btn { width: 44px; height: 44px; }
+  .home-header > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .home-header h1 { font-size: 21px; flex-wrap: wrap; gap: 4px 10px; }
+  .header-meta { color: #e1edf7; text-shadow: 0 1px 4px #102235; }
+  .home-header:has([data-conn="offline"]) > div:first-child { flex-basis: 100%; }
+  .header-actions { gap: 5px; color: var(--color-ink); }
+  .env-overview-card {
+    margin: 0; border: 0; border-radius: 0; padding: 12px 4px;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  }
+  .env-metric { padding: 0 clamp(6px, 2.5vw, 14px); justify-content: space-between; min-height: 44px; }
+  .env-metric-label, .env-metric-value { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .env-metric-label { color: var(--color-ink-muted); }
+  .metric-room { display: block; margin-bottom: 2px; }
+  .metric-room span { display: none; }
+  .lights-trigger .env-metric-label { gap: 1px; }
+  .room-fallback { color: var(--color-ink); padding-inline: 10px; overflow-wrap: anywhere; }
+  .section-head { margin-bottom: 6px; flex-wrap: wrap; }
+  .section-edit-btn, .room-filter-chip { min-height: 44px; }
+  .section-head-right .section-hint { display: none; }
+  .room-filter-chip { padding-inline: 12px; }
+  .pending-grid { grid-template-columns: minmax(0,1fr); }
+}
+
 </style>
