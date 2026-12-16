@@ -170,10 +170,7 @@ onMounted(() => {
 <template>
   <section class="activity-page">
     <header class="page-head">
-      <div>
-        <h1>家庭动态</h1>
-        <p class="page-sub">设备操作、场景与自动化记录</p>
-      </div>
+      <h1>家庭动态</h1>
       <div class="head-right">
         <ConnectionPill />
         <button
@@ -258,7 +255,7 @@ onMounted(() => {
 .page-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -266,12 +263,6 @@ onMounted(() => {
 .page-head h1 {
   font-size: var(--text-page-title);
   font-weight: 600;
-}
-
-.page-sub {
-  margin-top: var(--space-1);
-  color: var(--color-ink-muted);
-  font-size: var(--text-sm);
 }
 
 .head-right {

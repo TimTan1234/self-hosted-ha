@@ -152,7 +152,6 @@ function formatDateTime(iso: string | null): string {
     <div class="card-head">
       <div>
         <h2>设备配对与令牌管理</h2>
-        <p class="hint">仅管理员可见 · 生成新设备一次性配对二维码或吊销旧设备令牌</p>
       </div>
     </div>
 

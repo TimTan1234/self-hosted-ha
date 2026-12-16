@@ -375,7 +375,7 @@ onMounted(() => {
 
       <div v-else-if="groups.length === 0 && !discoveryStore.fetchError" class="empty-card">
         <p>暂未发现新的 HA 设备。</p>
-        <p class="hint">在 Home Assistant 配对新设备后会自动出现，也可点击右上角刷新立即扫描。</p>
+        <p class="hint">请先在 Home Assistant 配对设备。</p>
       </div>
 
       <div v-else class="group-list">

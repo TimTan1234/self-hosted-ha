@@ -408,6 +408,8 @@ h2 { font-size: 19px; margin-bottom: 12px; }
 }
 
 @media (max-width: 959px) {
+  .room-tabs { scrollbar-width: none; padding-bottom: 0; }
+  .room-tabs::-webkit-scrollbar { display: none; }
   .room-copy { min-width: 0; overflow-wrap: anywhere; }
   .landscape .room-header {
     position: relative; isolation: isolate; overflow: hidden;

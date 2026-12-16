@@ -432,10 +432,7 @@ onUnmounted(() => {
 <template>
   <section class="scenes-page">
     <header class="page-head">
-      <div>
-        <h1>场景模式</h1>
-        <p class="page-sub">展开动作查看每个房间的设备，拖动左侧手柄调整顺序。</p>
-      </div>
+      <h1>场景模式</h1>
       <div class="head-right">
         <ConnectionPill />
         <button type="button" class="add-scene-btn" @click="openCreateEditor">
@@ -458,7 +455,7 @@ onUnmounted(() => {
       <button type="button" class="retry-btn" @click="retryFetch">重试</button>
     </div>
 
-    <p v-else-if="!scenesStore.scenes.length" class="empty-note">暂无可用场景，可点击右上角新建</p>
+    <p v-else-if="!scenesStore.scenes.length" class="empty-note">暂无场景</p>
 
     <div
       v-else
@@ -680,7 +677,7 @@ onUnmounted(() => {
 .page-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -688,12 +685,6 @@ onUnmounted(() => {
 .page-head h1 {
   font-size: var(--text-page-title);
   font-weight: 600;
-}
-
-.page-sub {
-  margin-top: var(--space-1);
-  color: var(--color-ink-muted);
-  font-size: var(--text-sm);
 }
 
 .head-right {

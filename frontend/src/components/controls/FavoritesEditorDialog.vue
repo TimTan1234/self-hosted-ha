@@ -185,7 +185,7 @@ async function handleSave(): Promise<void> {
         <div>
           <DialogTitle id="fav-editor-title" class="fav-title">编辑常用设备</DialogTitle>
           <DialogDescription class="fav-desc tabular-nums">
-            已选 {{ draftOrder.length }} 台，可拖动或点箭头调整首页顺序，所有终端同步生效
+            已选 {{ draftOrder.length }} 台，所有终端同步
           </DialogDescription>
         </div>
         <DialogClose class="fav-close" aria-label="关闭">
@@ -195,7 +195,7 @@ async function handleSave(): Promise<void> {
 
       <div class="fav-body">
         <section v-if="orderedSelectedDevices.length" class="fav-order-section" aria-label="常用设备排序">
-          <h3 class="fav-room-title">已选排序（拖动或点上下箭头）</h3>
+          <h3 class="fav-room-title">已选设备</h3>
           <ul class="order-list">
             <li
               v-for="(dev, idx) in orderedSelectedDevices"

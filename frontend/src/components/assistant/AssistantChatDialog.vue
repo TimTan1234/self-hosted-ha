@@ -430,7 +430,6 @@ onUnmounted(() => {
               {{ prompt.text }}
             </button>
           </div>
-          <p class="empty-hint">点选问题填入草稿，发送前可以修改。</p>
         </div>
 
         <div
@@ -438,7 +437,6 @@ onUnmounted(() => {
           class="empty-stage"
         >
           <p class="empty-title">{{ liveStatusLabel }}</p>
-          <p class="empty-hint">请直接说出你的需求，说话时可随时打断她。</p>
         </div>
 
         <template v-else>

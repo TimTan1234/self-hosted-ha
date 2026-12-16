@@ -124,7 +124,6 @@ onMounted(() => {
     <header class="schedule-head">
       <div>
         <h2 id="weekly-schedule-heading">每周定时</h2>
-        <p class="schedule-sub">中枢按周历自动触发场景或设备控制</p>
       </div>
       <button type="button" class="add-schedule-btn" @click="openCreate">
         <MdiIcon :path="mdiPlus" :size="16" />
@@ -152,7 +151,7 @@ onMounted(() => {
     </p>
 
     <p v-else-if="!items.length" class="empty-hint">
-      {{ deviceAlias ? '该设备暂无每周定时，点击右上角添加' : '暂无每周定时，点击右上角添加' }}
+      暂无每周定时
     </p>
 
     <ul v-else class="schedule-list">
@@ -344,12 +343,6 @@ onMounted(() => {
 .schedule-head h2 {
   font-size: var(--text-base);
   font-weight: 600;
-}
-
-.schedule-sub {
-  margin-top: 2px;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
 }
 
 .add-schedule-btn {

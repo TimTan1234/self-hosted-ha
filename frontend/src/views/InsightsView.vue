@@ -81,7 +81,7 @@ const revision = ref(0);
 
     <section v-if="metrics.length" class="lake" :class="{ night: ui.isNight }" aria-label="房间环境">
       <LakeBackdrop :night="ui.isNight" class="landscape" />
-      <h2>{{ roomName(activeZone) }} <span>环境读数</span></h2>
+      <h2>{{ roomName(activeZone) }}</h2>
       <div class="metrics">
         <button v-for="r in metrics" :key="r.d.alias" type="button" :disabled="!r.history"
           :aria-pressed="source?.d.alias === r.d.alias" @click="chosen = r.d.alias">
@@ -164,7 +164,6 @@ button:disabled { cursor: default; }
 .lake.night { --lake: #122c40; }
 .landscape { position: absolute; right: 0; top: 0; height: 100%; width: 54%; z-index: -1; }
 .lake h2 { font-size: 21px; gap: 16px; }
-.lake h2 span { color: #cee0e9; font-size: 14px; font-weight: 400; border-left: 1px solid #ffffff47; padding-left: 16px; }
 .metrics { margin-top: 26px; gap: 12px; width: 66%; }
 .metrics button { text-align: left; padding: 6px 12px 9px; border-radius: 14px; min-width: 105px; max-width: 100%; overflow-wrap: anywhere; }
 .metrics button:first-child { margin-left: -12px; }

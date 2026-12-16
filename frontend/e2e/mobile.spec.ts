@@ -55,6 +55,18 @@ for (const theme of ['light', 'dark']) {
         expect.soft(overflow, path + ' at ' + width).toEqual([]);
       }
       await page.screenshot({ path: info.outputPath((path.split('/').pop() || 'home').replace(/[^\w.-]/g, '_') + '.png') });
+      if (path === '/' || path.startsWith('/room/')) {
+        const tabs = page.locator('.room-filter-track, .room-tabs');
+        await expect(tabs).toHaveCSS('scrollbar-width', 'none');
+        await expect(tabs).toHaveCSS('overflow-x', 'auto');
+        expect(await tabs.evaluate(el => {
+          const start = el.scrollLeft;
+          el.scrollLeft = start > 0 ? 0 : el.scrollWidth;
+          const moved = el.scrollLeft !== start;
+          el.scrollLeft = start;
+          return moved;
+        })).toBe(true);
+      }
       if (path === '/') {
         await page.locator('.lights-trigger').tap();
         await expect(page.locator('#home-light-list')).toBeVisible();

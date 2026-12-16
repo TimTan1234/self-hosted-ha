@@ -166,10 +166,7 @@ onUnmounted(() => {
 <template>
   <section class="automations-page">
     <header class="page-head">
-      <div>
-        <h1>自动化规则</h1>
-        <p class="page-sub">定时、日落与传感器触发规则控制与运行记录</p>
-      </div>
+      <h1>自动化规则</h1>
       <div class="head-right">
         <ConnectionPill />
         <button
@@ -219,7 +216,6 @@ onUnmounted(() => {
         </div>
         <input v-model="search" type="search" aria-label="搜索自动规则" placeholder="搜索名称或触发条件" />
       </div>
-      <p v-if="filter === '需关注'" class="page-sub">显示加载失败或最近一次执行失败的规则。</p>
 
       <div
         v-if="automationsStore.error && !automationsStore.rules.length"
@@ -387,7 +383,7 @@ onUnmounted(() => {
 .page-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -395,12 +391,6 @@ onUnmounted(() => {
 .page-head h1 {
   font-size: var(--text-page-title);
   font-weight: 600;
-}
-
-.page-sub {
-  margin-top: var(--space-1);
-  color: var(--color-ink-muted);
-  font-size: var(--text-sm);
 }
 
 .head-right {

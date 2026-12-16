@@ -63,7 +63,6 @@ async function handleSubmit(): Promise<void> {
         <HomeLandscape class="login-art" :night="ui.isNight" lit />
         <div>
           <h1 id="login-heading">欢迎回家</h1>
-          <p class="login-sub">连接这台设备，管理家中的灯光与日常场景</p>
         </div>
       </header>
 
@@ -103,7 +102,7 @@ async function handleSubmit(): Promise<void> {
             </button>
           </div>
           <p id="login-token-hint" class="field-hint">
-            令牌会保存在此浏览器，请在可信设备上使用。也可以通过管理员分享的链接登录。
+            令牌将保存在此浏览器，请仅在可信设备上登录。
           </p>
           <p v-if="errorMsg" id="login-token-error" class="field-error" role="alert">
             {{ errorMsg }}
@@ -176,7 +175,6 @@ html[data-circadian="night"] .login-header { --sky: #142334; }
   background: linear-gradient(#142638ee, #14263880 38%, transparent 64%);
 }
 .login-header h1 { font-size: 32px; font-weight: 600; letter-spacing: .04em; }
-.login-sub { margin-top: 6px; font-size: var(--text-sm); color: #f1f6fa; }
 @media (min-width: 960px) {
   .login-panel {
     width: min(94%, 922px);

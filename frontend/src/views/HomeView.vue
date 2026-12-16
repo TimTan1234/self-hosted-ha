@@ -487,7 +487,6 @@ const roomSummaries = computed<Record<string, string>>(() => {
             {{ deviceSectionTitle }}
           </h2>
           <div class="section-head-right">
-            <span class="section-hint">点卡片进详情 · 点圆钮开关</span>
             <button
               v-if="selectedRoomId === 'all' && allDevices.length"
               type="button"
@@ -1144,7 +1143,6 @@ const roomSummaries = computed<Record<string, string>>(() => {
   .room-fallback { color: var(--color-ink); padding-inline: 10px; overflow-wrap: anywhere; }
   .section-head { margin-bottom: 6px; flex-wrap: wrap; }
   .section-edit-btn, .room-filter-chip { min-height: 44px; }
-  .section-head-right .section-hint { display: none; }
   .room-filter-chip { padding-inline: 12px; }
   .pending-grid { grid-template-columns: minmax(0,1fr); }
 }

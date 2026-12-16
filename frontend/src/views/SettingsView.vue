@@ -203,10 +203,7 @@ onMounted(() => {
 <template>
   <section class="settings-page">
     <header class="page-head">
-      <div>
-        <h1>系统设置</h1>
-        <p class="page-sub">调整本机显示，管理家庭设备与连接</p>
-      </div>
+      <h1>系统设置</h1>
       <ConnectionPill />
     </header>
 
@@ -237,7 +234,7 @@ onMounted(() => {
                 <span>夜间生理柔光时段</span>
               </span>
               <span class="hint">
-                默认每天 22:00 至次日 07:00 使用柔光配色，墙屏切换为深色。
+                22:00 至次日 07:00，墙屏自动切换深色
               </span>
             </span>
             <Switch
@@ -258,9 +255,6 @@ onMounted(() => {
 
         <div class="settings-card">
           <h2>墙屏模式</h2>
-          <p class="hint">
-            固定显示所选房间并申请屏幕常亮。闲置后进入屏保，轻触一次即可唤醒。
-          </p>
           <div v-if="roomsStore.rooms.length" class="kiosk-row">
             <label for="kiosk-room">锁定房间</label>
             <select id="kiosk-room" v-model="selectedRoom" class="room-select">
@@ -330,9 +324,6 @@ onMounted(() => {
               </button>
             </div>
           </template>
-          <p v-else class="hint">
-            在后端配置 GEMINI_API_KEY 并重启服务，即可使用语音与文字对话。
-          </p>
         </div>
 
       </section>
@@ -400,7 +391,7 @@ onMounted(() => {
               </template>
             </dl>
             <div v-if="adminMetrics?.rule_durations?.length" class="metrics-rules">
-              <p class="metrics-sub">自动化平均耗时（管理员视图）</p>
+              <p class="metrics-sub">自动化平均耗时</p>
               <ul class="metrics-rule-list tabular-nums">
                 <li v-for="rd in adminMetrics.rule_durations" :key="rd.rule">
                   <span>{{ rd.rule }}</span>
@@ -421,18 +412,12 @@ onMounted(() => {
             </div>
             <RouterLink to="/discovery" class="ghost-btn link-btn">管理新设备</RouterLink>
           </div>
-          <p class="hint">
-            自动发现 Home Assistant 中新配对但尚未添加的设备，管理员确认后立即生效。
-          </p>
         </div>
 
         <DevicePairingSection v-if="isAdmin" :initial-tokens="adminTokens" />
 
         <div class="settings-card">
           <h2>充电桩控制台链接</h2>
-          <p class="hint">
-            可选外部管理地址（如局域网充电桩 Web 界面）。留空则不在充电桩详情页显示入口链接。
-          </p>
           <form class="console-url-form" @submit.prevent="saveConsoleUrl">
             <label for="charger-console-url" class="sr-only">充电桩控制台地址</label>
             <input
@@ -504,7 +489,7 @@ onMounted(() => {
 .page-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -512,12 +497,6 @@ onMounted(() => {
 .page-head h1 {
   font-size: var(--text-page-title);
   font-weight: 600;
-}
-
-.page-sub {
-  margin-top: var(--space-1);
-  color: var(--color-ink-muted);
-  font-size: var(--text-sm);
 }
 
 .settings-card {
