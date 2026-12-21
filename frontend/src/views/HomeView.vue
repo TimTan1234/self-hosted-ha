@@ -122,15 +122,15 @@ const greeting = computed(() => {
   return '晚上好';
 });
 
-const clockText = computed(() =>
-  now.value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
-);
+// Plain string formatting: constructing zh-CN Intl formatters costs ~15 ms on first paint.
+const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const clockText = computed(() => `${pad2(now.value.getHours())}:${pad2(now.value.getMinutes())}`);
 
 const allDevices = computed(() => Object.values(devicesStore.byAlias));
 const offlineDevices = computed(() => connection.controlsBlocked ? [] : allDevices.value.filter(d => !d.available));
-const dateLabel = computed(() => now.value.toLocaleDateString('zh-CN', {
-  month: 'long', day: 'numeric', weekday: 'long',
-}));
+const dateLabel = computed(() =>
+  `${now.value.getMonth() + 1}月${now.value.getDate()}日星期${WEEKDAYS[now.value.getDay()]}`);
 const isInitialLoading = computed(
   () =>
     !connection.lastSnapshotAt &&

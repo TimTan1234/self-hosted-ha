@@ -35,6 +35,8 @@ onUnauthorized(() => {
 });
 
 app.use(router);
+// Fetch the shell chunk in parallel with the first route chunk; login never needs it.
+if (location.pathname !== '/login') void import('@/components/AppShell.vue').catch(() => undefined);
 app.mount('#app');
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {

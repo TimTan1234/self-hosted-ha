@@ -1,15 +1,25 @@
 <script setup lang="ts">
 import { opensDeviceDrawer } from '@/router/deviceDrawer';
 import { useScenesStore } from '@/stores/scenes';
-import { defineAsyncComponent, onUnmounted, shallowRef, watch } from 'vue';
-import { RouterView, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/vue/dialog';
-import AppShell from '@/components/AppShell.vue';
+import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { RouterView, useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
+import BareShell from '@/components/BareShell.vue';
 import ToastHost from '@/components/ToastHost.vue';
 import { useAssistantStore } from '@/stores/assistant';
 import { useUiStore } from '@/stores/ui';
 
 const router = useRouter();
+const route = useRoute();
+const bare = computed(() => Boolean(route.meta.hideChrome) && !background.value);
+// Render no shell until the first navigation settles, so login never loads AppShell.
+const settled = ref(route.matched.length > 0);
+const offFirstError = router.onError(() => {
+  if (!settled.value) ui.pushToast('页面加载失败，请检查连接后重试', 'error');
+});
+void router.isReady().catch(() => undefined).finally(() => {
+  settled.value = true;
+  offFirstError();
+});
 const background = shallowRef<RouteLocationNormalizedLoaded>();
 // Keep the originating view mounted. Deep links and narrow displays stay standalone.
 const removeHook = router.afterEach((to, from, failure) => {
@@ -20,6 +30,24 @@ const removeHook = router.afterEach((to, from, failure) => {
   }
 });
 onUnmounted(removeHook);
+const ShellError = () => h('div', { role: 'alert', style: 'padding:24px;text-align:center' }, [
+  h('button', { type: 'button', class: 'banner-btn', onClick: () => location.reload() }, '加载失败，点此刷新'),
+]);
+const AppShell = defineAsyncComponent({
+  loader: () => import('@/components/AppShell.vue'),
+  errorComponent: ShellError,
+  onError(_error, retry, fail, attempts) {
+    if (attempts <= 2) setTimeout(retry, 500 * attempts);
+    else fail();
+  },
+});
+// The veil blocks the page behind the drawer while its chunk loads.
+const DrawerVeil = () => h('div', { style: 'position:fixed;inset:0;z-index:40;background:rgb(8 18 27 / 48%)' });
+const loadDrawer = () => import('@/components/DeviceDrawer.vue');
+const DeviceDrawer = defineAsyncComponent({ loader: loadDrawer, loadingComponent: DrawerVeil, delay: 0 });
+onMounted(() => {
+  setTimeout(() => { void loadDrawer().catch(() => undefined); }, 8000);
+});
 const scenes = useScenesStore();
 const SceneReview = defineAsyncComponent(() => import('@/components/SceneReview.vue'));
 const ui = useUiStore();
@@ -32,45 +60,13 @@ const AssistantChatDialog = defineAsyncComponent(
 </script>
 
 <template>
-  <AppShell :background="background">
+  <BareShell v-if="settled && bare"><RouterView /></BareShell>
+  <AppShell v-else-if="settled" :background="background">
     <RouterView :route="background" />
   </AppShell>
-  <Dialog v-if="background" :open="true" @update:open="open => { if (!open) router.back() }">
-    <DialogBackdrop class="device-veil" />
-    <DialogContent class="device-drawer">
-      <DialogTitle class="sr-only">设备控制</DialogTitle>
-      <RouterView v-slot="{ Component, route }">
-        <component :is="Component" :key="route.path" drawer />
-      </RouterView>
-    </DialogContent>
-  </Dialog>
+  <DeviceDrawer v-if="background" />
   <SceneReview v-if="scenes.review" />
   <ToastHost />
   <KioskOverlay v-if="ui.kioskMode" />
   <AssistantChatDialog v-if="assistantStore.enabled && assistantStore.panelOpen" />
 </template>
-
-<style scoped>
-.device-veil {
-  position: fixed; inset: 0; z-index: 40;
-  background: rgb(8 18 27 / 48%); backdrop-filter: blur(3px);
-}
-.device-drawer {
-  position: fixed; inset: 0 0 0 auto; z-index: 41;
-  width: min(620px, 100vw); overflow-y: auto; overscroll-behavior: contain;
-  border-left: 1px solid var(--color-border); background: var(--color-bg);
-  color: var(--color-ink); box-shadow: -16px 0 64px #0003;
-}
-.device-drawer :deep(.detail-page) {
-  padding: 0 24px 36px; border: 0; background: transparent;
-}
-.device-drawer :deep(.detail-bar) {
-  position: sticky; top: 0; padding: 14px 0;
-  background: var(--color-bg);
-}
-.device-drawer :deep(.climate-split) { grid-template-columns: 1fr; }
-@media (prefers-reduced-motion: no-preference) {
-  .device-drawer { animation: reveal-drawer 210ms cubic-bezier(.22,.75,.26,1); }
-  @keyframes reveal-drawer { from { transform: translateX(100%); } }
-}
-</style>

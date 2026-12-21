@@ -52,8 +52,11 @@ class DiscoveryError(Exception):
         self.code, self.message, self.status = code, message, status
 
 
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
 def slugify(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "x"
+    return _SLUG_RE.sub("_", text.lower()).strip("_") or "x"
 
 
 def skip_reason(ent: dict[str, Any], *, include_diagnostic: bool = False) -> str | None:

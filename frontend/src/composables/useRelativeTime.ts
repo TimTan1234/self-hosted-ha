@@ -1,6 +1,11 @@
 import { computed, onUnmounted, ref, toValue, type MaybeRefOrGetter } from 'vue';
 
-const rtf = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' });
+let rtfInstance: Intl.RelativeTimeFormat | undefined;
+// Building the formatter loads ICU data, so defer it until a value needs formatting.
+const rtf = {
+  format: (value: number, unit: Intl.RelativeTimeFormatUnit) =>
+    (rtfInstance ??= new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })).format(value, unit),
+};
 
 export function formatRelativeTime(
   iso: string | null | undefined,
