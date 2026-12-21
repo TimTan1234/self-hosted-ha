@@ -8,21 +8,21 @@
 
 这不代表所有真实操作都快了。常规 FakeHA 控制总返回 p50 从 15.59 ms 到 16.04 ms，基本持平；p95/p99 有小幅变慢。调光 A 的响应更早，最新命令 C 的响应没有变快。设备发现优化后扫描和事件循环阻塞均有明显下降。报告将局部热点收益和用户可感知端到端变化分开列出。
 
-优化前原始结果见 [performance_baseline.json](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/performance_baseline.json)，优化后最终脚本的三次原始结果见 [performance_after_queue.json](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/performance_after_queue.json)、[performance_after_queue_repeat1.json](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/performance_after_queue_repeat1.json) 和 [performance_after_queue_repeat2.json](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/performance_after_queue_repeat2.json)。可复跑脚本是 [performance_benchmark.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/performance_benchmark.py)。
+优化前原始结果见 `performance_baseline.json`（不入库），优化后最终脚本的三次原始结果见 `performance_after_queue.json`（不入库）、`performance_after_queue_repeat1.json`（不入库） 和 `performance_after_queue_repeat2.json`（不入库）。可复跑脚本是 [performance_benchmark.py](backend/tests/performance_benchmark.py)。
 
 ## 修改内容
 
 | 文件 | 变更 |
 |---|---|
-| [engine.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/app/automations/engine.py) | 增加按业务 alias 和触发器顺序维护的反向索引；事件无监听者时跳过规则遍历和状态转换；覆盖注册、替换、移除、热重载、别名删除和重新验证。重建索引时按 runtime 字典顺序，保持已有触发顺序。 |
-| [actions.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/app/core/actions.py) | 连续动作采用每 alias 一个 worker，保留一个在途和一个 latest-wins 待发请求。每个调用在自身驱动操作与日志完成后返回，后续队列独立处理；处理取消、驱动异常、删除后别名复用和停机清理。返回结构与普通动作路径不变。 |
-| [main.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/app/main.py) | 关停时在事件总线及数据库关闭前等待 ActionService 清理 lane worker。 |
-| [discovery.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/app/core/discovery.py) | 避免为每个候选复制全部 alias 集合；缓存同一轮扫描的 area 到 room 匹配；共享候选排序结果；候选签名改用 tuple，减少扫描内中间对象。 |
-| [state_store.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/app/core/state_store.py) | held state 队列由 list 改为 deque，按顺序释放时使用 O(1) `popleft()`，避免长队列反复 `pop(0)` 的 O(n²) 移动。 |
-| [live.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/app/assistant/live.py) | 在发送既有 `turn_complete` WebSocket 帧前保存最终 transcript。帧内容和顺序不变，正常写入时客户端收到完成帧后立即查询历史不会再撞到暂时 404。 |
-| [performance_benchmark.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/performance_benchmark.py) | 新增可复跑基准，覆盖规则规模/命中密度、规则重载、发现候选、SQLite、FakeHA 控制尾延迟、调光 A/B/C、event loop lag、重连 snapshot 和 Python 分配；含本地地址及结果正确性断言。 |
-| [test_performance_regressions.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/test_performance_regressions.py) | 新增 13 项确定性测试，覆盖 A/B/C、跨设备并行、取消、异常、别名复用、shutdown、自动化多触发器顺序、disabled 状态维护和重验证顺序。 |
-| [test_automations_backlog.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/test_automations_backlog.py)、[test_phase5.py](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/test_phase5.py) | 修复 Windows 测试环境兼容：规则 mtime 推进至少 1 秒、忽略 CRLF/LF 差异、使用平台对应 venv 路径，并只在 POSIX 校验 POSIX 文件权限位。 |
+| [engine.py](backend/app/automations/engine.py) | 增加按业务 alias 和触发器顺序维护的反向索引；事件无监听者时跳过规则遍历和状态转换；覆盖注册、替换、移除、热重载、别名删除和重新验证。重建索引时按 runtime 字典顺序，保持已有触发顺序。 |
+| [actions.py](backend/app/core/actions.py) | 连续动作采用每 alias 一个 worker，保留一个在途和一个 latest-wins 待发请求。每个调用在自身驱动操作与日志完成后返回，后续队列独立处理；处理取消、驱动异常、删除后别名复用和停机清理。返回结构与普通动作路径不变。请求方取消后，已在执行的命令仍会发送到 HA（由 lane worker 执行）。 |
+| [main.py](backend/app/main.py) | 关停时在事件总线及数据库关闭前等待 ActionService 清理 lane worker。 |
+| [discovery.py](backend/app/core/discovery.py) | 避免为每个候选复制全部 alias 集合；缓存同一轮扫描的 area 到 room 匹配；共享候选排序结果；候选签名改用 tuple，减少扫描内中间对象。 |
+| [state_store.py](backend/app/core/state_store.py) | held state 队列由 list 改为 deque，按顺序释放时使用 O(1) `popleft()`，避免长队列反复 `pop(0)` 的 O(n²) 移动。 |
+| [live.py](backend/app/assistant/live.py) | 在发送既有 `turn_complete` WebSocket 帧前保存最终 transcript。帧内容和顺序不变，正常写入时客户端收到完成帧后立即查询历史不会再撞到暂时 404。 |
+| [performance_benchmark.py](backend/tests/performance_benchmark.py) | 新增可复跑基准，覆盖规则规模/命中密度、规则重载、发现候选、SQLite、FakeHA 控制尾延迟、调光 A/B/C、event loop lag、重连 snapshot 和 Python 分配；含本地地址及结果正确性断言。 |
+| [test_performance_regressions.py](backend/tests/test_performance_regressions.py) | 新增 13 项确定性测试，覆盖 A/B/C、跨设备并行、取消、异常、别名复用、shutdown、自动化多触发器顺序、disabled 状态维护和重验证顺序。 |
+| [test_automations_backlog.py](backend/tests/test_automations_backlog.py)、[test_phase5.py](backend/tests/test_phase5.py) | 修复 Windows 测试环境兼容：规则 mtime 推进至少 1 秒、忽略 CRLF/LF 差异、使用平台对应 venv 路径，并只在 POSIX 校验 POSIX 文件权限位。 |
 
 SQLite 的写入语义和实现没有修改：基准显示单次写入在毫秒范围，而并发测试受本机尾延迟影响很大；为保持提交确认和日志可靠性，本轮没有引入异步批量队列。
 
@@ -88,7 +88,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest tests/ -q -rfEs -p no:cacheprovider -o faulthandler_timeout=90
 ```
 
-命令由 Python 子进程 `timeout=600` 包裹，并在启动前清除了 `HA_REAL_*` 和 `HA_HOME_CONTROL_CONFIRM`。结果为 **1196 passed、0 failed、15 skipped**，总耗时 456.76 秒；最终日志见 [pytest_final.log](/C:/Users/yinuo/Documents/self-hosted-ha/backend/tests/pytest_final.log)。15 个跳过项为 14 个真实 HA 测试和 1 个真实充电器 MOCK E2E 测试，按用户约束未运行。
+命令由 Python 子进程 `timeout=600` 包裹，并在启动前清除了 `HA_REAL_*` 和 `HA_HOME_CONTROL_CONFIRM`。结果为 **1196 passed、0 failed、15 skipped**，总耗时 456.76 秒；最终日志见 `pytest_final.log`（不入库）。15 个跳过项为 14 个真实 HA 测试和 1 个真实充电器 MOCK E2E 测试，按用户约束未运行。
 
 性能专项回归为 **13 passed、0 failed、0 skipped**；含 A/B/C 阻塞客户端、取消和异常恢复、设备删除后别名复用、lane 关停，以及自动化顺序、disabled `for_` / predicate 维护和重验证顺序。自动化热重载文件另有专项 29 项通过。测试未连接真实 HA。
 

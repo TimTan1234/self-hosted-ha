@@ -145,7 +145,9 @@ class ActionService:
                             fut.set_result(ActionResult(False, alias, action, "ha_error", "cancelled"))
                         raise
                     except Exception as exc:
-                        if not fut.done():
+                        if fut.done():
+                            log.exception("lane command failed after caller cancelled: %s %s", alias, action)
+                        else:
                             fut.set_exception(exc)
                     else:
                         if not fut.done():

@@ -721,7 +721,7 @@ class AutomationEngine:
             new_s = self.mapper.device_state(alias, new_raw)
             for rt, idx, trig in entries:
                 # A subset is used by hold resumption; stale runtimes can never be dispatched.
-                if (allowed is not None and id(rt) not in allowed) or self.runtimes.get(rt.rule.name) is not rt:
+                if (allowed is not None and id(rt) not in allowed) or self.runtimes.get(rt.rule.name) is not rt or rt.load_error is not None:
                     continue
                 if trig.kind == "event" and (rt.rule.name, alias) in fired_events:
                     continue
