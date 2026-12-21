@@ -65,7 +65,9 @@ class ActionResult:
 
 @dataclass
 class _Lane:
-    busy: bool = False
+    config: Any
+    worker: asyncio.Task[None] | None = None
+    active: tuple[str, dict[str, Any], str, asyncio.Future[ActionResult]] | None = None
     queued: tuple[str, dict[str, Any], str, asyncio.Future[ActionResult]] | None = None
 
 
@@ -92,49 +94,113 @@ class ActionService:
         if action not in cap.continuous:
             return await self._do(alias, action, params, source)
 
-        lane = self._lanes.setdefault(alias, _Lane())
-        if lane.busy:
-            fut: asyncio.Future[ActionResult] = asyncio.get_running_loop().create_future()
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[ActionResult] = loop.create_future()
+        lane = self._lanes.get(alias)
+        if lane is None or lane.config is not cfg:
+            if lane is not None:
+                self._discard_lane(alias, lane)
+            lane = _Lane(cfg)
+            self._lanes[alias] = lane
+            first = (action, params, source, fut)
+            lane.active = first
+            lane.worker = loop.create_task(self._run_lane(alias, cfg, lane, first))
+        else:
             if lane.queued is not None:
                 _, _, _, old = lane.queued
                 if not old.done():
                     old.set_result(ActionResult(True, alias, action, superseded=True))
             lane.queued = (action, params, source, fut)
-            return await fut
+        return await fut
 
-        lane.busy = True
+    def _discard_lane(self, alias: str, lane: _Lane) -> None:
+        if self._lanes.get(alias) is lane:
+            self._lanes.pop(alias, None)
+        queued = lane.queued
+        lane.queued = None
+        if queued is not None:
+            action, _, _, fut = queued
+            if not fut.done():
+                fut.set_result(ActionResult(False, alias, action, "unknown_device", f"unknown device '{alias}'"))
+
+    async def _run_lane(
+        self,
+        alias: str,
+        cfg: Any,
+        lane: _Lane,
+        current: tuple[str, dict[str, Any], str, asyncio.Future[ActionResult]],
+    ) -> None:
         try:
-            result = await self._do(alias, action, params, source)
-            while lane.queued is not None:
-                q_action, q_params, q_source, q_fut = lane.queued
+            while True:
+                action, params, source, fut = current
+                lane.active = current
+                if self._lanes.get(alias) is not lane or self.mapper.get(alias) is not cfg:
+                    if not fut.done():
+                        fut.set_result(ActionResult(False, alias, action, "unknown_device", f"unknown device '{alias}'"))
+                elif not fut.done():
+                    try:
+                        result = await self._do(alias, action, params, source)
+                    except asyncio.CancelledError:
+                        if not fut.done():
+                            fut.set_result(ActionResult(False, alias, action, "ha_error", "cancelled"))
+                        raise
+                    except Exception as exc:
+                        if not fut.done():
+                            fut.set_exception(exc)
+                    else:
+                        if not fut.done():
+                            fut.set_result(result)
+
+                current = lane.queued
                 lane.queued = None
-                if q_fut.done():  # its caller was cancelled while waiting: never send a stale command
-                    continue
-                try:
-                    res = await self._do(alias, q_action, q_params, q_source)
-                except BaseException as exc:  # includes cancellation of the lane owner
-                    if not q_fut.done():
-                        q_fut.set_exception(exc if isinstance(exc, Exception) else RuntimeError("cancelled"))
-                    raise
-                if not q_fut.done():
-                    q_fut.set_result(res)
-            return result
+                if current is None:
+                    lane.active = None
+                    return
         finally:
-            lane.busy = False
-            if lane.queued is not None:  # owner cancelled mid-flight: do not strand waiters
-                _, _, _, q_fut = lane.queued
+            # A caller can be cancelled while its command is queued; the worker must still
+            # drain the lane and must never leave a future pending during shutdown.
+            if lane.queued is not None:
+                action, _, _, fut = lane.queued
                 lane.queued = None
-                if not q_fut.done():
-                    q_fut.set_result(ActionResult(False, alias, action, "ha_error", "cancelled"))
+                if not fut.done():
+                    fut.set_result(ActionResult(False, alias, action, "ha_error", "cancelled"))
+            lane.active = None
+            if self._lanes.get(alias) is lane:
+                self._lanes.pop(alias, None)
+
+    async def aclose(self) -> None:
+        """Stop lane workers and resolve queued requests before the bus or database closes."""
+        lanes = list(self._lanes.items())
+        for alias, lane in lanes:
+            active = lane.active
+            if active is not None:
+                action, _, _, fut = active
+                if not fut.done():
+                    fut.set_result(ActionResult(False, alias, action, "ha_error", "service stopped"))
+            queued = lane.queued
+            lane.queued = None
+            if queued is not None:
+                action, _, _, fut = queued
+                if not fut.done():
+                    fut.set_result(ActionResult(False, alias, action, "ha_error", "service stopped"))
+            if lane.worker is not None and not lane.worker.done():
+                lane.worker.cancel()
+            if self._lanes.get(alias) is lane:
+                self._lanes.pop(alias, None)
+        workers = [lane.worker for _, lane in lanes if lane.worker is not None]
+        if workers:
+            await asyncio.gather(*workers, return_exceptions=True)
 
     def forget_alias(self, alias: str) -> None:
         """The device was removed: drop its lane and fail the queued slider command (it must not reach a replacement)."""
         lane = self._lanes.pop(alias, None)
-        if lane is not None and lane.queued is not None:
-            action, _, _, fut = lane.queued
+        if lane is not None:
+            queued = lane.queued
             lane.queued = None
-            if not fut.done():
-                fut.set_result(ActionResult(False, alias, action, "unknown_device", f"unknown device '{alias}'"))
+            if queued is not None:
+                action, _, _, fut = queued
+                if not fut.done():
+                    fut.set_result(ActionResult(False, alias, action, "unknown_device", f"unknown device '{alias}'"))
 
     async def execute_guarded(
         self, alias: str, action: str, params: dict[str, Any] | None = None, *, source: str

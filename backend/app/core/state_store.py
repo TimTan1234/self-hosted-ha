@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -94,7 +95,7 @@ class StateStore:
         self.bus = bus or EventBus()
         # who issued which HA context; see app/core/origins.py for the hold/release design
         self.origins = OriginTracker(on_release=self._release_held)
-        self._held: dict[str, list[tuple[EntityState | None, EntityState | None, bool]]] = {}
+        self._held: dict[str, deque[tuple[EntityState | None, EntityState | None, bool]]] = {}
         self._states: dict[str, EntityState] = {}
         self._last_origins: dict[str, str] = {}
         self._devices: dict[str, dict[str, Any]] = {
@@ -233,7 +234,7 @@ class StateStore:
                 )
         # entity level event: carries ``origin``, held while our own call's result is pending
         if self._held.get(entity_id) or self.origins.should_hold(entity_id, ctx_id):
-            self._held.setdefault(entity_id, []).append((old, new, sync))
+            self._held.setdefault(entity_id, deque()).append((old, new, sync))
         else:
             self._publish_state_changed(entity_id, old, new, sync)
 
@@ -245,7 +246,7 @@ class StateStore:
             ctx_id = new.context_id if new is not None else None
             if self.origins.should_hold(entity_id, ctx_id):
                 return
-            queue.pop(0)
+            queue.popleft()
             self._publish_state_changed(entity_id, old, new, sync)
         self._held.pop(entity_id, None)
 

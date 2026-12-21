@@ -202,6 +202,7 @@ def create_app(
                 await s.automations.stop()
             if hub_attached:
                 s.hub.detach()
+            await s.actions.aclose()
             await s.bus.aclose()
             await s.db.close()
 

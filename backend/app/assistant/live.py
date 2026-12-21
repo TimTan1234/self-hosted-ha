@@ -678,8 +678,10 @@ class LiveSession:
             self._touch()
             await self._flush("user")
             await self._flush("assistant")
-            await self._to_client(text={"type": "turn_complete"})
+            # The completion frame is the client's signal that REST history is ready.
+            # Keep the frame sequence unchanged, but commit all final turns before it.
             await self._save()
+            await self._to_client(text={"type": "turn_complete"})
             if self.farewell:
                 self.end("farewell")
 

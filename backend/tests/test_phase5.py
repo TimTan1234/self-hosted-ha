@@ -38,7 +38,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
 REPO_CONFIG = REPO / "config"
 BACKUP_SCRIPT = REPO / "scripts" / "backup.py"
-VENV_PYTHON = BACKEND / ".venv" / "bin" / "python"
+VENV_PYTHON = BACKEND / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 ADMIN = {"Authorization": f"Bearer {PHONE_TOKEN}"}  # static API_TOKENS entry: administrator
 TS_LOGIN = {"Tailscale-User-Login": "alice@example.test"}
@@ -475,7 +475,8 @@ def test_backup_archive_has_members_consistent_snapshot_and_no_secret_output(tmp
 
     archives = list(out.glob("hub-backup-*.tar.gz"))
     assert len(archives) == 1
-    assert stat.S_IMODE(archives[0].stat().st_mode) & 0o077 == 0  # private to the owner
+    if os.name != "nt":  # Windows does not expose POSIX archive permission bits.
+        assert stat.S_IMODE(archives[0].stat().st_mode) & 0o077 == 0  # private to the owner
     with tarfile.open(archives[0]) as tar:
         names = set(tar.getnames())
         expected = {
