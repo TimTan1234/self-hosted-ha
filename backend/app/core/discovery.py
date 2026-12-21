@@ -270,9 +270,8 @@ class DiscoveryService:
 
     def _suggest_alias(self, room: str | None, entity_id: str, avoid: set[str] = frozenset()) -> str:  # type: ignore[assignment]
         base = f"{slugify(room) if room else UNASSIGNED}.{slugify(entity_id.split('.', 1)[1])}"
-        taken = set(self.s.mapper.aliases) | avoid
         alias, n = base, 2
-        while alias in taken:
+        while alias in avoid or self.s.mapper.get(alias) is not None:
             alias, n = f"{base}_{n}", n + 1
         return alias
 
@@ -282,9 +281,27 @@ class DiscoveryService:
         area_names = {a["area_id"]: a.get("name") or a["area_id"] for a in areas}
         dev_by_id = {d["id"]: d for d in devices}
         state_by_id = {st["entity_id"]: st for st in states}
+        # Preserve rooms_list() priority while making each room match an O(1) lookup.
+        room_lookup: dict[str, tuple[int, str]] = {}
+        for idx, room_info in enumerate(mapper.rooms_list()):
+            room_id = room_info["id"]
+            for key in {room_id.casefold(), (room_info["name"] or "").casefold()}:
+                if key:
+                    room_lookup.setdefault(key, (idx, room_id))
+        room_cache: dict[tuple[str | None, str | None], str | None] = {}
+
+        def matched_room(area_id: str | None, area_name: str | None) -> str | None:
+            cache_key = (area_id, area_name)
+            if cache_key not in room_cache:
+                keys = {k.casefold() for a in (area_id, area_name) if a for k in (a, slugify(a))}
+                matches = (room_lookup[key] for key in keys if key in room_lookup)
+                room_cache[cache_key] = min(matches, default=(0, None))[1]
+            return room_cache[cache_key]
+
         out: dict[str, dict[str, Any]] = {}
         suggested: set[str] = set()  # aliases already suggested in this scan (entities are sorted: deterministic)
-        for ent in sorted(entities, key=lambda e: e["entity_id"]):
+        sorted_entities = sorted(entities, key=lambda e: e["entity_id"])
+        for ent in sorted_entities:
             eid = ent["entity_id"]
             if eid in self._ignored or mapper.aliases_for_entity(eid) or skip_reason(ent):
                 continue
@@ -292,7 +309,7 @@ class DiscoveryService:
             st = state_by_id.get(eid) or {}
             area_id = ent.get("area_id") or dev.get("area_id")
             area = area_names.get(area_id) if area_id else None
-            room = self._match_room(area_id, area)
+            room = matched_room(area_id, area)
             dev_name = dev.get("name_by_user") or dev.get("name")
             name = (
                 ent.get("name") or (st.get("attributes") or {}).get("friendly_name")
@@ -317,7 +334,7 @@ class DiscoveryService:
                 "state": st.get("state"),
             }
         self._regroup()  # first: candidate parents point at the group's main card
-        self._group(out, entities)
+        self._group(out, sorted_entities)
         self._candidates = out
 
     def _groups(self) -> dict[str, list[str]]:
@@ -377,7 +394,7 @@ class DiscoveryService:
     def _group(self, out: dict[str, dict[str, Any]], entities: list[dict[str, Any]]) -> None:
         """Mark one ``primary`` candidate per physical HA device; siblings of an already mapped device point at it."""
         mapped: dict[str, str] = {}  # device_id -> first alias of a mapped entity of that device
-        for ent in sorted(entities, key=lambda e: e["entity_id"]):
+        for ent in entities:  # caller supplies the same sorted sequence used to build candidates
             aliases = self.s.mapper.aliases_for_entity(ent["entity_id"])
             if ent.get("device_id") and aliases:
                 mapped.setdefault(ent["device_id"], aliases[0])
@@ -397,7 +414,7 @@ class DiscoveryService:
                 out[eid]["primary"], out[eid]["parent_alias"] = False, parent
 
     def _publish_if_changed(self) -> None:
-        sig = [{k: v for k, v in c.items() if k != "state"} for c in self._candidates.values()]
+        sig = [tuple((k, v) for k, v in c.items() if k != "state") for c in self._candidates.values()]
         if sig != self._sig:
             self._sig = sig
             self.s.bus.publish("discovery", self.payload())

@@ -207,6 +207,9 @@ class AutomationEngine:
         self._sun_fired_base: dict[tuple[str, int], datetime] = {}
 
         self.runtimes: dict[str, RuleRuntime] = {}
+        # Ordered by runtime registration and then original trigger index. State changes only
+        # visit rules that listen to one of the entity's business aliases.
+        self._state_index: dict[str, list[tuple[RuleRuntime, int, StateTrigger]]] = {}
         if rules is None and (rules_dir is not None or reload_enabled):
             rules = discover_rules(rules_dir)
         for rule in rules or []:
@@ -221,9 +224,37 @@ class AutomationEngine:
             load_error=self._validate(rule),
         )
         self.runtimes[rule.name] = rt
+        if rt.load_error is None:
+            self._index_rule(rt)
         if rt.load_error:
             log.warning("rule '%s' not active: %s", rule.name, rt.load_error)
         return rt
+
+    def _index_rule(self, rt: RuleRuntime) -> None:
+        for idx, trigger in enumerate(rt.rule.triggers):
+            if isinstance(trigger, StateTrigger):
+                self._state_index.setdefault(trigger.alias, []).append((rt, idx, trigger))
+
+    def _unindex_rule(self, rt: RuleRuntime) -> None:
+        for alias in rt.rule.referenced_aliases():
+            entries = self._state_index.get(alias)
+            if entries is None:
+                continue
+            kept = [entry for entry in entries if entry[0] is not rt]
+            if kept:
+                self._state_index[alias] = kept
+            else:
+                self._state_index.pop(alias, None)
+
+    def _rebuild_state_index(self) -> None:
+        """Rebuild lifecycle ordering from the authoritative runtime dict order."""
+        index: dict[str, list[tuple[RuleRuntime, int, StateTrigger]]] = {}
+        for rt in self.runtimes.values():
+            if rt.load_error is None:
+                for idx, trigger in enumerate(rt.rule.triggers):
+                    if isinstance(trigger, StateTrigger):
+                        index.setdefault(trigger.alias, []).append((rt, idx, trigger))
+        self._state_index = index
 
     def _validate(self, rule: Rule) -> str | None:
         if rule.name.startswith("auto:") and not rule.hidden:
@@ -270,6 +301,7 @@ class AutomationEngine:
             if rule is None:
                 return
             rt = self._register_rule(rule)
+            self._rebuild_state_index()
             if rt is not None:
                 rt.last_start = carry
             if rt is not None and rt.load_error is None and self._started:
@@ -283,6 +315,7 @@ class AutomationEngine:
             for rt in list(self.runtimes.values()):
                 if rt.load_error is None and alias in rt.rule.referenced_aliases():
                     rt.load_error = self._validate(rt.rule) or f"unknown device alias '{alias}'"
+                    self._unindex_rule(rt)
                     for key in [k for k in self._preds if k[0] == rt.rule.name]:
                         del self._preds[key]
                     self._cancel_pending(rt)
@@ -298,6 +331,8 @@ class AutomationEngine:
                     rt.load_error = self._validate(rt.rule)
                     if rt.load_error is None:
                         revived.append(rt)
+            if revived:
+                self._rebuild_state_index()
             if self._started and revived:
                 self._schedule_time_jobs(revived)
                 self.reschedule_sun()
@@ -356,6 +391,9 @@ class AutomationEngine:
                 rt = self._register_rule(rule)
                 if rt is not None and rt.load_error is None:
                     added.append(rt)
+
+            if changed:
+                self._rebuild_state_index()
 
             if self._started and added:
                 self._schedule_time_jobs(added)
@@ -458,6 +496,7 @@ class AutomationEngine:
         from apscheduler.jobstores.base import JobLookupError
 
         name = rt.rule.name
+        self._unindex_rule(rt)
         del self.runtimes[name]
         for key in [k for k in self._preds if k[0] == name]:
             del self._preds[key]
@@ -657,32 +696,37 @@ class AutomationEngine:
         entity_id = p["entity_id"]
         if runtimes is None and entity_id == SUN_ENTITY and self._started:
             self.reschedule_sun()
-        runtimes = self._active() if runtimes is None else runtimes
         aliases = self.mapper.aliases_for_entity(entity_id)
         old_raw, new_raw = p.get("old_state"), p.get("new_state")
         sync = bool(p.get("sync"))  # (re)subscribe snapshot: never fires, may start/resume a for_ timer
         if aliases and new_raw is None:  # entity removed: pending for_ timers are void
-            for rt in runtimes:
-                for idx, trig in enumerate(rt.rule.triggers):
-                    if isinstance(trig, StateTrigger) and trig.alias in aliases:
-                        self._expired.discard((rt.rule.name, idx))
-                        timer = self._timers.pop((rt.rule.name, idx), None)
-                        if timer is not None:
-                            timer.cancel()
+            for alias in aliases:
+                for rt, idx, _ in self._state_index.get(alias, ()):
+                    if runtimes is not None and not any(candidate is rt for candidate in runtimes):
+                        continue
+                    self._expired.discard((rt.rule.name, idx))
+                    timer = self._timers.pop((rt.rule.name, idx), None)
+                    if timer is not None:
+                        timer.cancel()
             return
         if not aliases or (old_raw is None and not sync):  # initial sync never triggers
             return
-        fired_events: set[str] = set()  # a rule fires at most once per press, however many event triggers match
+        fired_events: set[tuple[str, str]] = set()  # one press fires each rule once, even with repeated triggers
+        allowed = None if runtimes is None else {id(candidate) for candidate in runtimes}
         for alias in aliases:
+            entries = self._state_index.get(alias, ())
+            if not entries:
+                continue
             old_s = self.mapper.device_state(alias, old_raw)
             new_s = self.mapper.device_state(alias, new_raw)
-            for rt in runtimes:
-                for idx, trig in enumerate(rt.rule.triggers):
-                    if isinstance(trig, StateTrigger) and trig.alias == alias:
-                        if trig.kind == "event" and (rt.rule.name, alias) in fired_events:
-                            continue
-                        if self._on_state_trigger(rt, idx, trig, entity_id, old_s, new_s, p, sync) is True:
-                            fired_events.add((rt.rule.name, alias))
+            for rt, idx, trig in entries:
+                # A subset is used by hold resumption; stale runtimes can never be dispatched.
+                if (allowed is not None and id(rt) not in allowed) or self.runtimes.get(rt.rule.name) is not rt:
+                    continue
+                if trig.kind == "event" and (rt.rule.name, alias) in fired_events:
+                    continue
+                if self._on_state_trigger(rt, idx, trig, entity_id, old_s, new_s, p, sync) is True:
+                    fired_events.add((rt.rule.name, alias))
 
     def _on_norm_trigger(self, rt, idx, trig, entity_id, old_s, new_s, p, sync) -> None:
         """Scene auto triggers: fire when the predicate goes False -> True across real values.

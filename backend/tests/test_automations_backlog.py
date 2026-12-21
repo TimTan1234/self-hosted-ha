@@ -286,7 +286,8 @@ def write_rule(path: Path, source: str) -> None:
     """Write a rule file and bump its mtime: reload() detects edits by mtime, and coarse filesystem
     clocks can give two quick writes the same value."""
     path.write_text(textwrap.dedent(source), encoding="utf-8")
-    stamp = 2 * 10**18 + next(_STAMP)
+    # Some Windows filesystems round mtimes to whole seconds.
+    stamp = 2 * 10**18 + next(_STAMP) * 1_000_000_000
     os.utime(path, ns=(stamp, stamp))
 
 
@@ -587,7 +588,8 @@ def test_generated_literals_are_sorted(tmp_path: Path):
 def test_shipped_aliases_py_matches_devices_yaml(tmp_path: Path):
     out = tmp_path / "aliases.py"
     generate(tmp_path, "--py-out", str(out))
-    assert out.read_bytes() == SHIPPED_ALIASES.read_bytes(), "stale: run `python -m app.tools.gen_types` from backend/"
+    assert out.read_text(encoding="utf-8") == SHIPPED_ALIASES.read_text(encoding="utf-8"), \
+        "stale: run `python -m app.tools.gen_types` from backend/"
 
 
 def test_check_rule_aliases_flags_unknown_alias_and_passes_shipped_rules():
