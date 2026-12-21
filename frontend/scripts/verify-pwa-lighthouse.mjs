@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 
@@ -18,6 +19,91 @@ const PREVIEW_PORT = 4177;
 const BASE_URL = `http://127.0.0.1:${PREVIEW_PORT}`;
 const DEV_TOKEN = 'dev-token';
 let nextChargerPort = CHARGER_PORT;
+const children = new Set();
+
+// Each child leads its own process group so stopChild can end grandchildren too
+// (npx -> lighthouse -> chrome, dev_stack.py -> FakeHA/charger).
+function spawnGroup(cmd, args, opts) {
+  const child = spawn(cmd, args, { ...opts, detached: true });
+  children.add(child);
+  return child;
+}
+
+function groupAlive(pid) {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function signalGroup(pid, sig) {
+  try {
+    process.kill(-pid, sig);
+  } catch {
+    // Group already gone
+  }
+}
+
+async function waitGroupGone(pid, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (groupAlive(pid) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return !groupAlive(pid);
+}
+
+// Leader exit does not mean the group is gone, so poll the whole group.
+async function stopChild(child) {
+  if (!child) return;
+  children.delete(child);
+  const { pid } = child;
+  if (!pid) return;
+  signalGroup(pid, 'SIGTERM');
+  if (await waitGroupGone(pid, 5000)) return;
+  signalGroup(pid, 'SIGKILL');
+  await waitGroupGone(pid, 3000);
+}
+
+async function stopAll() {
+  await Promise.all([...children].map(stopChild));
+}
+
+function portInUse(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(true));
+    srv.once('listening', () => srv.close(() => resolve(false)));
+    srv.listen(port, '127.0.0.1');
+  });
+}
+
+function hasListener(port) {
+  return new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1');
+    sock.once('connect', () => { sock.destroy(); resolve(true); });
+    sock.once('error', () => resolve(false));
+  });
+}
+
+// A killed server's port can sit in kernel TIME_WAIT (up to ~60s) and still refuse bind.
+// A live listener is a real conflict and fails at once; TIME_WAIT is waited out.
+async function assertPortsFree(ports, timeoutMs = 75_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (const port of ports) {
+    let announced = false;
+    while (await portInUse(port)) {
+      if (await hasListener(port)) {
+        throw new Error(`Port ${port} already has a listener (leftover process? ss -ltnp | grep :${port})`);
+      }
+      if (Date.now() > deadline) throw new Error(`Port ${port} still in TIME_WAIT after ${timeoutMs}ms`);
+      if (!announced) console.log(`[setup] Port ${port} in TIME_WAIT from a previous run, waiting...`);
+      announced = true;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+}
 
 function assert(condition, message) {
   if (!condition) {
@@ -40,7 +126,7 @@ async function waitForHttpOk(url, timeoutMs = 20_000) {
 }
 
 function startDevStack() {
-  return spawn(
+  return spawnGroup(
     BACKEND_PYTHON,
     [
       DEV_STACK_SCRIPT,
@@ -61,7 +147,7 @@ function startDevStack() {
 }
 
 function startPreviewServer() {
-  return spawn(
+  return spawnGroup(
     process.execPath,
     [VITE_BIN, 'preview', '--host', '127.0.0.1', '--port', String(PREVIEW_PORT), '--strictPort'],
     {
@@ -74,25 +160,6 @@ function startPreviewServer() {
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
-}
-
-async function stopChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGTERM');
-  await new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // Ignore
-      }
-      resolve();
-    }, 3000);
-    child.once('exit', () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
 }
 
 async function runLighthouse(url, outPath) {
@@ -108,7 +175,7 @@ async function runLighthouse(url, outPath) {
       '--quiet',
       '--chrome-flags=--headless=new --no-sandbox --disable-gpu',
     ];
-    const child = spawn('npx', args, {
+    const child = spawnGroup('npx', args, {
       cwd: FRONTEND_DIR,
       env: {
         ...process.env,
@@ -121,8 +188,10 @@ async function runLighthouse(url, outPath) {
       stderr += chunk.toString();
     });
     child.once('exit', (code) => {
+      void stopChild(child).then(() => {
       if (code === 0) resolve();
       else reject(new Error(`Lighthouse exited ${code} for ${url}: ${stderr}`));
+      });
     });
   });
 
@@ -144,6 +213,7 @@ async function runLighthouse(url, outPath) {
 }
 
 async function main() {
+  await assertPortsFree([BACKEND_PORT, HA_PORT, CHARGER_PORT, PREVIEW_PORT]);
   let backendProc = startDevStack();
   let previewProc = startPreviewServer();
   let browser = null;
@@ -247,6 +317,7 @@ async function main() {
 
     // Restore network + restart backend -> must auto-reconnect WITHOUT reload!
     await context.setOffline(false);
+    await assertPortsFree([BACKEND_PORT, HA_PORT, nextChargerPort]);
     backendProc = startDevStack();
     await waitForHttpOk(`http://127.0.0.1:${BACKEND_PORT}/health`);
     await page
@@ -271,7 +342,14 @@ async function main() {
     }
     await stopChild(previewProc);
     await stopChild(backendProc);
+    await stopAll();
   }
+}
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.once(sig, () => {
+    void stopAll().finally(() => process.exit(1));
+  });
 }
 
 await main();

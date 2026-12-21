@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { opensDeviceDrawer } from '@/router/deviceDrawer';
 import { useScenesStore } from '@/stores/scenes';
-import { computed, defineAsyncComponent, h, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { RouterView, useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
 import BareShell from '@/components/BareShell.vue';
 import ToastHost from '@/components/ToastHost.vue';
@@ -41,8 +41,28 @@ const AppShell = defineAsyncComponent({
     else fail();
   },
 });
-// The veil blocks the page behind the drawer while its chunk loads.
-const DrawerVeil = () => h('div', { style: 'position:fixed;inset:0;z-index:40;background:rgb(8 18 27 / 48%)' });
+// The veil blocks the pointer; `inert` on the shell blocks keyboard and screen readers
+// until the Dialog mounts and takes focus.
+const drawerLoading = ref(false);
+// `inert` blurs the opener, so the Dialog cannot capture it; restore focus here on close.
+let veilOpener: HTMLElement | null = null;
+const DrawerVeil = defineComponent({
+  setup() {
+    veilOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    onMounted(() => { drawerLoading.value = true; });
+    onUnmounted(() => { drawerLoading.value = false; });
+    return () => h('div', { style: 'position:fixed;inset:0;z-index:40;background:rgb(8 18 27 / 48%)' });
+  },
+});
+watch(background, (now, prev) => {
+  if (now) veilOpener = null;
+  if (now || !prev || !veilOpener) return;
+  const target = veilOpener;
+  veilOpener = null;
+  void nextTick(() => {
+    if (target.isConnected && (!document.activeElement || document.activeElement === document.body)) target.focus();
+  });
+});
 const loadDrawer = () => import('@/components/DeviceDrawer.vue');
 const DeviceDrawer = defineAsyncComponent({ loader: loadDrawer, loadingComponent: DrawerVeil, delay: 0 });
 onMounted(() => {
@@ -61,7 +81,7 @@ const AssistantChatDialog = defineAsyncComponent(
 
 <template>
   <BareShell v-if="settled && bare"><RouterView /></BareShell>
-  <AppShell v-else-if="settled" :background="background">
+  <AppShell v-else-if="settled" :background="background" :inert="drawerLoading">
     <RouterView :route="background" />
   </AppShell>
   <DeviceDrawer v-if="background" />
