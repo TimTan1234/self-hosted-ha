@@ -358,7 +358,7 @@ onUnmounted(() => {
 .attached-summary {
   display: flex;
   align-items: center;
-  min-height: 36px;
+  min-height: var(--touch-min);
   cursor: pointer;
   font-size: var(--text-xs);
   font-weight: 600;

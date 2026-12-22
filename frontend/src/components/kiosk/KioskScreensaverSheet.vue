@@ -624,15 +624,18 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
   display: inline-flex;
   align-items: center;
   width: 52px;
-  height: 30px;
-  padding: 3px;
+  height: var(--touch-min);
+  padding: 0 4px;
   flex-shrink: 0;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
+  background: transparent;
 }
 
-:deep([data-slot='switch'][data-checked]) {
+:deep([data-slot='switch']::before) {
+  height: 30px;
+}
+
+:deep([data-slot='switch'][data-checked]::before) {
   background: var(--color-accent);
   border-color: var(--color-accent);
 }
@@ -643,11 +646,10 @@ const selectedCount = computed(() => props.screensaver.wallpapers.length);
   height: 22px;
   border-radius: 50%;
   background: var(--color-ink);
-  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 :deep([data-slot='switch'][data-checked] [data-slot='switch-thumb']) {
-  transform: translateX(22px);
+
   background: var(--color-accent-ink);
 }
 

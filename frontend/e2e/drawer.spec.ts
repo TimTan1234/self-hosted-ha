@@ -4,7 +4,7 @@ test('light drawer preserves home filter, supports precise control and restores 
   const errors: string[] = [];
   page.on('pageerror', err => errors.push(err.message));
   await page.goto('/?token=dev-token');
-  const living = page.getByRole('tab', { name: '客厅' });
+  const living = page.locator('.room-filter-track').getByRole('button', { name: '客厅', exact: true });
   await living.click();
   const opener = page.locator('.tile-open-btn', { hasText: '吸顶灯' }).first();
   await opener.click();
@@ -25,7 +25,7 @@ test('light drawer preserves home filter, supports precise control and restores 
   await expect(panel).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
-  await expect(living).toHaveAttribute('aria-selected', 'true');
+  await expect(living).toHaveAttribute('aria-pressed', 'true');
   await expect(opener).toBeFocused();
   expect(errors).toEqual([]);
 });

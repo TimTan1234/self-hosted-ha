@@ -71,37 +71,8 @@ const sceneEditorOpen = ref(false);
 const favoritesEditorOpen = ref(false);
 const selectedRoomId = ref<string>('all');
 
-function moveRoomFocus(event: KeyboardEvent) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const track = event.currentTarget as HTMLElement;
-  const tabs = Array.from(track.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-  const index = tabs.indexOf(event.target as HTMLButtonElement);
-  if (index < 0) return;
-  let next: number;
-  switch (event.key) {
-    case 'ArrowRight': next = (index + 1) % tabs.length; break;
-    case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-    case 'Home': next = 0; break;
-    case 'End': next = tabs.length - 1; break;
-    default: return;
-  }
-  event.preventDefault();
-  tabs[next].focus({ preventScroll: true });
-  tabs[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  tabs[next].click();
-}
-
-const isDarkActive = computed(() => {
-  if (ui.theme === 'dark') return true;
-  if (ui.theme === 'light') return false;
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  }
-  return false;
-});
-
 function toggleThemeQuick(): void {
-  ui.setTheme(isDarkActive.value ? 'light' : 'dark');
+  ui.toggleTheme();
 }
 
 const now = ref(new Date());
@@ -350,10 +321,10 @@ const roomSummaries = computed<Record<string, string>>(() => {
           <button
             type="button"
             class="theme-icon-btn"
-            :aria-label="isDarkActive ? '切换浅色主题' : '切换深色主题'"
+            :aria-label="ui.isDarkActive ? '切换浅色主题' : '切换深色主题'"
             @click="toggleThemeQuick"
           >
-            <MdiIcon :path="isDarkActive ? mdiWhiteBalanceSunny : mdiWeatherNight" :size="18" />
+            <MdiIcon :path="ui.isDarkActive ? mdiWhiteBalanceSunny : mdiWeatherNight" :size="18" />
           </button>
         </div>
       </header>
@@ -385,16 +356,13 @@ const roomSummaries = computed<Record<string, string>>(() => {
     <div
       v-if="roomsStore.rooms.length || unassignedDevices.length"
       class="room-filter-track"
-      role="tablist"
+      role="group"
       aria-label="按房间筛选设备"
-      @keydown="moveRoomFocus"
     >
       <button
         type="button"
-        role="tab"
         class="room-filter-chip"
-        :aria-selected="selectedRoomId === 'all'"
-        :tabindex="selectedRoomId === 'all' ? 0 : -1"
+        :aria-pressed="selectedRoomId === 'all'"
         @click="selectedRoomId = 'all'"
       >
         全部
@@ -403,10 +371,8 @@ const roomSummaries = computed<Record<string, string>>(() => {
         v-for="room in roomsStore.rooms"
         :key="room.id"
         type="button"
-        role="tab"
         class="room-filter-chip"
-        :aria-selected="selectedRoomId === room.id"
-        :tabindex="selectedRoomId === room.id ? 0 : -1"
+        :aria-pressed="selectedRoomId === room.id"
         @click="selectedRoomId = room.id"
       >
         {{ room.name }}
@@ -414,10 +380,8 @@ const roomSummaries = computed<Record<string, string>>(() => {
       <button
         v-if="unassignedDevices.length"
         type="button"
-        role="tab"
         class="room-filter-chip tabular-nums"
-        :aria-selected="selectedRoomId === UNASSIGNED_ROOM_ID"
-        :tabindex="selectedRoomId === UNASSIGNED_ROOM_ID ? 0 : -1"
+        :aria-pressed="selectedRoomId === UNASSIGNED_ROOM_ID"
         @click="selectedRoomId = UNASSIGNED_ROOM_ID"
       >
         未分配 · {{ unassignedDevices.length }}
@@ -477,6 +441,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
             </button>
           </div>
         </div>
+        <p v-if="isInitialLoading" class="sr-only" role="status">正在加载设备</p>
         <div v-if="isInitialLoading" class="tile-grid" aria-hidden="true">
           <div v-for="n in 4" :key="n" class="skeleton-tile" />
         </div>
@@ -617,7 +582,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  min-height: var(--touch-min);
   padding: 0 14px;
   border: none;
   border-radius: var(--radius-pill);
@@ -633,7 +598,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
     box-shadow var(--duration-fast) var(--ease-out);
 }
 
-.room-filter-chip[aria-selected='true'] {
+.room-filter-chip[aria-pressed='true'] {
   background: var(--color-surface-active);
   color: var(--color-ink);
   font-weight: 600;
@@ -751,7 +716,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 32px;
+  min-height: var(--touch-min);
   padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);
@@ -985,7 +950,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
+  min-height: var(--touch-min);
   padding: 0 14px;
   border-radius: var(--radius-pill);
   background: var(--color-surface-active);
@@ -1032,7 +997,7 @@ const roomSummaries = computed<Record<string, string>>(() => {
   .room-summary { line-height: 1.5; font-size: 14px; }
   .room-filter-track { background: transparent; padding: 0; gap: 8px; }
   .room-filter-chip { min-height: 44px; border: 1px solid var(--color-border); }
-  .room-filter-chip[aria-selected='true'] { color: var(--color-bg); background: var(--color-ink); }
+  .room-filter-chip[aria-pressed='true'] { color: var(--color-bg); background: var(--color-ink); }
 }
 .env-metric:hover .env-metric-label, .room-entry:hover { text-decoration: underline; text-underline-offset: 4px; }
 .lights-trigger .env-metric-label { display: flex; gap: 4px; align-items: center; }

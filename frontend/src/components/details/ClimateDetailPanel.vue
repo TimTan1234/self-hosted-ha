@@ -627,7 +627,7 @@ const currentTempText = computed(() =>
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 38px;
+  min-height: var(--touch-min);
   padding: 0 10px;
   border: none;
   border-radius: 8px;

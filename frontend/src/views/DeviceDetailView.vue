@@ -609,7 +609,7 @@ function goBack(): void {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
+  min-height: var(--touch-min);
   padding: 0 4px;
   border: none;
   background: transparent;
@@ -627,7 +627,7 @@ function goBack(): void {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 36px;
+  min-height: var(--touch-min);
   padding: 0 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);

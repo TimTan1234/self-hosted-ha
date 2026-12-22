@@ -3,9 +3,9 @@ import { test, expect } from '@playwright/test';
 test('room shortcuts stay local and cross-room scenes need confirmation', async ({ page }) => {
   await page.goto('/?token=dev-token');
   await expect(page.locator('.rail-status:visible')).toContainText('已连接');
-  await page.getByRole('tab', {name:'客厅'}).waitFor();
+  await page.locator('.room-filter-track').getByRole('button', {name:'客厅', exact: true}).waitFor();
   if (process.env.HA_UI_PREVIEW) await page.screenshot({ path: 'screenshots/overview-day.png' });
-  await page.getByRole('tab', { name: '客厅' }).click();
+  await page.locator('.room-filter-track').getByRole('button', { name: '客厅', exact: true }).click();
   await expect(page.locator('.scene-chip-run', { hasText: '回家' })).toHaveCount(1);
   await expect(page.locator('.scene-chip-run', { hasText: '离家' })).toHaveCount(0);
   await page.goto('/room/living_room');

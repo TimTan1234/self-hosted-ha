@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted } from 'vue';
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter, type RouteLocationNormalizedLoaded, type RouteLocationNormalized } from 'vue-router';
 import {
   mdiChartAreaspline,
@@ -10,6 +10,7 @@ import {
   mdiHistory,
   mdiHomeOutline,
   mdiLightningBoltOutline,
+  mdiDotsHorizontal,
   mdiRefresh,
   mdiWeatherNight,
   mdiWhiteBalanceSunny,
@@ -40,6 +41,19 @@ watch(() => route.value, (to) => {
 }, { immediate: true });
 
 const main = ref<HTMLElement>();
+const mobileMore = ref<HTMLDetailsElement>();
+const mobileMoreSummary = ref<HTMLElement>();
+const isMoreActive = computed(() => !mobileNavItems.some(item => route.value.meta.nav === item.key));
+function closeMobileMore(restoreFocus = false) {
+  if (!mobileMore.value?.open) return;
+  mobileMore.value.open = false;
+  if (restoreFocus) mobileMoreSummary.value?.focus();
+}
+function dismissMobileMoreOutside(event: PointerEvent) {
+  if (event.target instanceof Node && !mobileMore.value?.contains(event.target)) closeMobileMore();
+}
+onMounted(() => document.addEventListener('pointerdown', dismissMobileMoreOutside));
+onUnmounted(() => document.removeEventListener('pointerdown', dismissMobileMoreOutside));
 const router = useRouter();
 const navigating = ref(false);
 let pending: RouteLocationNormalized | undefined;
@@ -71,7 +85,8 @@ onUnmounted(() => {
 });
 
 // Observe the visible page, so opening a drawer leaves focus and scroll restoration to Dialog.
-watch(() => route.value.path, () => {
+watch(() => route.value.fullPath, () => {
+  closeMobileMore();
   entrance?.cancel();
   const el = main.value;
   if (!el || hideChrome.value || ui.kioskMode) return;
@@ -92,6 +107,9 @@ const navItems = [
   { key: 'activity', label: '动态', to: '/activity', icon: mdiHistory },
   { key: 'settings', label: '设置', to: '/settings', icon: mdiCogOutline },
 ] as const;
+const mobileNavItems = navItems.filter(item =>
+  ['home', 'room', 'scenes', 'automations'].includes(item.key),
+);
 
 const connectionMeta = computed(() => {
   if (connection.status === 'connected') return { label: '已连接', tone: 'ok' };
@@ -99,15 +117,6 @@ const connectionMeta = computed(() => {
   if (connection.wsStatus === 'connected') return { label: '同步中', tone: 'warn' };
   return { label: '正在连接', tone: 'danger' };
 });
-const isDarkActive = computed(() => {
-  if (ui.theme === 'dark') return true;
-  if (ui.theme === 'light') return false;
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  }
-  return false;
-});
-
 const statusAnnouncement = ref('');
 let hasSeenInitialStatus = false;
 
@@ -177,7 +186,7 @@ watch(
           <button
             type="button"
             class="rail-theme-btn"
-            :aria-pressed="!isDarkActive"
+            :aria-pressed="!ui.isDarkActive"
             @click="ui.setTheme('light')"
           >
             <MdiIcon :path="mdiWhiteBalanceSunny" :size="15" />
@@ -186,7 +195,7 @@ watch(
           <button
             type="button"
             class="rail-theme-btn"
-            :aria-pressed="isDarkActive"
+            :aria-pressed="ui.isDarkActive"
             @click="ui.setTheme('dark')"
           >
             <MdiIcon :path="mdiWeatherNight" :size="15" />
@@ -227,7 +236,7 @@ watch(
 
     <nav v-if="!hideTabbar" class="bottom-tabbar" aria-label="底部导航">
       <RouterLink
-        v-for="item in navItems"
+        v-for="item in mobileNavItems"
         :key="item.key"
         :to="item.to"
         class="tab-link"
@@ -237,6 +246,18 @@ watch(
         <MdiIcon :path="item.icon" :size="22" />
         <span>{{ item.key === "insights" ? "环境" : item.label }}</span>
       </RouterLink>
+      <details ref="mobileMore" class="mobile-more" :data-active="isMoreActive || undefined" @keydown.esc.prevent.stop="closeMobileMore(true)">
+        <summary ref="mobileMoreSummary">
+          <MdiIcon :path="mdiDotsHorizontal" :size="22" />
+          <span>更多</span>
+          <span v-if="isMoreActive" class="sr-only">当前页面</span>
+        </summary>
+        <div class="mobile-more-menu" aria-label="更多页面">
+          <RouterLink v-for="item in navItems.filter(item => !mobileNavItems.some(mobile => mobile.key === item.key))" :key="item.key" :to="item.to" :aria-current="route.meta.nav === item.key ? 'page' : undefined">
+            <MdiIcon :path="item.icon" :size="20" />{{ item.label }}
+          </RouterLink>
+        </div>
+      </details>
     </nav>
 
     <button
@@ -397,7 +418,8 @@ watch(
   text-box: trim-both cap alphabetic;
 }
 
-.tab-link[data-active] {
+.tab-link[data-active],
+.mobile-more[data-active] > summary {
   color: var(--color-accent-text);
   font-weight: 600;
 }
@@ -535,7 +557,7 @@ watch(
     align-items: center;
     justify-content: center;
     gap: 5px;
-    min-height: 36px;
+    min-height: var(--touch-min);
     padding: 0 8px;
     border: none;
     border-radius: var(--radius-pill);
@@ -669,10 +691,12 @@ watch(
 }
 
 @media (max-width: 899px) {
-  .bottom-tabbar { grid-template-columns: repeat(7,minmax(0,1fr)); }
+  .bottom-tabbar { grid-template-columns: repeat(5,minmax(0,1fr)); }
   .tab-link { min-width: 0; font-size: clamp(11px, 3.2vw, 13px); gap: 5px; }
-  .tab-link[data-active] { background: linear-gradient(var(--color-accent-soft), transparent); }
-  .tab-link[data-active]::before {
+  .tab-link[data-active], .mobile-more[data-active] > summary {
+    background: linear-gradient(var(--color-accent-soft), transparent);
+  }
+  .tab-link[data-active]::before, .mobile-more[data-active] > summary::before {
     content: ''; position: absolute; top: 0; width: 28px; height: 3px;
     border-radius: 0 0 3px 3px; background: currentColor;
   }
@@ -680,4 +704,18 @@ watch(
   .assistant-fab > span:not(.fab-badge) { display: none; }
   .fab-badge { position: absolute; right: -6px; top: -6px; }
 }
+
+.mobile-more { position: relative; min-width: 0; }
+.mobile-more > summary {
+  position: relative; display: flex; min-height: var(--tabbar-height); flex-direction: column; align-items: center; justify-content: center;
+  gap: 5px; list-style: none; cursor: pointer; font-size: clamp(11px, 3.2vw, 13px);
+}
+.mobile-more > summary::-webkit-details-marker { display: none; }
+.mobile-more-menu {
+  position: absolute; right: 4px; bottom: calc(100% + 8px); display: grid; min-width: 176px; gap: 4px;
+  padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-surface-elevated); box-shadow: var(--shadow-sheet);
+}
+.mobile-more-menu a { display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: var(--radius-sm); }
+.mobile-more-menu a[aria-current='page'] { color: var(--color-accent-text); background: var(--color-accent-soft); }
 </style>
