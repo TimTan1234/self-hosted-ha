@@ -360,7 +360,7 @@ onUnmounted(() => {
   border-radius: 12px;
   padding: 0 12px;
   font-size: 13px;
-  min-height: 38px;
+  min-height: var(--touch-min);
 }
 .rule-tools button { border: none; background: transparent; color: var(--color-ink-muted); }
 .rule-tools button:hover { color: var(--color-ink); }
@@ -518,37 +518,32 @@ onUnmounted(() => {
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 48px;
-  height: 28px;
-  padding: 3px;
+  height: var(--touch-min);
+  padding: 0 4px;
   flex-shrink: 0;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
+  background: transparent;
   transition:
     background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out);
 }
 
-.rule-actions :deep([data-slot='switch'][data-checked]) {
+.rule-actions :deep([data-slot='switch'][data-checked]::before) {
   background: var(--color-accent);
   border-color: var(--color-accent);
 }
 
 .rule-actions :deep([data-slot='switch-thumb']) {
   display: block;
-  width: 20px;
-  height: 20px;
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--color-ink);
   transition:
-    transform var(--duration-fast) var(--ease-out),
     background-color var(--duration-fast) var(--ease-out);
 }
 
 .rule-actions :deep([data-slot='switch'][data-checked] [data-slot='switch-thumb']) {
-  transform: translateX(20px);
+
   background: var(--color-accent-ink);
 }
 

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import type { ActionResult } from '@/api/types';
 import { type LightFixture, normalizeLightFixture } from '@/utils/lightFixture';
 
@@ -169,6 +169,8 @@ let toastSeq = 0;
 
 export const useUiStore = defineStore('ui', () => {
   const theme = ref<ThemePreference>(readStoredTheme());
+  const systemPrefersDark = ref(false);
+  const isDarkActive = computed(() => theme.value === 'dark' || (theme.value === 'system' && systemPrefersDark.value));
   const nightOverride = ref<boolean | null>(null);
   const isNight = ref<boolean>(isNightHour());
   const kioskMode = ref(false);
@@ -192,6 +194,11 @@ export const useUiStore = defineStore('ui', () => {
     theme.value = next;
     saveStoredTheme(next);
     applyThemeToDom(next);
+  }
+
+  function toggleTheme(): void {
+    const next = isDarkActive.value ? 'light' : 'dark';
+    setTheme(next);
   }
 
   function refreshCircadian(now: Date = new Date()): void {
@@ -337,6 +344,12 @@ export const useUiStore = defineStore('ui', () => {
   function initThemeSync(): () => void {
     applyThemeToDom(theme.value);
     refreshCircadian();
+    const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+    systemPrefersDark.value = colorScheme.matches;
+    const onColorSchemeChange = (event: MediaQueryListEvent) => {
+      systemPrefersDark.value = event.matches;
+    };
+    colorScheme.addEventListener('change', onColorSchemeChange);
 
     const onStorage = (event: StorageEvent) => {
       if (event.key !== THEME_STORAGE_KEY) return;
@@ -353,6 +366,7 @@ export const useUiStore = defineStore('ui', () => {
 
     return () => {
       window.removeEventListener('storage', onStorage);
+      colorScheme.removeEventListener('change', onColorSchemeChange);
       document.removeEventListener('visibilitychange', updateClock);
       clearInterval(interval);
     };
@@ -369,6 +383,7 @@ export const useUiStore = defineStore('ui', () => {
 
   return {
     theme,
+    isDarkActive,
     isNight,
     nightOverride,
     kioskMode,
@@ -380,6 +395,7 @@ export const useUiStore = defineStore('ui', () => {
     lightFixtures,
     pwaNeedRefresh,
     setTheme,
+    toggleTheme,
     refreshCircadian,
     setNightPreview,
     setKiosk,

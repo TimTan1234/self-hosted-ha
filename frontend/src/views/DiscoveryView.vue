@@ -428,16 +428,16 @@ onMounted(async () => {
               </span>
 
               <div class="entity-info">
-                <p class="entity-name">{{ cand.name }}</p>
+                <p class="entity-name">{{ cand.name || `${formatDisplayAs(cand.type)} 未命名` }}</p>
                 <p class="entity-meta">
-                  <span class="entity-id-chip">
-                    <span class="entity-dot" aria-hidden="true" />
-                    <span>{{ cand.entity_id }}</span>
-                  </span>
                   <span class="type-tag">{{ formatDisplayAs(cand.type) }}</span>
                   <span>{{ formatDiscoveryState(cand.state) }}</span>
                   <span v-if="cand.room">· {{ roomLabel(cand.room) }}</span>
                 </p>
+                <details class="candidate-details">
+                  <summary>详情</summary>
+                  <code>{{ cand.entity_id }}</code>
+                </details>
               </div>
 
               <button
@@ -472,11 +472,15 @@ onMounted(async () => {
                 </span>
 
                 <div class="entity-info">
-                  <p class="entity-name">{{ cand.name }}</p>
+                <p class="entity-name">{{ cand.name || `${formatDisplayAs(cand.type)} 未命名` }}</p>
                   <p class="entity-meta">
                     <span class="type-tag">{{ formatDisplayAs(cand.type) }}</span>
                     <span>{{ formatDiscoveryState(cand.state) }}</span>
                   </p>
+                <details class="candidate-details">
+                  <summary>详情</summary>
+                  <code>{{ cand.entity_id }}</code>
+                </details>
                 </div>
 
                 <button
@@ -547,11 +551,15 @@ onMounted(async () => {
                 </span>
 
                 <div class="entity-info">
-                  <p class="entity-name">{{ cand.name }}</p>
+                <p class="entity-name">{{ cand.name || `${formatDisplayAs(cand.type)} 未命名` }}</p>
                   <p class="entity-meta">
                     <span class="type-tag">{{ formatDisplayAs(cand.type) }}</span>
                     <span>{{ formatDiscoveryState(cand.state) }}</span>
                   </p>
+                <details class="candidate-details">
+                  <summary>详情</summary>
+                  <code>{{ cand.entity_id }}</code>
+                </details>
                 </div>
 
                 <button
@@ -576,8 +584,11 @@ onMounted(async () => {
         <ul class="ignored-list">
           <li v-for="item in discoveryStore.ignored" :key="item.entity_id" class="ignored-row">
             <div class="ignored-info">
-              <p class="ignored-name">{{ item.name || item.entity_id }}</p>
-              <p class="ignored-id">{{ item.entity_id }}</p>
+              <p class="ignored-name">{{ item.name || '设备未命名' }}</p>
+              <details class="candidate-details">
+                <summary>详情</summary>
+                <code>{{ item.entity_id }}</code>
+              </details>
             </div>
             <button
               type="button"
@@ -622,13 +633,17 @@ onMounted(async () => {
               <div class="draft-item-head">
                 <span class="draft-entity-badge">
                   <MdiIcon :path="resolveCandidateIcon(draft.type)" :size="16" />
-                  <span>{{ draft.entityId }}</span>
+                  <span>{{ draft.name || `${formatDisplayAs(draft.type)} 未命名` }}</span>
                 </span>
                 <span v-if="draft.added" class="added-pill">
                   <MdiIcon :path="mdiCheckCircleOutline" :size="14" />
                   <span>已添加</span>
                 </span>
               </div>
+              <details class="candidate-details">
+                <summary>详情</summary>
+                <code>{{ draft.entityId }}</code>
+              </details>
 
               <div class="draft-fields">
                 <label class="field">
@@ -979,6 +994,10 @@ onMounted(async () => {
   min-width: 0;
 }
 
+.candidate-details { margin-top: 4px; color: var(--color-ink-muted); font-size: var(--text-xs); }
+.candidate-details summary { display: inline-flex; align-items: center; min-height: var(--touch-min); cursor: pointer; }
+.candidate-details code { display: block; overflow-wrap: anywhere; font-family: var(--font-mono); }
+
 .entity-name {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -1079,7 +1098,7 @@ onMounted(async () => {
 .extra-summary {
   display: flex;
   align-items: center;
-  min-height: 36px;
+  min-height: var(--touch-min);
   cursor: pointer;
   font-size: var(--text-xs);
   font-weight: 600;
@@ -1324,7 +1343,7 @@ onMounted(async () => {
 .advanced-summary {
   display: flex;
   align-items: center;
-  min-height: 36px;
+  min-height: var(--touch-min);
   cursor: pointer;
   font-size: var(--text-xs);
   font-weight: 500;

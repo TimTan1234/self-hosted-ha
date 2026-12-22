@@ -143,13 +143,13 @@ test('home light inventory and room filters use confirmed local data without sen
   update('gaming_room.light_strip', { available: false });
   await expect(list.getByRole('button', { name: /^桌沿灯带/ })).toContainText('待确认');
   await expect(lightToggle).toContainText('9 台运行，1 台待确认');
-  await page.getByRole('tab', { name: 'Bedroom-Yi Nuo' }).click();
+  await page.locator('.room-filter-track').getByRole('button', { name: 'Bedroom-Yi Nuo', exact: true }).click();
   await expect(list).toBeHidden();
   await expect(metrics).not.toContainText('24.5');
   await expect(metrics).toContainText('彩灯');
   await expect(page.locator('.home-horizon .focused-art')).toBeVisible();
   await expect(page.locator('.scene-chip-run')).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Living Room' }).click();
+  await page.locator('.room-filter-track').getByRole('button', { name: 'Living Room', exact: true }).click();
   await expect(metrics).toContainText('76%');
   await expect(metrics).not.toContainText('Gaming Room');
   await capture('home-living-focus');

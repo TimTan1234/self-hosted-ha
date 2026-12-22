@@ -1234,37 +1234,32 @@ async function submitScene(): Promise<void> {
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 48px;
-  height: 28px;
-  padding: 3px;
+  height: var(--touch-min);
+  padding: 0 4px;
   flex-shrink: 0;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
+  background: transparent;
   transition:
     background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out);
 }
 
-:deep([data-slot='switch'][data-checked]) {
+:deep([data-slot='switch'][data-checked]::before) {
   background: var(--color-accent);
   border-color: var(--color-accent);
 }
 
 :deep([data-slot='switch-thumb']) {
   display: block;
-  width: 20px;
-  height: 20px;
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--color-ink);
   transition:
-    transform var(--duration-fast) var(--ease-out),
     background-color var(--duration-fast) var(--ease-out);
 }
 
 :deep([data-slot='switch'][data-checked] [data-slot='switch-thumb']) {
-  transform: translateX(20px);
+
   background: var(--color-accent-ink);
 }
 
@@ -1305,7 +1300,7 @@ async function submitScene(): Promise<void> {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  min-height: var(--touch-min);
   padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border);

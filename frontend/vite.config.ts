@@ -36,8 +36,8 @@ export default defineConfig(({ mode }) => {
           lang: 'zh-CN',
           display: 'standalone',
           orientation: 'any',
-          theme_color: '#151311',
-          background_color: '#151311',
+          theme_color: '#8C8276',
+          background_color: '#8C8276',
           start_url: '/',
           scope: '/',
           icons: [

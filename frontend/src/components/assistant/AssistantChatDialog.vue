@@ -799,7 +799,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  min-height: 38px;
+  min-height: var(--touch-min);
   padding: 0 14px;
   border-radius: var(--radius-pill);
   border: 1px solid transparent;
@@ -827,8 +827,8 @@ onUnmounted(() => {
 .close-btn {
   display: grid;
   place-items: center;
-  min-width: 38px;
-  min-height: 38px;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
   border: none;
   border-radius: var(--radius-pill);
   background: var(--color-bg-subtle);

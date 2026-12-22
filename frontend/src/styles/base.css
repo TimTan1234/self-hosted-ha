@@ -108,11 +108,15 @@
     inset: 50% 0 auto;
     transform: translateY(-50%);
     height: 28px;
+    border: 1px solid var(--color-border-control);
     border-radius: var(--radius-pill);
-    background: var(--color-ink-muted);
+    background: var(--color-bg-subtle);
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out);
   }
 
-  .sdk-switch[data-checked]::before { background: var(--color-accent); }
+  .sdk-switch[data-checked]::before { background: var(--color-accent); border-color: var(--color-accent); }
   .sdk-switch[data-disabled] { opacity: .55; cursor: not-allowed; }
   .sdk-switch [data-slot="switch-thumb"] {
     position: relative;
@@ -141,6 +145,14 @@
 
   :where(button, a[href], input, select, textarea, summary) {
     scroll-margin-block: 16px;
+  }
+
+  :where(button:not([data-slot='switch'], [data-slot='radio']), nav a, summary, label:has(input[type='checkbox'], input[type='radio'])) {
+    min-height: var(--touch-min);
+  }
+
+  :where(button:has(> svg:only-child)) {
+    min-width: var(--touch-min);
   }
 
   @media (forced-colors: active) {
@@ -226,7 +238,7 @@
     outline: 2px solid var(--color-accent-text);
     outline-offset: 3px;
   }
-  #main-content:focus { outline: none; box-shadow: none; }
+  #main-content:focus:not(:focus-visible) { outline: none; box-shadow: none; }
 }
 
 @media (hover: hover) and (pointer: fine) {

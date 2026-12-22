@@ -178,7 +178,7 @@ strong small { font-size: 14px; margin-left: 4px; font-weight: 400; }
 select { max-width: 65%; font-size: 16px; font-weight: 600; padding: 8px 6px 8px 0; text-overflow: ellipsis; }
 option { background: var(--color-surface); color: var(--color-ink); }
 .detail { margin-left: auto; white-space: nowrap; color: var(--color-ink-muted); gap: 2px; }
-.refresh { justify-content: center; width: 34px; height: 34px; border-radius: 50%; color: var(--color-ink-muted); }
+.refresh { justify-content: center; width: var(--touch-min); height: var(--touch-min); border-radius: 50%; color: var(--color-ink-muted); }
 .detail:hover, .refresh:hover { color: var(--color-accent-text); }
 .trend :deep(.history-box) { background: transparent; border: 0; padding: 14px 0 0; }
 aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
