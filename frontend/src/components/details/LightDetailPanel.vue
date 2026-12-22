@@ -8,6 +8,7 @@ import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import DeviceVisualStage from '@/components/stages/DeviceVisualStage.vue';
 import { useDevicesStore } from '@/stores/devices';
 import {
+  COLOR_SWATCHES,
   effectiveDisplayType,
   formatVisualStatus,
   formatVisualToggleLabel,
@@ -104,15 +105,6 @@ const ctPresets = computed(() => {
   return raw.filter((p) => p.value >= minCt && p.value <= maxCt);
 });
 
-const colorSwatches: Array<{ label: string; rgb: [number, number, number] }> = [
-  { label: '暖陶橙', rgb: [232, 93, 42] },
-  { label: '琥珀黄', rgb: [242, 168, 67] },
-  { label: '柔光白', rgb: [248, 236, 218] },
-  { label: '晴空蓝', rgb: [118, 194, 224] },
-  { label: '青苔绿', rgb: [110, 198, 152] },
-  { label: '暮夜紫', rgb: [168, 134, 226] },
-];
-
 function handleBrightnessPreview(val: number | [number, number]): void {
   const pct = Array.isArray(val) ? val[0] : val;
   preview.value = {
@@ -208,7 +200,7 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
         <h2 class="sub-heading">彩色氛围</h2>
         <div class="swatch-row">
           <button
-            v-for="swatch in colorSwatches"
+            v-for="swatch in COLOR_SWATCHES"
             :key="swatch.label"
             type="button"
             class="swatch-btn"
@@ -238,7 +230,7 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
         :display-value="display.color_temp_k != null ? `${activeCt}K` : '—'"
         :min="ctRange[0]"
         :max="ctRange[1]"
-        :step="1"
+        :step="50"
         :fine-step="100"
         :min-label="'暖光 ' + ctRange[0] + 'K'"
         :max-label="'冷光 ' + ctRange[1] + 'K'"

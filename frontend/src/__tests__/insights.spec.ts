@@ -24,6 +24,18 @@ describe('environment and energy sources', () => {
     expect(readValue(sensor({ value: 'charging' }), 'status', false)).toBe('充电中');
   });
 
+  it('shows Chinese for every raw charger state in the status reading', () => {
+    const labels: Record<string, string> = {
+      charger_free: '空闲', charger_insert: '已插枪', charger_free_fault: '故障（未插枪）',
+      charger_wait: '等待充电', charger_charging: '充电中', charger_pause: '已暂停',
+      charger_end: '充电结束', charger_fault: '故障',
+    };
+    for (const [value, label] of Object.entries(labels)) {
+      expect(readValue(sensor({ value }), 'status', false)).toBe(label);
+    }
+    expect(readValue(sensor({ value: 'mystery_state' }), 'status', false)).toBe('mystery_state');
+  });
+
   it('retains real zeroes and hides missing or unconfirmed data', () => {
     expect(readValue(sensor({ value: '0', options: { precision: 2 } }), 'energy', false)).toBe('0.00');
     for (const value of [null, '', ' ', 'unknown', 'unavailable', NaN, Infinity]) {

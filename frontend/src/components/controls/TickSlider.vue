@@ -125,8 +125,8 @@ function finishDrag(flushFinal: boolean, committedVal?: SliderVal): void {
   } else {
     throttledSend.cancel();
   }
+  // lastSentKey stays until the next drag: window pointerup can end this one before the slider commits.
   dragging.value = false;
-  lastSentKey = '';
   emit('dragEnd');
 }
 

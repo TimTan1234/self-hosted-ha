@@ -353,3 +353,65 @@ test('insights keeps HA readings unconfirmed independently of vehicle connectivi
   await expect(center).toContainText('78%');
   await expect(center).toContainText('0 kW');
 });
+
+test('one tap on a slider end sends one command, drags end on the final value, same tap works after external change', async ({ page }) => {
+  const snapshot = homeSample();
+  const light = snapshot.devices['gaming_room.light_strip'];
+  Object.assign(light, {
+    on: true, brightness: 65, rgb: null, color_temp_k: 4000, color_modes: ['color_temp'],
+    min_color_temp_k: 2500, max_color_temp_k: 9000,
+    actions: ['turn_on', 'turn_off', 'set_brightness', 'set_color_temp'],
+  });
+  const sent: Array<{ action: string; params: Record<string, number> }> = [];
+  let update = (_alias: string, _patch: object) => {};
+  await page.routeWebSocket('**/ws**', ws => {
+    ws.send(JSON.stringify(snapshot));
+    update = (alias, patch) => ws.send(JSON.stringify({
+      type: 'device_update', alias, state: { ...snapshot.devices[alias], ...patch },
+    }));
+    ws.onMessage(raw => {
+      const msg = JSON.parse(raw.toString());
+      if (!msg.action) return;
+      sent.push({ action: msg.action, params: msg.params });
+      ws.send(JSON.stringify({ type: 'action_result', request_id: msg.request_id, ok: true }));
+      update(msg.alias, msg.params);
+    });
+  });
+  await page.goto('/device/gaming_room.light_strip?token=dev-token');
+  const ct = page.locator('.tick-slider-box').filter({ hasText: '色温' });
+  const bri = page.locator('.tick-slider-box').filter({ hasText: '亮度调节' });
+  const ctTrack = await ct.locator('.warm-slider-track').boundingBox();
+  const briTrack = await bri.locator('.warm-slider-track').boundingBox();
+  expect(ctTrack && briTrack).toBeTruthy();
+  const ctY = ctTrack!.y + ctTrack!.height / 2;
+  const ctSent = () => sent.filter(m => m.action === 'set_color_temp').map(m => m.params.color_temp_k);
+
+  await page.mouse.click(ctTrack!.x + 1, ctY);
+  await expect.poll(ctSent, { timeout: 5_000 }).toEqual([2500]);
+  await page.waitForTimeout(400);
+  expect(ctSent()).toEqual([2500]);
+
+  await page.mouse.click(briTrack!.x + briTrack!.width / 2, briTrack!.y + briTrack!.height / 2);
+  await expect.poll(() => sent.filter(m => m.action === 'set_brightness').length, { timeout: 5_000 }).toBe(1);
+  await page.waitForTimeout(400);
+  const briValue = Number(await bri.getByRole('slider').inputValue());
+  expect(sent.filter(m => m.action === 'set_brightness')).toEqual([{ action: 'set_brightness', params: { brightness: briValue } }]);
+
+  await page.mouse.move(ctTrack!.x + ctTrack!.width * 0.5, ctY);
+  await page.mouse.down();
+  await page.mouse.move(ctTrack!.x + ctTrack!.width * 0.8, ctY, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const finalCt = Number(await ct.getByRole('slider').inputValue());
+  expect(ctSent().at(-1)).toBe(finalCt);
+  expect(finalCt).toBeGreaterThan(2500);
+
+  update(light.alias, { color_temp_k: 5000 });
+  await expect(ct.getByRole('slider')).toHaveValue('5000', { timeout: 5_000 });
+  const before = ctSent().length;
+  await page.mouse.click(ctTrack!.x + 1, ctY);
+  await expect.poll(ctSent, { timeout: 5_000 }).toHaveLength(before + 1);
+  expect(ctSent().at(-1)).toBe(2500);
+  await page.waitForTimeout(400);
+  expect(ctSent()).toHaveLength(before + 1);
+});

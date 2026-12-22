@@ -63,6 +63,23 @@ describe('Detail panels capability rendering', () => {
     expect(w.text()).toContain('45%');
   });
 
+  it('shows a reported 4016K colour temperature without sending a command on mount', async () => {
+    const device: LightDevice = {
+      alias: 'r.ct', name: '灯', room: 'r', type: 'light', favorite: false,
+      icon: null, options: {}, actions: ['turn_on', 'turn_off', 'set_brightness', 'set_color_temp'],
+      available: true, last_changed: null, pending: false, on: true, brightness: 70,
+      color_temp_k: 4016, rgb: null, min_color_temp_k: 2500, max_color_temp_k: 9000,
+      color_modes: ['color_temp'],
+    };
+    const send = vi.spyOn(useDevicesStore(), 'dispatchAction');
+    const w = mount(LightDetailPanel, { props: { device, offline: false } });
+    await flushPromises();
+    expect(w.findAll('.slider-val').map(n => n.text())).toContain('4016K');
+    expect(w.text()).toContain('色温 4016K');
+    expect(send).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
   it('discards unconfirmed RGB on disconnect or a change of lamp', async () => {
     const device: LightDevice = {
       alias: 'r.strip', name: '灯带', room: 'r', type: 'light', favorite: false,

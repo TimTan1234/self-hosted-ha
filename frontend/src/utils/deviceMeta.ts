@@ -72,6 +72,22 @@ import type {
 } from '@/api/types';
 import { resolveLightFixture, type LightFixture } from './lightFixture';
 
+export const COLOR_SWATCHES: Array<{ label: string; rgb: [number, number, number] }> = [
+  { label: '暖陶橙', rgb: [232, 93, 42] },
+  { label: '琥珀黄', rgb: [242, 168, 67] },
+  { label: '柔光白', rgb: [248, 236, 218] },
+  { label: '晴空蓝', rgb: [118, 194, 224] },
+  { label: '青苔绿', rgb: [110, 198, 152] },
+  { label: '暮夜紫', rgb: [168, 134, 226] },
+];
+
+function formatColorName(rgb: unknown): string | null {
+  if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every((c) => Number.isFinite(c))) return null;
+  const channels = (rgb as number[]).map((c) => Math.max(0, Math.min(255, Math.round(c))));
+  const swatch = COLOR_SWATCHES.find((s) => s.rgb.every((c, i) => c === channels[i]));
+  return swatch?.label ?? `#${channels.map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
 export const HVAC_MODE_LABELS: Record<string, string> = {
   off: '关',
   heat: '制热',
@@ -475,6 +491,9 @@ export function formatSensorValue(device: SensorDevice): string {
     return unit ? `${text}${unit}` : text;
   }
   const str = String(device.value);
+  if (str.startsWith('charger_') && Object.hasOwn(CHARGER_STATUS_LABELS, str)) {
+    return CHARGER_STATUS_LABELS[str]!;
+  }
   return unit ? `${str}${unit}` : str;
 }
 
@@ -545,6 +564,15 @@ export const CHARGER_STATUS_LABELS: Record<string, string> = {
   fault: '故障',
   error: '故障',
   offline: '离线',
+  // Raw Feyree sensor states from Home Assistant.
+  charger_free: '空闲',
+  charger_insert: '已插枪',
+  charger_free_fault: '故障（未插枪）',
+  charger_wait: '等待充电',
+  charger_charging: '充电中',
+  charger_pause: '已暂停',
+  charger_end: '充电结束',
+  charger_fault: '故障',
 };
 
 export function formatChargerStatus(status: string | null | undefined): string {
@@ -595,10 +623,14 @@ export function formatActionChinese(
   deviceType?: string,
 ): string {
   switch (action) {
-    case 'turn_on':
-      return typeof params.brightness === 'number'
-        ? `开启 · 亮度 ${params.brightness}%`
-        : '开启';
+    case 'turn_on': {
+      const parts = ['开启'];
+      if (typeof params.brightness === 'number') parts.push(`亮度 ${params.brightness}%`);
+      const color = formatColorName(params.rgb);
+      if (color) parts.push(`颜色 ${color}`);
+      if (typeof params.color_temp_k === 'number') parts.push(`色温 ${Math.round(params.color_temp_k)}K`);
+      return parts.join(' · ');
+    }
     case 'turn_off':
       return '关闭';
     case 'toggle':
