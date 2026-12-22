@@ -54,7 +54,7 @@ const scope = computed(() => {
 .scene-scope { color: var(--color-ink-muted); font-size: 14px; margin-top: 4px; }
 summary {
   display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap;
-  cursor: pointer; min-height: 36px; list-style: none;
+  cursor: pointer; min-height: var(--touch-min); list-style: none;
 }
 summary::-webkit-details-marker { display: none; }
 .locations { overflow-wrap: anywhere; }

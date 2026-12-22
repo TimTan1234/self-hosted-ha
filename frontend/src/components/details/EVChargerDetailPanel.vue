@@ -458,7 +458,7 @@ function isDurationSelected(hours: number): boolean {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  min-height: var(--touch-min);
   padding: 0 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-danger);

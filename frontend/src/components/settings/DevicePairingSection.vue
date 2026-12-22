@@ -642,7 +642,7 @@ function formatDateTime(iso: string | null): string {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 36px;
+  min-height: var(--touch-min);
   padding: 0 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--color-border-control);

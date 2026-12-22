@@ -361,8 +361,8 @@ async function handleSave(): Promise<void> {
 .fav-close {
   display: inline-grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   border: none;
   border-radius: 50%;
   background: var(--color-bg-subtle);
@@ -438,8 +438,8 @@ async function handleSave(): Promise<void> {
 .order-btn {
   display: inline-grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   padding: 0;
   border-radius: 8px;
   border: 1px solid var(--color-border);

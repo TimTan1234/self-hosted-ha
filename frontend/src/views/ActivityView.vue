@@ -323,7 +323,7 @@ onMounted(() => {
   background: transparent;
   border: 0;
   border-radius: 21px;
-  min-height: 38px;
+  min-height: var(--touch-min);
 }
 .filters button:hover { color: var(--color-ink); }
 .filters button[aria-pressed='true'] {
