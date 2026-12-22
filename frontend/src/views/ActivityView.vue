@@ -63,13 +63,19 @@ const KIOSK_EDIT_LABELS: Record<string, string> = {
   wallpaper_delete: '删除壁纸',
 };
 
+// The name recorded with the entry survives a later rename or delete.
+function sceneTitle(item: ActivityItem, id: string): string {
+  if (typeof item.params?.name === 'string') return item.params.name;
+  return scenesStore.scenes.find((s) => s.id === id)?.name ?? id;
+}
+
 function targetTitle(item: ActivityItem): string {
   if (item.kind === 'scene') {
-    const scName = scenesStore.scenes.find((s) => s.id === item.action)?.name ?? item.action;
+    const scName = sceneTitle(item, item.action);
     return `执行场景 · ${scName}`;
   }
   if (item.kind === 'scene_auto') {
-    const scName = scenesStore.scenes.find((s) => s.id === item.action)?.name ?? item.action;
+    const scName = sceneTitle(item, item.action);
     const trig = typeof item.params?.trigger === 'string' ? item.params.trigger : '';
     return trig ? `自动执行场景 · ${scName}（${trig}）` : `自动执行场景 · ${scName}`;
   }
@@ -86,7 +92,7 @@ function targetTitle(item: ActivityItem): string {
   if (item.kind === 'scene_edit') {
     const label = SCENE_EDIT_LABELS[item.action] ?? item.action;
     const scId = typeof item.params?.scene === 'string' ? item.params.scene : '';
-    const scName = scId ? (scenesStore.scenes.find((s) => s.id === scId)?.name ?? scId) : '';
+    const scName = scId ? sceneTitle(item, scId) : '';
     return scName ? `${label} · ${scName}` : label;
   }
   const dev = item.alias ? devicesStore.byAlias[item.alias] : undefined;

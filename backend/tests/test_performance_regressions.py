@@ -69,7 +69,9 @@ class GateClient:
         entity = (target or {}).get("entity_id")
         if isinstance(entity, list):
             entity = entity[0]
-        brightness = (service_data or {}).get("brightness_pct")
+        # HA takes 0-255; keys stay in percent so tests read as user values.
+        bri = (service_data or {}).get("brightness")
+        brightness = None if bri is None else round(bri * 100 / 255)
         call = (entity, brightness)
         self.calls.append(call)
         self.entered.put_nowait(call)

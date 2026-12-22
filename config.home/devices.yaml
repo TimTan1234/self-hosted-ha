@@ -103,6 +103,10 @@ devices:
     entity: sensor.zhimi_sg_314256324_mb3_pm2_5_density_p_3_6
     room: gaming_room
     type: sensor
+  gaming_room.purifier_filter:
+    entity: sensor.zhimi_sg_314256324_mb3_filter_life_level_p_4_3
+    room: gaming_room
+    type: sensor
   gaming_room.illuminance:
     entity: sensor.linp_cn_1206871620_hb01_illumination_p_2_5
     room: gaming_room

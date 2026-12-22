@@ -40,9 +40,11 @@
   - 新增依赖需写进 `pyproject.toml`，并在汇报中说明。
 - **用户的真实 HA（`http://192.168.3.34:8123`，HA 2026.11.3）安全规则：**
   - 默认只读；令牌在 `.dev-ha/real_token`（名为 `hub-dev-claude`，用户可在 HA 中撤销）。凭据和令牌不得写进报告、日志或仓库文件。
-  - **仅以下实体允许控制测试**（2026-12-02 用户批准），测试后必须恢复原状态，不得高频循环：`light.yeelight_colore_0x25162221`、`light.smart_light_strip`、`light.moes_matter_switch_light_1`。（`switch.feyree_4_3_switch` 已于 2026-12-02 移出：它是 7kW 充电桩的开关，不得再用于测试。）
+  - **允许通过 hub 界面控制测试的设备**（2026-12-22 用户放宽，适用于家里没有人时）：`config.home/devices.yaml` 中的灯、风扇、净化器、电视和音箱。测试前记录原状态，测试后必须恢复；同一设备两次操作间隔 ≥ 10 秒，不得高频循环；电视和音箱只限播放、暂停和音量，音量不超过 20%。
+  - **禁止操作任何 socket**：包括电脑插座 `gaming_room.pc_socket`（`switch.dian_nao_socket_1`）和充电桩开关 `switch.feyree_4_3_switch`（7kW），也不得把它们加入场景、定时、倒计时或模板。
+  - **家里有人时**（或无法确认时）只允许控制：`light.yeelight_colore_0x25162221`、`light.smart_light_strip`、`light.moes_matter_switch_light_1`（2026-12-02 用户批准），测试后同样恢复原状态。
   - **真实充电桩服务（`https://nas-1.tail07027b.ts.net`，tuya_local 真机）轻度测试**（2026-12-02 用户批准）：只允许通过 hub 的 FeyreeDriver 做读取和 `set_current`、`set_duration_limit`，每次改动后必须恢复原值，两次写操作间隔 ≥ 10 秒，总写操作不超过 10 次。**禁止** `start`、`stop`、`schedule`、`set_target_soc`、DP 调试接口，也不得重启该服务或改它的配置。只在充电桩 `status` 为 `idle`（没有车在充电）时进行；状态不是 idle 立即停止并报告。HA 的 `switch.feyree_4_3_switch` 仍然禁止。
-  - 不得重启该 HA、修改配置/注册表、触发自动化/场景/脚本。重启、延迟压测、错误令牌等破坏性测试只在本地 `ha-dev` demo 容器上做。
+  - 不得重启该 HA、修改配置/注册表、触发 HA 内的自动化/场景/脚本。家里没有人时，允许在 hub 中新建、运行并删除以「BU测试」开头的场景、定时和模板，也可运行 hub 原有场景（2026-12-22 用户放宽）；运行前须确认动作不含 socket 和其他未允许的设备，不得修改或删除原有的场景、定时和模板；常用设备与滤芯提醒可临时修改，测完恢复原值。重启、延迟压测、错误令牌等破坏性测试只在本地 `ha-dev` demo 容器上做。
 - 不启动长时间运行的容器，除非用户要求（本地 `ha-dev` demo 容器已获准用于验证，用完 `docker stop`）。
 - 未经用户要求不做 git commit / push。
 

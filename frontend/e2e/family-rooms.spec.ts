@@ -133,7 +133,7 @@ test('home light inventory and room filters use confirmed local data without sen
   await lightToggle.click();
   await expect(list.locator('.detail.illuminated')).toHaveCount(10);
   await list.getByRole('button', { name: '全部设备' }).click();
-  await expect(list.locator('.detail')).toHaveCount(35);
+  await expect(list.locator('.detail')).toHaveCount(36);
   await list.getByRole('button', { name: '只看运行和待确认' }).click();
   await capture('home-light-list');
   await list.getByRole('button', { name: /^桌沿灯带/ }).click();

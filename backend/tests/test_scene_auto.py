@@ -328,6 +328,15 @@ async def test_pausing_shared_trigger_preserves_edits_across_restart(fake_ha: Fa
         assert calls(fake_ha) == [("light", "turn_off")]
 
 
+async def test_deleted_auto_scene_keeps_its_name_in_run_activity(fake_ha: FakeHA, tmp_path: Path):
+    async with running(fake_ha, write_cfg(tmp_path), str(tmp_path / "hub.db")) as env:
+        await make(env, scene("BU测试", sid="bu_auto", auto_block=auto(trig(MOTION, to=True))))
+        await set_raw(env, MOTION_ENT, "on")
+        await wait_runs(env, "bu_auto", 1)
+        assert (await env.http.delete("/api/scenes/bu_auto")).status_code == 204
+        [run] = await runs(env, "bu_auto")
+        assert run["params"]["name"] == "BU测试"
+
 # ============================================================================ state trigger, initial sync
 async def test_state_trigger_runs_the_scene_with_auto_origin_and_is_hidden(fake_ha: FakeHA, tmp_path: Path):
     async with running(fake_ha, write_cfg(tmp_path), str(tmp_path / "hub.db")) as env:

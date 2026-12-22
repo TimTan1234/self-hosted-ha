@@ -189,6 +189,11 @@ class SwitchCapability(Capability):
         return ServiceCall(_domain(entity_id), action, {})
 
 
+def _ha_brightness(pct: int) -> int:
+    """Percent to HA's 0-255, rounded up so a device that truncates on the way back still reports ``pct``."""
+    return -(-pct * 255 // 100)
+
+
 class LightCapability(Capability):
     type = "light"
     domains = ("light",)
@@ -221,7 +226,8 @@ class LightCapability(Capability):
         a = raw.attributes
         on = raw.state == "on"
         bri = a.get("brightness")
-        rgb = a.get("rgb_color")
+        # HA also derives rgb_color for white modes; only a colour mode (or none reported) means a colour.
+        rgb = None if a.get("color_mode") in ("color_temp", "brightness", "white", "onoff") else a.get("rgb_color")
         return {
             "on": on,
             "brightness": round(bri * 100 / 255) if on and isinstance(bri, (int, float)) else None,
@@ -245,7 +251,7 @@ class LightCapability(Capability):
                 if params.get("rgb") is not None and not set(modes) & {"hs", "xy", "rgb", "rgbw", "rgbww"}:
                     raise ActionError("invalid_params", "light does not support 'rgb' colors")
             if params.get("brightness") is not None:
-                data["brightness_pct"] = _num(params, "brightness", 0, 100, integer=True)
+                data["brightness"] = _ha_brightness(_num(params, "brightness", 0, 100, integer=True))
             if params.get("color_temp_k") is not None:
                 data["color_temp_kelvin"] = _num(params, "color_temp_k", 1000, 40000, integer=True)
             if params.get("rgb") is not None:
@@ -257,7 +263,7 @@ class LightCapability(Capability):
                 ):
                     raise ActionError("invalid_params", "parameter 'rgb' must be [r, g, b] with 0-255 ints")
                 data["rgb_color"] = list(rgb)
-            if data.get("brightness_pct") == 0:
+            if data.get("brightness") == 0:
                 return ServiceCall("light", "turn_off", {})
             return ServiceCall("light", "turn_on", data)
         if action in ("turn_off", "toggle"):
@@ -266,7 +272,7 @@ class LightCapability(Capability):
             pct = _num(params, "brightness", 0, 100, integer=True)
             if pct == 0:
                 return ServiceCall("light", "turn_off", {})
-            return ServiceCall("light", "turn_on", {"brightness_pct": pct})
+            return ServiceCall("light", "turn_on", {"brightness": _ha_brightness(pct)})
         # set_color_temp
         return ServiceCall(
             "light", "turn_on", {"color_temp_kelvin": _num(params, "color_temp_k", 1000, 40000, integer=True)}

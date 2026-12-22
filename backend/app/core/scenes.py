@@ -18,7 +18,7 @@ from app.core.capabilities import ACCEPTED_PARAMS, FORBIDDEN_SCENE_ACTIONS, Acti
 from app.core.db import Database, log_activity_bounded
 from app.core.event_bus import EventBus
 from app.core.mapper import DeviceMapper, SceneConfig
-from app.core.actions import action_failures, expected_state, matches_expected
+from app.core.actions import VERIFIABLE_PARAMS, action_failures, expected_state, matches_expected
 from app.core.revisions import fingerprint, scene_outcome, scene_version
 from app.core.scene_auto import AutoConfig, AutoStatus, build_rule, validate_auto
 
@@ -284,7 +284,7 @@ class SceneService:
                 kind="scene_auto",
                 source=origin,
                 action=scene_id,
-                params={"trigger": trigger, **scene_outcome(scene, results)},
+                params={"trigger": trigger, "name": scene.name, **scene_outcome(scene, results)},
                 ok=error is None,
                 error=error,
                 message=f"scene '{scene.name}' auto-run ({trigger}): "
@@ -374,7 +374,7 @@ class SceneService:
                 action = actions[0]
                 expected = expected_state(action.action, action.params)
                 # Relative actions and parameters we cannot verify still need a person.
-                if (not expected or set(action.params) - {"brightness", "percentage", "mode", "temperature", "volume"}
+                if (not expected or set(action.params) - VERIFIABLE_PARAMS
                         or any(v is None for v in expected.values())
                         or not matches_expected(action.action, expected, state)):
                     return
@@ -538,7 +538,7 @@ class SceneService:
                 kind="scene_edit",
                 source=f"user:{user}",
                 action=op,
-                params={"scene": scene.id} if scene else None,
+                params={"scene": scene.id, "name": scene.name} if scene else None,
                 message=f"scene '{scene.name}' {op}d" if scene else "scenes reordered",
             )
             if item is not None:

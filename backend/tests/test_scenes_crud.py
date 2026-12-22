@@ -356,7 +356,19 @@ async def test_scene_edits_write_scene_edit_activity(api: httpx.AsyncClient):
     assert {a["action"] for a in edits} == {"create", "update", "reorder", "delete"}
     assert all(a["source"] == "user:phone" for a in edits)
     created = next(a for a in edits if a["action"] == "create")
-    assert created["params"] == {"scene": "tracked"} and "Tracked" in created["message"]
+    assert created["params"] == {"scene": "tracked", "name": "Tracked"} and "Tracked" in created["message"]
+
+
+async def test_deleted_scene_keeps_its_name_in_run_and_edit_activity(api: httpx.AsyncClient):
+    body = scene("BU测试", id="bu_test", actions=[act(KITCHEN, "turn_off")])
+    assert (await api.post("/api/scenes", json=body, headers=AUTH)).status_code == 201
+    assert (await api.post("/api/scenes/bu_test/run", headers=AUTH)).status_code == 200
+    assert (await api.delete("/api/scenes/bu_test", headers=AUTH)).status_code == 204
+    acts = (await api.get("/api/activity", params={"limit": 100}, headers=AUTH)).json()
+    [run] = [a for a in acts if a["kind"] == "scene" and a["action"] == "bu_test"]
+    assert run["params"]["name"] == "BU测试"
+    [deleted] = [a for a in acts if a["kind"] == "scene_edit" and a["action"] == "delete"]
+    assert deleted["params"] == {"scene": "bu_test", "name": "BU测试"}
 
 
 async def test_run_of_an_edited_scene_calls_ha_with_the_new_actions(api: httpx.AsyncClient, fake_ha: FakeHA):

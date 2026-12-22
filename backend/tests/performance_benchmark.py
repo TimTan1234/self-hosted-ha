@@ -432,7 +432,8 @@ async def benchmark_fakeha_control() -> dict[str, Any]:
                 async def timed_call(*args, **kwargs):
                     start = time.perf_counter_ns()
                     service_data = args[2] if len(args) > 2 else kwargs.get("service_data") or {}
-                    brightness_pct = service_data.get("brightness_pct") if isinstance(service_data, dict) else None
+                    bri = service_data.get("brightness") if isinstance(service_data, dict) else None
+                    brightness_pct = round(bri * 100 / 255) if isinstance(bri, int) else None
                     try:
                         return await call_original(*args, **kwargs)
                     finally:

@@ -75,6 +75,10 @@ class ActionResult:
         return 200 if self.ok else HTTP_STATUS.get(self.error or "", 500)
 
 
+#: action parameters whose effect a device reading can confirm
+VERIFIABLE_PARAMS = frozenset({"brightness", "percentage", "preset_mode", "mode", "temperature", "volume"})
+
+
 def expected_state(action: str, params: dict[str, Any], before: Any = None) -> dict[str, Any]:
     expected: dict[str, Any] = {}
     if action in ("turn_off", "turn_on"):
@@ -94,6 +98,8 @@ def expected_state(action: str, params: dict[str, Any], before: Any = None) -> d
             expected["on"] = params[field] != 0
             if params[field]:
                 expected[field] = params[field]
+    if action in ("turn_on", "set_preset_mode") and params.get("preset_mode") is not None:
+        expected["preset_mode"] = params["preset_mode"]
     return expected
 
 
@@ -331,6 +337,14 @@ class ActionService:
             result = ActionResult(False, alias, "play_media", getattr(exc, "code", "ha_error"), redact_text(str(exc))[:200])
         return await self._finish(result, source, logged, (time.perf_counter() - started) * 1000)
 
+    def _reading_confirms(self, alias: str, action: str, params: dict[str, Any], before: Any) -> bool:
+        """Stricter than ``_state_matches``: an empty target or an unverifiable parameter confirms nothing."""
+        expected = expected_state(action, params, before)
+        if self.store is None or not expected or set(params) - VERIFIABLE_PARAMS:
+            return False
+        state = self.store.device_state(alias) or {}
+        return bool(state.get("available")) and matches_expected(action, expected, state)
+
     async def _state_matches(self, alias: str, action: str, params: dict[str, Any], before: Any) -> bool:
         """For common absolute targets, allow a late state event after the HA receipt."""
         expected = expected_state(action, params, before)
@@ -384,7 +398,11 @@ class ActionService:
                     and not await self._state_matches(alias, action, params, raw)):
                 result = ActionResult(False, alias, action, "unconfirmed", "已发送，设备状态尚未确认", res.context_id)
         except HATimeoutError:
-            result = ActionResult(False, alias, action, "timeout", "等待响应超时，请核对设备状态")
+            # A slow device may already have acted although HA's receipt is late; never resend.
+            if self._reading_confirms(alias, action, params, raw):
+                result = ActionResult(True, alias, action)
+            else:
+                result = ActionResult(False, alias, action, "timeout", "等待响应超时，请核对设备状态")
         except HAConnectionError as exc:
             result = ActionResult(False, alias, action, "ha_unavailable", str(exc))
         except HACommandError as exc:
@@ -435,7 +453,7 @@ class ActionService:
                     kind="scene",
                     source=source,
                     action=scene.id,
-                    params=scene_outcome(scene, results),
+                    params={"name": scene.name, **scene_outcome(scene, results)},
                     ok=error is None,
                     error=error,
                     message=error or f"scene '{scene.name}' run ({len(results)}/{len(results)} ok)",
