@@ -1,11 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { clearToken, setToken } from '@/api/auth';
-import type { ActivityItem, Room, SwitchDevice } from '@/api/types';
+import type { ActivityItem, Room, Scene, SwitchDevice } from '@/api/types';
 import { MAX_ACTIVITY_ITEMS, useActivityStore } from '@/stores/activity';
 import { SNAPSHOT_CACHE_KEY, useConnectionStore } from '@/stores/connection';
 import { useScenesStore } from '@/stores/scenes';
 import { useUiStore } from '@/stores/ui';
+import { failureDetail, failureLabel } from '@/utils/actionResult';
+
+describe('household command results', () => {
+  it.each([
+    ['timeout', '待核对'],
+    ['timed out after 30s', '待核对'],
+    ['等待响应超时，请核对设备状态', '待核对'],
+    ['1/2 actions failed: room.lamp (已发送，设备状态尚未确认)', '待核对'],
+    ['1/2 actions failed: room.lamp (已被后续操作替代)', '已替代'],
+    ['ha_unavailable', '失败'],
+  ])('labels %s consistently across schedules and scenes', (error, label) => {
+    expect(failureLabel(error)).toBe(label);
+  });
+
+  it('keeps mixed results distinct and shows the household name or original alias', () => {
+    const error = '2/3 actions failed: room.lamp (已被后续操作替代)、old.light (设备离线，未发送指令)';
+    expect(failureLabel(error)).toBe('未完成');
+    expect(failureDetail(error, { 'room.lamp': { name: '卧室灯' } }))
+      .toBe('2/3 项未完成，卧室灯（已被后续操作替代）、old.light（设备离线，未发送指令）');
+    expect(failureDetail('timeout', {})).toContain('请核对设备状态');
+  });
+});
 
 describe('scenes, activity, and connection stores', () => {
   beforeEach(() => {
@@ -16,7 +38,46 @@ describe('scenes, activity, and connection stores', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     clearToken();
+  });
+
+  const initial: Scene = { id: 'night', name: '晚安', icon: null, actions: [] };
+  const newer: Scene = { ...initial, name: '入睡', last_run: {
+    id: 100, at: '2026-12-07T12:00:00Z', ok: false, reviewed: ['lamp'],
+    failures: [{ alias: 'lamp', action: 'turn_off', error: 'timeout' }],
+  } };
+
+  it.each(['load', 'reorder', 'delete', 'failed reorder'])(
+    'keeps a newer household snapshot when a %s response arrives late', async (op) => {
+      setToken('dev-token');
+      const scenes = useScenesStore();
+      scenes.applyScenes([initial]);
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(op === 'delete'
+        ? new Response(null, { status: 204 })
+        : new Response(JSON.stringify([initial]), { status: op === 'failed reorder' ? 409 : 200 })));
+      const response = op === 'load' ? scenes.fetchScenes()
+        : op === 'delete' ? scenes.deleteScene(initial.id) : scenes.reorderScenes([initial.id]);
+      scenes.applyScenes([newer]);
+      if (op === 'failed reorder') await expect(response).rejects.toThrow();
+      else await response;
+      expect(scenes.scenes).toEqual([newer]);
+    },
+  );
+
+  it('retains the newer run on the card when the previous response arrives late', async () => {
+    setToken('dev-token');
+    const scenes = useScenesStore();
+    scenes.applyScenes([initial]);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: true, scene: initial.id, results: [],
+    }))));
+    const response = scenes.executeScene(initial.id);
+    scenes.applyScenes([newer]);
+    await response;
+    expect(scenes.lastResults[initial.id]).toBeUndefined();
+    expect(scenes.feedback[initial.id]).toBeUndefined();
+    expect(scenes.scenes).toEqual([newer]);
   });
 
   it('scenesStore surfaces partial failure count and failed items on 502 response', async () => {

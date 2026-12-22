@@ -127,7 +127,11 @@ export class HomeWsClient {
     params: Record<string, unknown> = {},
     requestId: string = generateRequestId(),
   ): string | null {
-    if (!this.isOpen || !this.ws) return null;
+    if (!this.isOpen || !this.ws) {
+      // readyState can change before the browser delivers the close event.
+      if (this.status === 'connected') this.retry();
+      return null;
+    }
     try {
       this.ws.send(
         JSON.stringify({
@@ -140,6 +144,7 @@ export class HomeWsClient {
       );
       return requestId;
     } catch {
+      this.retry();
       return null;
     }
   }
@@ -342,12 +347,17 @@ export class HomeWsClient {
     if (this.status !== 'connecting') this.reconnect();
   };
 
+  private readonly handlePageShow = (event: PageTransitionEvent): void => {
+    if (event.persisted && this.status !== 'connecting') this.reconnect();
+  };
+
   private attachEnvironmentListeners(): void {
     if (this.listenersAttached) return;
     this.listenersAttached = true;
     this.doc.addEventListener('visibilitychange', this.handleResume);
     this.win.addEventListener('offline', this.handleOffline);
     this.win.addEventListener('online', this.handleOnline);
+    this.win.addEventListener('pageshow', this.handlePageShow);
   }
 
   private detachEnvironmentListeners(): void {
@@ -356,5 +366,6 @@ export class HomeWsClient {
     this.doc.removeEventListener('visibilitychange', this.handleResume);
     this.win.removeEventListener('offline', this.handleOffline);
     this.win.removeEventListener('online', this.handleOnline);
+    this.win.removeEventListener('pageshow', this.handlePageShow);
   }
 }

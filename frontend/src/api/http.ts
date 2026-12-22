@@ -16,6 +16,7 @@ import type {
   Device,
   DeviceEntitiesResponse,
   DeviceTokenInfo,
+  TerminalProfile,
   DiscoveryAddPayload,
   DiscoveryResponse,
   DisplayAs,
@@ -29,6 +30,7 @@ import type {
   SceneRunResponse,
   SceneUpsertPayload,
   ScheduleRunResponse,
+  ScheduleRunScope,
   ScheduleUpsertPayload,
   WallpaperItem,
   WeeklySchedule,
@@ -96,7 +98,9 @@ function extractErrorMessage(parsed: unknown): {
 }
 
 export interface ApiFetchOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  version?: string;
+  powerTicket?: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   skipAuth?: boolean;
   tokenOverride?: string;
@@ -113,6 +117,8 @@ export async function apiFetch<T>(
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
+  if (options.version) headers['If-Match'] = '"' + options.version + '"';
+  if (options.powerTicket) headers['X-Power-Confirmation'] = options.powerTicket;
 
   if (!options.skipAuth) {
     const token = options.tokenOverride ?? getToken();
@@ -220,17 +226,23 @@ export function setDeviceDisplay(alias: string, displayAs: DisplayAs | null): Pr
   });
 }
 
+export function preparePowerOff(alias: string): Promise<{ ticket: string }> {
+  return apiFetch(`/api/devices/${encodeURIComponent(alias)}/power-off-confirmation`, { method: 'POST' });
+}
+
 export function runDeviceAction(
   alias: string,
   action: string,
   params: Record<string, unknown> = {},
+  powerTicket?: string,
 ): Promise<ActionResult> {
   return apiFetch<ActionResult>(
     `/api/devices/${encodeURIComponent(alias)}/actions/${encodeURIComponent(action)}`,
     {
       method: 'POST',
       body: params,
-      allowErrorStatuses: [400, 404, 429, 500, 502, 503, 504],
+      powerTicket,
+      allowErrorStatuses: [400, 404, 409, 429, 500, 502, 503, 504],
     },
   );
 }
@@ -252,16 +264,16 @@ export function createScene(body: SceneUpsertPayload): Promise<Scene> {
   });
 }
 
-export function updateScene(sceneId: string, body: SceneUpsertPayload): Promise<Scene> {
+export function updateScene(sceneId: string, body: SceneUpsertPayload, version?: string): Promise<Scene> {
   return apiFetch<Scene>(`/api/scenes/${encodeURIComponent(sceneId)}`, {
-    method: 'PUT',
+    version, method: 'PUT',
     body,
   });
 }
 
-export function deleteScene(sceneId: string): Promise<void> {
+export function deleteScene(sceneId: string, version?: string): Promise<void> {
   return apiFetch<void>(`/api/scenes/${encodeURIComponent(sceneId)}`, {
-    method: 'DELETE',
+    version, method: 'DELETE',
   });
 }
 
@@ -272,11 +284,11 @@ export function reorderScenes(ids: string[]): Promise<Scene[]> {
   });
 }
 
-export function runScene(sceneId: string): Promise<SceneRunResponse> {
+export function runScene(sceneId: string, version?: string, rooms?: Record<string, string | null>): Promise<SceneRunResponse> {
   return apiFetch<SceneRunResponse>(
     `/api/scenes/${encodeURIComponent(sceneId)}/run`,
     {
-      method: 'POST',
+      method: 'POST', version, body: rooms ? { rooms } : undefined,
       allowErrorStatuses: [502],
     },
   );
@@ -296,28 +308,35 @@ export function createSchedule(body: ScheduleUpsertPayload): Promise<WeeklySched
 export function updateSchedule(
   id: string,
   body: ScheduleUpsertPayload,
+  version?: string,
 ): Promise<WeeklySchedule> {
   return apiFetch<WeeklySchedule>(`/api/schedules/${encodeURIComponent(id)}`, {
-    method: 'PUT',
+    version, method: 'PUT',
     body,
   });
 }
 
-export function deleteSchedule(id: string): Promise<void> {
+export function deleteSchedule(id: string, version?: string): Promise<void> {
   return apiFetch<void>(`/api/schedules/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
+    version, method: 'DELETE',
   });
 }
 
-export function runSchedule(id: string): Promise<ScheduleRunResponse> {
+export function runSchedule(id: string, version?: string, scope?: ScheduleRunScope): Promise<ScheduleRunResponse> {
   return apiFetch<ScheduleRunResponse>(`/api/schedules/${encodeURIComponent(id)}/run`, {
-    method: 'POST',
+    method: 'POST', version, body: scope,
     allowErrorStatuses: [502],
   });
 }
 
 export function getActivity(limit = 50): Promise<ActivityItem[]> {
   return apiFetch<ActivityItem[]>(`/api/activity?limit=${limit}`);
+}
+
+export async function getLatestDeviceAction(alias: string): Promise<ActivityItem | null> {
+  const [item] = await apiFetch<ActivityItem[]>(`/api/activity?limit=1&device=${encodeURIComponent(alias)}`);
+  // Older servers ignore the filter. Never attribute another device's command.
+  return item?.alias === alias && item.kind === 'action' ? item : null;
 }
 
 export function getAutomations(): Promise<AutomationRule[]> {
@@ -343,15 +362,23 @@ export function runAutomation(name: string): Promise<AutomationRunResponse> {
   });
 }
 
+export function getMe(): Promise<TerminalProfile> {
+  return apiFetch<TerminalProfile>('/api/me');
+}
+
 export function getDeviceTokens(): Promise<DeviceTokenInfo[]> {
   return apiFetch<DeviceTokenInfo[]>('/api/tokens');
 }
 
-export function createDeviceToken(name: string): Promise<IssuedDeviceToken> {
+export function createDeviceToken(name: string, person?: string): Promise<IssuedDeviceToken> {
   return apiFetch<IssuedDeviceToken>('/api/tokens', {
     method: 'POST',
-    body: { name },
+    body: { name, person: person || undefined },
   });
+}
+
+export function setTokenPerson(id: number, person: string | null): Promise<DeviceTokenInfo> {
+  return apiFetch<DeviceTokenInfo>('/api/tokens/' + id, { method: 'PATCH', body: { person } });
 }
 
 export function revokeDeviceToken(id: number): Promise<void> {

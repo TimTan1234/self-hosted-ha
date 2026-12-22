@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import runpy
 import socket
 import sqlite3
 import stat
@@ -30,6 +31,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
 from app.main import create_app
+from app.settings import Settings
 from fake_ha import FakeHA
 from support import PHONE_TOKEN, make_settings, wait_until
 
@@ -424,6 +426,15 @@ async def test_cli_issued_token_works_on_running_api_until_cli_revokes_it(fake_h
 SECRET = "PLANTED-SECRET-do-not-print-7c1e"
 
 
+def test_settings_display_excludes_secrets():
+    settings = Settings(
+        _env_file=None, ha_token=SECRET, feyree_token=SECRET, gemini_api_key=SECRET,
+        api_tokens=f"phone:{SECRET}", auth_tokens=[{"name": "wall", "token": SECRET}],
+    )
+    assert SECRET not in str(settings) and SECRET not in repr(settings)
+    assert settings.ha_token == SECRET and settings.token_map()[SECRET] == "wall"
+
+
 def make_tree(root: Path) -> dict[str, Path]:
     config = root / "config"
     config.mkdir()
@@ -517,3 +528,139 @@ def test_backup_retention_deletes_only_old_archives(tmp_path):
     assert unrelated.exists()
     new = [p for p in out.glob("hub-backup-*.tar.gz") if p not in (old, recent)]
     assert len(new) == 1
+
+
+def test_backup_detects_truncated_gzip_before_replacing_or_pruning(tmp_path, monkeypatch):
+    tree = make_tree(tmp_path)
+    out = tmp_path / "backups"
+    assert run_backup(tree, out).returncode == 0
+    previous, = out.glob("*.tar.gz")
+    original = previous.read_bytes()
+    os.utime(previous, (1, 1))
+    open_tar = tarfile.open
+
+    @contextmanager
+    def truncate_after_write(*args, **kwargs):
+        with open_tar(*args, **kwargs) as archive:
+            yield archive
+        if len(args) > 1 and args[1] == "w:gz":
+            # A tar reader may see every member even though the gzip footer is missing.
+            with Path(args[0]).open("r+b") as file:
+                file.truncate(file.seek(0, os.SEEK_END) - 8)
+
+    backup = runpy.run_path(str(BACKUP_SCRIPT))["_backup"]
+    monkeypatch.setattr(tarfile, "open", truncate_after_write)
+    with pytest.raises(EOFError):
+        backup(tree["config"], tree["ha"], tree["db"], out, 14)
+    assert list(out.iterdir()) == [previous]
+    assert previous.read_bytes() == original
+
+
+def test_backup_uses_compose_path_even_outside_repo_and_never_defaults_to_demo(tmp_path):
+    from shutil import copyfile
+
+    tree = make_tree(tmp_path)
+    repo = tmp_path / "repo"
+    script = repo / "scripts/backup.py"
+    script.parent.mkdir(parents=True)
+    copyfile(BACKUP_SCRIPT, script)
+    home = repo / "config.home"
+    home.mkdir()
+    (home / "devices.yaml").write_text("devices: {home: {}}")
+    env = dict(os.environ)
+    env.pop("CONFIG_PATH", None)
+    args = [sys.executable, str(script), "--db-path", str(tree["db"]), "--external-ha",
+            "--output-dir", str(tmp_path / "backups")]
+
+    def run(*extra):
+        return subprocess.run([*args, *extra], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15)
+
+    assert run().returncode != 0
+    (repo / ".env").write_text(f'HA_TOKEN={SECRET}\nCONFIG_PATH="./config.home" # home\n')
+    result = run()
+    assert result.returncode == 0 and str(home) in result.stdout and SECRET not in result.stdout
+    archive = next((tmp_path / "backups").glob("*.tar.gz"))
+    with tarfile.open(archive) as tar:
+        assert tar.extractfile("config/devices.yaml").read() == (home / "devices.yaml").read_bytes()
+        assert not any(name.startswith("ha-config") for name in tar.getnames())
+    # A literal # in a path must not silently select another valid directory.
+    (repo / ".env").write_text("CONFIG_PATH=./config.home#second # another household\n")
+    assert run().returncode != 0
+    second = repo / "config.home#second"
+    second.mkdir()
+    (second / "devices.yaml").write_text("devices: {second: {}}")
+    result = run()
+    assert result.returncode == 0 and str(second) in result.stdout
+    env["CONFIG_PATH"] = "./missing"
+    assert run().returncode != 0
+    assert run("--config-dir", str(tree["config"])).returncode == 0
+    env["CONFIG_PATH"] = str(tree["config"])
+    assert str(tree["config"]) in run().stdout
+    check = subprocess.run([sys.executable, str(script), "--verify", str(archive), "--no-status"], env=env,
+                           capture_output=True, text=True, timeout=15)
+    assert check.returncode != 0 and "differs" in check.stderr
+
+
+def test_backup_missing_wallpaper_does_not_prune_valid_backup(tmp_path):
+    tree = make_tree(tmp_path)
+    with closing(sqlite3.connect(tree["db"])) as conn:
+        conn.execute("CREATE TABLE wallpapers(id TEXT, content_type TEXT, size INTEGER)")
+        conn.execute("INSERT INTO wallpapers VALUES ('abcd', 'image/png', 5)")
+        conn.commit()
+    out = tmp_path / "backups"
+    out.mkdir()
+    previous = out / "hub-backup-20261001T031500000001Z.tar.gz"
+    previous.write_bytes(b"previous")
+    os.utime(previous, (1, 1))
+    assert run_backup(tree, out).returncode != 0
+    assert list(out.iterdir()) == [previous]
+
+
+async def test_backup_home_round_trip_via_ui_api_without_ha(tmp_path):
+    from test_kiosk import png
+
+    home = REPO / "config.home"
+    db = tmp_path / "data/hub.db"
+    out = tmp_path / "backup"
+
+    @asynccontextmanager
+    async def offline(config, path):
+        settings = make_settings(config, "http://127.0.0.1:1", db_path=str(path), gemini_api_key="",
+                                 feyree_url="", discovery_enabled=False, automations_enabled=False)
+        app = create_app(settings, start_ha=False)
+        async with asyncio.timeout(15), app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
+                                         headers=ADMIN) as client:
+                yield client
+
+    async def inventory(client):
+        return {k: (await client.get("/api/" + k)).raise_for_status().json()
+                for k in ("devices", "scenes", "schedules", "tokens", "wallpapers")}
+
+    async with offline(home, db) as client:
+        scene = (await client.get("/api/scenes")).json()[0]
+        scene["name"] = "恢复演练"
+        (await client.put("/api/scenes/" + scene["id"], json=scene)).raise_for_status()
+        (await client.post("/api/schedules", json={"name": "试用", "enabled": False, "days": [1],
+            "at": "10:00", "then": {"scene": scene["id"]}})).raise_for_status()
+        await issue(client)
+        (await client.post("/api/wallpapers", content=png(), headers={"Content-Type": "image/png"})).raise_for_status()
+        before = await inventory(client)
+        (tmp_path / "ha").mkdir()
+        result = run_backup({"config": home, "db": db, "ha": tmp_path / "ha"}, out)
+        assert result.returncode == 0, result.stderr
+
+    started = time.monotonic()
+    archive = next(out.glob("*.tar.gz"))
+    subprocess.run([sys.executable, str(BACKUP_SCRIPT), "--verify", str(archive), "--config-dir", str(home), "--no-status"],
+                   timeout=15, check=True)
+    restored = tmp_path / "restored"
+    with tarfile.open(archive) as tar:
+        tar.extractall(restored, filter="data")
+    async with offline(restored / "config", restored / "data/hub.db") as client:
+        after = await inventory(client)
+        assert {k: len(v) for k, v in after.items()} == {k: len(v) for k, v in before.items()}
+        assert before["scenes"] == after["scenes"] and after["scenes"][0]["name"] == "恢复演练"
+        assert before["schedules"] == after["schedules"] and before["tokens"] == after["tokens"]
+        assert (await client.get(after["wallpapers"][0]["url"])).content == png()
+        print("Restored", {k: len(v) for k, v in after.items()}, "seconds", round(time.monotonic() - started, 3))

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { useVersionedDraft } from '@/composables/useVersionedDraft';
+import { computed, ref } from 'vue';
 import { mdiClose } from '@mdi/js';
 import {
   Dialog,
@@ -132,10 +133,8 @@ function hydrateTarget(
   };
 }
 
-watch(
-  [open, () => props.schedule, () => props.defaultDeviceAlias],
-  ([isOpen, sched]) => {
-    if (!isOpen) return;
+const { base, conflict, reloading, reload, handleConflict } = useVersionedDraft(
+  open, () => props.schedule, schedulesStore.fetchSchedules, (sched) => {
     errorMessage.value = '';
     if (!scenesStore.loaded && !scenesStore.loading) {
       void scenesStore.fetchScenes().catch(() => {});
@@ -186,7 +185,6 @@ watch(
     untilSceneId.value = scenesStore.scenes[0]?.id ?? '';
     untilDeviceAction.value = makeDeviceDraft(true);
   },
-  { immediate: true },
 );
 
 function toggleDay(day: number): void {
@@ -240,7 +238,7 @@ function buildTarget(
 }
 
 async function submitSchedule(): Promise<void> {
-  if (saving.value) return;
+  if (saving.value || conflict.value || reloading.value) return;
   const thenTarget = buildTarget(thenKind.value, thenSceneId.value, thenDeviceAction.value);
   const untilBlock = hasUntil.value
     ? {
@@ -277,13 +275,14 @@ async function submitSchedule(): Promise<void> {
   };
 
   try {
-    if (props.schedule) {
-      await schedulesStore.updateSchedule(props.schedule.id, payload);
+    if (base.value) {
+      await schedulesStore.updateSchedule(base.value.id, payload, base.value.version);
     } else {
       await schedulesStore.createSchedule(payload);
     }
     open.value = false;
   } catch (err) {
+    if (base.value && handleConflict(err)) return;
     errorMessage.value = err instanceof Error ? err.message : '保存定时失败';
   } finally {
     saving.value = false;
@@ -532,6 +531,12 @@ async function submitSchedule(): Promise<void> {
           </template>
         </section>
 
+        <div v-if="conflict" class="form-error" role="alert">
+          {{ conflict }}
+          <button type="button" class="ghost-btn" :disabled="reloading" @click="reload">
+            {{ reloading ? '载入中…' : '放弃草稿并重新载入' }}
+          </button>
+        </div>
         <div v-if="errorMessage" class="form-error" role="alert">
           {{ errorMessage }}
         </div>
@@ -540,7 +545,7 @@ async function submitSchedule(): Promise<void> {
           <button type="button" class="ghost-btn" :disabled="saving" @click="open = false">
             取消
           </button>
-          <button type="submit" class="save-btn" :disabled="saving">
+          <button type="submit" class="save-btn" :disabled="saving || !!conflict || reloading">
             {{ saving ? '保存中…' : isEdit ? '保存定时' : '创建定时' }}
           </button>
         </div>

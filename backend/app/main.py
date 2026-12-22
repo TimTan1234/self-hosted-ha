@@ -25,6 +25,7 @@ from app.automations.engine import AutomationEngine, discover_rules, required_en
 from app.assistant.errors import AssistantError
 from app.assistant.service import AssistantService
 from app.core.actions import ActionService
+from app.core.control_review import power_conflicts
 from app.core.db import Database
 from app.core.event_bus import EventBus
 from app.core.ha_client import HAClient
@@ -70,7 +71,9 @@ def build_services(
     # scenes.yaml is read (and validated, failing fast) only while the DB has never been seeded
     seed = [] if db_is_seeded(settings.db_path) else load_scenes(settings.scenes_path, mapper)
     store = StateStore(mapper, bus)
-    rules = discover_rules(settings.automations_dir) if settings.automations_enabled else []
+    rules = discover_rules(
+        settings.automations_dir, include_demo=settings.automations_demo_rules
+    ) if settings.automations_enabled else []
     # sun.sun is subscribed internally (sun triggers / darkness checks) even if not in devices.yaml
     reload_enabled = settings.automations_enabled and settings.automations_reload
     entity_ids = sorted(set(mapper.entity_ids()) | required_entities(rules, reload_enabled=reload_enabled))
@@ -135,6 +138,7 @@ def build_services(
             default_timeout=settings.automations_timeout,
             rules_dir=settings.automations_dir,
             reload_enabled=reload_enabled,
+            include_demo=settings.automations_demo_rules,
         )
     services.scene_service.engine = services.automations  # None when automations are disabled
     return services
@@ -182,6 +186,8 @@ def create_app(
                 await s.client.start()
                 ha_started = True
             await s.schedules.start()  # cron fires only once drivers are up
+            for warning in power_conflicts(s):
+                log.warning("%s", warning)
             try:
                 await s.assistant.start()  # handles its own failures; this is only the last line of defence
             except Exception:  # noqa: BLE001

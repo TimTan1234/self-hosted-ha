@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { Button } from '@ui-sdk/vue/button';
+import { Input } from '@ui-sdk/vue/input';
+import { computed, nextTick, ref, watch } from 'vue';
 import { mdiContentCopy, mdiKeyPlus, mdiTrashCanOutline } from '@mdi/js';
 import {
   Dialog,
@@ -8,7 +10,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/vue/dialog';
-import { createDeviceToken, getDeviceTokens, revokeDeviceToken } from '@/api/http';
+import { createDeviceToken, getDeviceTokens, revokeDeviceToken, setTokenPerson } from '@/api/http';
 import type { DeviceTokenInfo, IssuedDeviceToken } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
@@ -21,6 +23,11 @@ const props = defineProps<{
 const ui = useUiStore();
 const tokens = ref<DeviceTokenInfo[]>(props.initialTokens);
 const deviceNameInput = ref('');
+const personInput = ref('');
+const editing = ref<number | null>(null);
+const personDraft = ref('');
+const editError = ref('');
+const saving = ref(false);
 const createError = ref('');
 const creating = ref(false);
 
@@ -42,6 +49,42 @@ const pairingUrl = computed(() => {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   return `${origin}/?token=${encodeURIComponent(issuedToken.value.token)}`;
 });
+
+function validPerson(value: string) {
+  return /^[\p{L}\p{N} ._-]{0,32}$/u.test(value);
+}
+const personHint = '使用者最多 32 字，可用中文、字母、数字、空格和 - _ .';
+
+function editPerson(item: DeviceTokenInfo) {
+  editing.value = item.id;
+  personDraft.value = item.person ?? '';
+  editError.value = '';
+  void nextTick(() => document.getElementById('person-' + item.id)?.focus());
+}
+function finishEditing(id: number) {
+  editing.value = null;
+  void nextTick(() => document.getElementById('edit-person-' + id)?.focus());
+}
+async function savePerson(item: DeviceTokenInfo) {
+  const person = personDraft.value.trim();
+  if (saving.value || item.revoked || editing.value !== item.id) return;
+  if (!validPerson(person)) {
+    editError.value = personHint;
+    return;
+  }
+  editError.value = '';
+  saving.value = true;
+  try {
+    const updated = await setTokenPerson(item.id, person || null);
+    tokens.value = tokens.value.map(row => row.id === item.id ? updated : row);
+    finishEditing(item.id);
+    ui.pushToast(person ? '已更新使用者' : '已改为家庭共用', 'success');
+  } catch {
+    editError.value = '使用者未保存，请确认设备仍有效后重试。';
+  } finally {
+    saving.value = false;
+  }
+}
 
 async function refreshTokens(): Promise<void> {
   tokens.value = await getDeviceTokens();
@@ -77,13 +120,22 @@ async function handleCreateToken(): Promise<void> {
     createError.value = '请输入设备名称';
     return;
   }
+  if (creating.value) return;
+  const person = personInput.value.trim();
+  if (!validPerson(person)) {
+    createError.value = personHint;
+    return;
+  }
   creating.value = true;
   try {
-    const issued = await createDeviceToken(trimmed);
+    const issued = await createDeviceToken(trimmed, person);
     const url = `${window.location.origin}/?token=${encodeURIComponent(issued.token)}`;
     qrSvgData.value = await buildQrSvgPath(url);
     issuedToken.value = issued;
     deviceNameInput.value = '';
+    personInput.value = '';
+    const { token: _secret, ...metadata } = issued;
+    tokens.value = [metadata, ...tokens.value.filter(row => row.id !== issued.id)];
     await refreshTokens().catch(() => {});
   } catch (err) {
     createError.value = err instanceof Error ? err.message : '生成设备令牌失败';
@@ -122,8 +174,10 @@ async function confirmRevoke(): Promise<void> {
   try {
     await revokeDeviceToken(target.id);
     revokeTarget.value = null;
+    if (editing.value === target.id) editing.value = null;
+    tokens.value = tokens.value.map(row => row.id === target.id ? { ...row, revoked: true } : row);
     ui.pushToast(`已吊销设备「${target.name}」的访问令牌`, 'success');
-    await refreshTokens();
+    await refreshTokens().catch(() => {});
   } catch (err) {
     ui.pushToast(err instanceof Error ? err.message : '吊销令牌失败', 'error');
   } finally {
@@ -156,22 +210,21 @@ function formatDateTime(iso: string | null): string {
     </div>
 
     <form class="create-form" @submit.prevent="handleCreateToken">
-      <label for="pairing-device-name" class="field-label">新设备名称</label>
       <div class="create-row">
-        <input
-          id="pairing-device-name"
-          v-model="deviceNameInput"
-          type="text"
-          maxlength="48"
-          placeholder="例如：客厅平板、iPhone"
-          :disabled="creating"
-          class="name-input"
-        />
-        <button type="submit" class="create-btn" :disabled="creating">
-          <MdiIcon :path="mdiKeyPlus" :size="18" />
-          <span>{{ creating ? '生成中…' : '生成配对令牌' }}</span>
-        </button>
+        <label for="pairing-device-name" class="field-label">新设备名称
+          <Input id="pairing-device-name" v-model="deviceNameInput" maxlength="48" autocomplete="off"
+            placeholder="客厅平板、我的手机" :disabled="creating" class="name-input" />
+        </label>
+        <label for="pairing-person" class="field-label">使用者（选填）
+          <Input id="pairing-person" v-model="personInput" maxlength="32" autocomplete="off" aria-describedby="person-help"
+            placeholder="留空表示家庭共用" :disabled="creating" class="name-input" />
+        </label>
       </div>
+      <p id="person-help" class="hint">使用者只用于 AI 称呼和操作记录，不代表任何权限。共用墙板可以留空。</p>
+      <Button type="submit" class="create-btn" :disabled="creating">
+        <MdiIcon :path="mdiKeyPlus" :size="18" />
+        <span>{{ creating ? '生成中…' : '生成配对令牌' }}</span>
+      </Button>
       <p v-if="createError" class="error-text" role="alert">{{ createError }}</p>
     </form>
 
@@ -185,10 +238,32 @@ function formatDateTime(iso: string | null): string {
         <div class="token-meta">
           <div class="token-title-row">
             <strong>{{ item.name }}</strong>
+            <span class="token-id">#{{ item.id }}</span>
             <span class="token-badge" :data-revoked="item.revoked || undefined">
               {{ item.revoked ? '已吊销' : '有效' }}
             </span>
           </div>
+          <div v-if="editing !== item.id" class="person-row">
+            <span>{{ item.person || '家庭共用' }}</span>
+            <Button v-if="!item.revoked" :id="'edit-person-' + item.id" class="edit-btn"
+              :disabled="saving" :aria-label="'修改使用者 ' + item.name + ' #' + item.id"
+              @click="editPerson(item)">修改使用者</Button>
+          </div>
+          <form v-else class="person-form" @submit.prevent="savePerson(item)" @keydown.esc.prevent="!saving && finishEditing(item.id)">
+            <label :for="'person-' + item.id" class="field-label">使用者
+              <Input :id="'person-' + item.id" v-model="personDraft" maxlength="32" autocomplete="off"
+                :disabled="saving" placeholder="留空表示家庭共用" class="name-input" />
+            </label>
+            <p v-if="editError" role="alert" class="error-text">{{ editError }}</p>
+            <div class="person-row">
+              <Button type="button" class="edit-btn" :disabled="saving" @click="finishEditing(item.id)">取消</Button>
+              <Button v-if="personDraft" type="button" class="edit-btn" :disabled="saving"
+                @click="personDraft = ''">清空</Button>
+              <Button type="submit" class="create-btn" :disabled="saving">
+                {{ personDraft.trim() ? '保存使用者' : '设为家庭共用' }}
+              </Button>
+            </div>
+          </form>
           <p class="token-times tabular-nums">
             <span>创建：{{ formatDateTime(item.created_at) }}</span>
             <span>·</span>
@@ -200,7 +275,8 @@ function formatDateTime(iso: string | null): string {
           v-if="!item.revoked"
           type="button"
           class="revoke-btn"
-          :aria-label="`吊销令牌 ${item.name}`"
+          :aria-label="'吊销令牌 ' + item.name + ' #' + item.id"
+          :disabled="saving"
           @click="openRevokeConfirm(item)"
         >
           <MdiIcon :path="mdiTrashCanOutline" :size="16" />
@@ -280,10 +356,10 @@ function formatDateTime(iso: string | null): string {
       <DialogBackdrop class="modal-backdrop" />
       <DialogContent class="modal-dialog" aria-labelledby="revoke-dialog-title">
         <DialogTitle id="revoke-dialog-title" class="modal-title">
-          确认吊销「{{ revokeTarget.name }}」？
+          确认吊销「{{ revokeTarget.name }}」#{{ revokeTarget.id }}？
         </DialogTitle>
         <DialogDescription class="modal-desc">
-          吊销后该设备下一次请求失败，已打开的连接会保持到断开。该操作不可撤销。
+          {{ revokeTarget.person || '家庭共用' }}，最近使用时间为 {{ formatDateTime(revokeTarget.last_used_at) }}。吊销后将立即断开该令牌的所有连接，其他设备不受影响。该操作不可撤销。
         </DialogDescription>
         <div class="modal-actions">
           <button
@@ -327,7 +403,17 @@ function formatDateTime(iso: string | null): string {
   gap: var(--space-2);
 }
 
+.token-id { color: var(--color-ink-muted); font-size: var(--text-xs); }
+.person-form { margin-top: 10px; }
+.person-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.person-form .person-row { margin-top: 8px; }
+.edit-btn { background: transparent; min-height: var(--touch-min); border: none;
+  padding: 0 4px; color: var(--color-accent-text); font-size: var(--text-sm); font-weight: 600; }
 .field-label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  flex: 1 1 170px;
   font-size: var(--text-xs);
   color: var(--color-ink-muted);
   font-weight: 500;
@@ -341,7 +427,8 @@ function formatDateTime(iso: string | null): string {
 }
 
 .name-input {
-  flex: 1 1 200px;
+  color: var(--color-ink);
+  width: 100%;
   min-width: 0;
   min-height: var(--touch-min);
   padding: 10px var(--space-3);

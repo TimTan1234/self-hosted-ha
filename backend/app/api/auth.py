@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -85,11 +86,19 @@ class Authenticator:
     ) -> None:
         self.enabled = enabled
         self._db = db
+        self._sockets: dict[int, set[asyncio.Event]] = {}
         self._tokens = {token_digest(token): name for token, name in tokens.items()}
         self._trusted_proxies = {
             ip_address(peer.strip())
             for peer in tailscale_trusted_proxies.split(",") if peer.strip()
         } if tailscale_auth_enabled else set()
+
+    async def revoke(self, token_id: int) -> bool:
+        if self._db is None or not await self._db.revoke_device_token(token_id):
+            return False
+        for stop in self._sockets.get(token_id, ()):
+            stop.set()
+        return True
 
     def verify_admin(self, token: str | None) -> Principal | None:
         if not token:
@@ -143,9 +152,61 @@ class WebSocketAuthMiddleware:
         self.auth = auth
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "websocket":
-            scope["hub_ws_principal"] = await self.auth.authenticate_request(HTTPConnection(scope))
-        await self.app(scope, receive, send)
+        if scope["type"] != "websocket":
+            return await self.app(scope, receive, send)
+        principal = await self.auth.authenticate_request(HTTPConnection(scope))
+        scope["hub_ws_principal"] = principal
+        if not principal or not principal.key.startswith("dev:"):
+            return await self.app(scope, receive, send)
+
+        token_id = int(principal.key[4:])
+        stop = asyncio.Event()
+        sockets = self.auth._sockets.setdefault(token_id, set())
+        sockets.add(stop)
+        db = self.auth._db
+        assert db is not None
+
+        async def send_if_active(message):
+            if not stop.is_set():
+                await send(message)
+
+        async def receive_if_active():
+            message = await receive()
+            if stop.is_set():
+                return {"type": "websocket.disconnect", "code": 4401}
+            return message
+
+        async def watch_revocation():
+            while not stop.is_set():
+                try:
+                    await asyncio.wait_for(stop.wait(), 15)
+                except TimeoutError:  # CLI revocations happen in a different process.
+                    if not await db.device_token_active(token_id):
+                        stop.set()
+
+        tasks = []
+        try:
+            # Cover a revoke racing with handshake authentication before registration.
+            if not await db.device_token_active(token_id) or stop.is_set():
+                await send({"type": "websocket.close", "code": 4401})
+                return
+            session = asyncio.create_task(self.app(scope, receive_if_active, send_if_active))
+            watcher = asyncio.create_task(watch_revocation())
+            tasks = [session, watcher]
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if stop.is_set():
+                await send({"type": "websocket.close", "code": 4401})
+            elif session in done:
+                await session
+            else:
+                await watcher
+        finally:
+            sockets.discard(stop)
+            if not sockets:
+                self.auth._sockets.pop(token_id, None)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def bearer_token(conn: HTTPConnection) -> str | None:

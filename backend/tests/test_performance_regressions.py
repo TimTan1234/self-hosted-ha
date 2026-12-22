@@ -125,7 +125,10 @@ async def test_continuous_a_returns_before_blocked_c_and_b_is_superseded():
         queued_c = asyncio.create_task(actions.execute(alias, "set_brightness", {"brightness": 85}))
         await wait_lane_queued(actions, alias, 85)
         b_result = await asyncio.wait_for(queued_b, TIMEOUT)
-        assert b_result.ok and b_result.superseded
+        assert b_result.superseded is True
+        assert b_result.ok is False
+        assert b_result.error == "superseded"
+        assert b_result.action == "set_brightness"
 
         gate_a.set()
         assert await next_call(client) == (entity, 85)

@@ -87,7 +87,7 @@ function variantIcon(variant: string): string {
       <ul v-if="toast.items?.length && expanded[toast.id]" class="toast-details">
         <li v-for="(item, idx) in toast.items" :key="`${toast.id}-${idx}`">
           <span class="toast-detail-alias">{{ resolveDeviceName(item.alias) }}</span>
-          <span class="toast-detail-msg">{{ item.message || item.error || '执行失败' }}</span>
+          <span class="toast-detail-msg">{{ item.superseded ? '已被后续操作替代' : item.message || item.error || '执行失败' }}</span>
         </li>
       </ul>
     </div>
@@ -126,17 +126,17 @@ function variantIcon(variant: string): string {
 
 .toast-card[data-variant='success'] {
   border-color: color-mix(in srgb, var(--color-ok) 45%, var(--color-border));
-  background: color-mix(in srgb, var(--color-ok-soft) 55%, var(--color-surface-elevated));
+  background: color-mix(in srgb, var(--color-ok) 7%, var(--color-surface-elevated));
 }
 
 .toast-card[data-variant='warning'] {
   border-color: color-mix(in srgb, var(--color-warn) 48%, var(--color-border));
-  background: color-mix(in srgb, var(--color-warn-soft) 55%, var(--color-surface-elevated));
+  background: color-mix(in srgb, var(--color-warn) 7%, var(--color-surface-elevated));
 }
 
 .toast-card[data-variant='error'] {
   border-color: color-mix(in srgb, var(--color-danger) 50%, var(--color-border));
-  background: color-mix(in srgb, var(--color-danger-soft) 55%, var(--color-surface-elevated));
+  background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface-elevated));
 }
 
 .toast-main {

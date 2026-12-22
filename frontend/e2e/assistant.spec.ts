@@ -8,6 +8,9 @@ const SCREENSHOT_DIR = decodeURIComponent(new URL('../screenshots', import.meta.
 
 const MOCK_LIVE_PY = `
 import asyncio, base64, json, sys, uvicorn
+from contextlib import asynccontextmanager
+sys.path.insert(0, "../backend/tests")
+from fake_wyoming import FakeWyoming
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
@@ -15,6 +18,15 @@ from starlette.websockets import WebSocketDisconnect
 
 state = {"handshakes": 0, "audio_frames": 0, "audio_bytes": 0, "texts": [], "tool_responses": []}
 active_ws = None
+detector = FakeWyoming()
+
+@asynccontextmanager
+async def lifespan(_app):
+    await detector.start()
+    try:
+        yield
+    finally:
+        await detector.stop()
 
 async def ws_live(ws):
     global active_ws
@@ -44,7 +56,13 @@ async def ws_live(ws):
             active_ws = None
 
 async def get_stats(_req):
-    return JSONResponse({**state, "connected": active_ws is not None})
+    listening = [len(c.audio_bytes()) for c in detector.conns if not c.closed.is_set()]
+    return JSONResponse({**state, "connected": active_ws is not None,
+                         "wake_uri": detector.uri, "wake_streams": listening})
+
+async def detect(_req):
+    await detector.send_detection("hey_jarvis")
+    return JSONResponse({"ok": True})
 
 async def post_send(req):
     if active_ws is None:
@@ -56,7 +74,8 @@ async def post_send(req):
     await active_ws.send_text(json.dumps(body))
     return JSONResponse({"ok": True})
 
-app = Starlette(routes=[
+app = Starlette(lifespan=lifespan, routes=[
+    Route("/_mock/detect", detect, methods=["POST"]),
     Route("/_mock/stats", get_stats, methods=["GET"]),
     Route("/_mock/send", post_send, methods=["POST"]),
     WebSocketRoute("/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent", ws_live),
@@ -225,7 +244,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
           '--no-simulate',
         ],
         {
-          cwd: '/workspace/self-hosted-ha/frontend',
+          cwd: new URL('../', import.meta.url),
           env: {
             ...process.env,
             GEMINI_API_KEY: 'test-key-e2e',
@@ -247,7 +266,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
           '--strictPort',
         ],
         {
-          cwd: '/workspace/self-hosted-ha/frontend',
+          cwd: new URL('../', import.meta.url),
           env: {
             ...process.env,
             VITE_API_PROXY: `http://127.0.0.1:${backendPort}`,
@@ -521,10 +540,12 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
 
     try {
       mockLiveProc = spawn('../backend/.venv/bin/python', ['-c', MOCK_LIVE_PY, String(mockLivePort)], {
-        cwd: '/workspace/self-hosted-ha/frontend',
+        cwd: new URL('../', import.meta.url),
         stdio: 'pipe',
       });
-      await waitForUrl(`http://127.0.0.1:${mockLivePort}/_mock/stats`, 20_000);
+      const mockRoot = `http://127.0.0.1:${mockLivePort}/_mock`;
+      await waitForUrl(mockRoot + '/stats', 20_000);
+      const { wake_uri } = await (await fetch(mockRoot + '/stats')).json();
 
       devProc = spawn(
         '../backend/.venv/bin/python',
@@ -540,10 +561,12 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
           '--no-simulate',
         ],
         {
-          cwd: '/workspace/self-hosted-ha/frontend',
+          cwd: new URL('../', import.meta.url),
           env: {
             ...process.env,
             GEMINI_API_KEY: 'test-key-live',
+            GEMINI_BASE_URL: `http://127.0.0.1:${mockLivePort}`,
+            WAKEWORD_URI: wake_uri,
             GEMINI_LIVE_URL: `ws://127.0.0.1:${mockLivePort}/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`,
             ALLOWED_ORIGINS: `http://127.0.0.1:${vitePort}`,
           },
@@ -563,7 +586,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
           '--strictPort',
         ],
         {
-          cwd: '/workspace/self-hosted-ha/frontend',
+          cwd: new URL('../', import.meta.url),
           env: {
             ...process.env,
             VITE_API_PROXY: `http://127.0.0.1:${backendPort}`,
@@ -581,6 +604,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
           handshakes: number;
           audio_frames: number;
           audio_bytes: number;
+          wake_streams: number[];
           texts: string[];
           tool_responses: Array<{ id: string; name: string; response: unknown }>;
         };
@@ -759,6 +783,27 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
 
       await pageA.locator('.live-voice-btn').click();
       await expect(pageA.locator('.live-bar')).toHaveCount(0);
+
+      // 8. Browser -> real hub -> local Wyoming. Audio switches to Live only after detection.
+      await expect.poll(async () => (await getMockStats()).connected).toBe(false);
+      const before = await getMockStats();
+      expect(before.wake_streams).toEqual([]);
+      await pageB.goto(`http://127.0.0.1:${vitePort}/settings`);
+      await pageB.getByRole('switch', { name: '唤醒词（仅本机）' }).click();
+      await pageB.getByRole('button', { name: '开启唤醒词' }).click();
+      await expect.poll(async () => (await getMockStats()).wake_streams[0] ?? 0).toBeGreaterThan(0);
+      expect((await getMockStats()).handshakes).toBe(before.handshakes);
+      expect((await getMockStats()).audio_bytes).toBe(before.audio_bytes);
+      expect((await fetch(mockRoot + '/detect', { method: 'POST' })).ok).toBe(true);
+      await expect(pageB.locator('.live-bar')).toHaveAttribute('data-state', 'listening');
+      await expect.poll(async () => (await getMockStats()).audio_bytes).toBeGreaterThan(before.audio_bytes);
+      await expect.poll(async () => (await getMockStats()).wake_streams).toEqual([]);
+      expect((await getMockStats()).handshakes).toBe(before.handshakes + 1);
+      await pageB.locator('.live-voice-btn').click();
+      await expect.poll(async () => (await getMockStats()).wake_streams[0] ?? 0).toBeGreaterThan(0);
+      await pageB.getByRole('button', { name: '关闭对话' }).click();
+      await pageB.getByRole('button', { name: '关闭本机唤醒词' }).click();
+      await expect.poll(async () => (await getMockStats()).wake_streams).toEqual([]);
     } finally {
       await ctxA.close();
       await ctxB.close();

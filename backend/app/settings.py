@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     # --- Home Assistant connection ---
     ha_url: str = "http://localhost:8123"  # http(s):// or ws(s)://
-    ha_token: str = ""
+    ha_token: str = Field(default="", repr=False)
     ha_ping_interval: float = 30.0
     ha_pong_timeout: float = 10.0
     ha_call_timeout: float = 5.0
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     # --- Feyree EV charger service (PLAN.md Phase 3.5); empty FEYREE_URL = driver disabled ---
     feyree_url: str = ""
-    feyree_token: str = ""
+    feyree_token: str = Field(default="", repr=False)
     feyree_call_timeout: float = 8.0
     feyree_backoff_base: float = 1.0
     feyree_backoff_max: float = 60.0
@@ -51,13 +51,14 @@ class Settings(BaseSettings):
 
     # --- frontend auth ---
     auth_enabled: bool = True
-    api_tokens: str = ""  # "name:token,name2:token2" (or bare tokens)
-    auth_tokens: list[dict[str, Any]] = Field(default_factory=list)  # from settings.yaml
+    api_tokens: str = Field(default="", repr=False)  # "name:token,name2:token2" (or bare tokens)
+    auth_tokens: list[dict[str, Any]] = Field(default_factory=list, repr=False)  # from settings.yaml
     tailscale_auth_enabled: bool = False
     tailscale_trusted_proxies: str = ""  # comma-separated direct peer IP addresses
 
     # --- automations ---
     automations_enabled: bool = True
+    automations_demo_rules: bool = False
     automations_dir: Path | None = None  # optional extra folder with rule *.py files
     automations_reload: bool = False
     automations_timeout: float = 30.0
@@ -66,7 +67,7 @@ class Settings(BaseSettings):
     wallpaper_max_bytes: int = 10 * 1024 * 1024  # env WALLPAPER_MAX_BYTES
 
     # --- AI assistant (Google Gemini); empty GEMINI_API_KEY = feature disabled. Never log these. ---
-    gemini_api_key: str = ""
+    gemini_api_key: str = Field(default="", repr=False)
     gemini_base_url: str = "https://generativelanguage.googleapis.com"
     gemini_model: str = "gemini-4-hydrogen"  # model ids change often; stable fallback: gemini-3.5-flash-lite
     gemini_tts_model: str = "gemini-3.8-flash-tts"  # fallback: gemini-3.8-flash-lite-tts

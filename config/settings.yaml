@@ -24,6 +24,7 @@ log:
   json: true
 
 automations:
+  demo_rules: true  # only the bundled demo devices use these four rules
   enabled: true
   timeout: 30          # seconds per rule run
   # dir: /config/automations   # optional extra rule files (or env AUTOMATIONS_DIR)

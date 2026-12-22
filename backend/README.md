@@ -8,7 +8,7 @@ Python >= 3.12. Sits between a headless Home Assistant and the frontend: one Web
 
 ```bash
 cd backend
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'     # needs python3-venv + pip
+python3 -m venv .venv && .venv/bin/pip install -c requirements.lock -e '.[dev]'
 export HA_URL=http://localhost:8123 HA_TOKEN=<long-lived token> API_TOKENS=dev:dev-token
 .venv/bin/python -m uvicorn app.main:create_app --factory --port 8000
 curl localhost:8000/health
@@ -18,9 +18,35 @@ curl -H 'Authorization: Bearer dev-token' localhost:8000/api/devices
 The backend keeps retrying (exponential backoff 1s..60s with jitter) while HA is unreachable;
 `/health` then reports `ha_connected: false`.
 
-Docker: from the repo root `cp .env.example .env`, fill in `HA_TOKEN`, `docker compose up -d`.
+From the repo root, copy `.env.example` to `.env`, configure HA and the API tokens, then run `docker compose up -d --build`.
+Run `docker compose exec -T backend python -m app.tools.check_proxy` for a read-only HTTP and WebSocket check through web.
+When changing runtime dependencies, update `requirements.lock` including transitive versions, build the Python 3.12 image,
+and run the test suite. With nginx:alpine cached locally, run
+`python3 scripts/test_proxy_recovery.py --backend-image self-hosted-ha-backend:latest` from the repo root
+to check backend replacement, a local light command and a simulated HA restart on an isolated Docker network.
+Add `--web-image self-hosted-ha-web:latest` to test the bundled Nginx configuration, built PWA files and deep links.
 For development without hardware, `ha/configuration.yaml` enables HA's `demo:` integration and
 `config/devices.yaml` maps its entities.
+
+### Test against an isolated Home Assistant demo
+
+Run these commands from the repository root on a development machine. The first build installs
+the backend. The second adds pytest to a separate image. Both use the checked-out backend code,
+so rebuild them after changing it. Have the HA image from `docker-compose.yml` available locally
+before running the script.
+
+```bash
+docker build --pull=false -t hub-check:backend backend
+printf '%s\n' 'FROM hub-check:backend' 'RUN pip install --no-cache-dir "pytest>=8" "pytest-asyncio>=0.24" && pip check' |
+  docker build --pull=false -t hub-check:test -
+timeout 560 python3 scripts/test_ha_demo.py --test-image hub-check:test
+```
+
+The script creates a fresh HA instance with an in-memory config directory, the demo YAML
+and no network interfaces beyond loopback. A separate container shares that loopback to run
+`tests/test_real_ha.py` against virtual devices. It uses a temporary user, ignores household
+credentials and publishes no ports. Both containers are removed on exit. The optional
+`--ha-image` flag selects another local HA image for compatibility testing.
 
 ## Configuration
 
@@ -43,7 +69,8 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 | `FEYREE_CALL_TIMEOUT` | `8` | REST timeout in seconds |
 | `FEYREE_BACKOFF_BASE` / `FEYREE_BACKOFF_MAX` | `1` / `60` | reconnect backoff |
 | `AUTOMATIONS_ENABLED` | `true` | run the automation engine |
-| `AUTOMATIONS_DIR` | (none) | extra folder with rule `*.py` files |
+| `AUTOMATIONS_DIR` | (none) | folder with household rule `*.py` files |
+| `AUTOMATIONS_DEMO_RULES` | false | enable the four bundled examples, explicitly enabled by config/settings.yaml for demo devices |
 | `AUTOMATIONS_RELOAD` | `false` | poll rule files for changes in development |
 | `AUTOMATIONS_TIMEOUT` | `30` | seconds per rule run |
 | `GEMINI_API_KEY` | (empty) | Google Gemini key; empty disables the assistant (all `/api/assistant/*` except `status` and `audio` answer 503 `assistant_disabled`); never logged |
@@ -64,6 +91,15 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 ## API
 
 * `GET /health` (no auth), `GET /api/{rooms,devices,devices/{alias},devices/{alias}/history,scenes,activity,camera/{alias}}`
+* `GET /api/diagnostics` returns `synced` and `has_power_conflict`. An administrator also gets the list
+  `power_conflicts` and `backup` with `status` (passed, failed or unknown), `checked_at` and `last_success_at`.
+  The endpoint reads local state and the latest report from `scripts/backup.py`. It triggers no scans, backups or commands.
+* `GET /api/activity?device=<alias>&limit=1` returns the newest recorded command for one device, including
+  failed or superseded requests. It cannot tell who operated a physical switch or a different app.
+* `PUT /api/schedules/{id}/enabled` and `PUT /api/scenes/{id}/auto-enabled` take `{"enabled":false}` or
+  `{"enabled":true}`. They change only the shared flag on the latest saved definition. Pausing a schedule also
+  pauses its end action. Pausing scene triggers leaves manual runs and weekly schedules unchanged.
+  A legacy task blocked by power protection can be paused. Enabling it again requires valid actions.
 * `GET /api/devices/{alias}/entities`: read-only list of the other HA entities of the same physical HA device
   (registry `device_id`), e.g. xiaomi_miot per-property sensors/switches. Entry: `entity_id, domain, name, state, unit,
   device_class, entity_category, last_changed, alias` (`alias` = hub device mapped to that entity, else null).
@@ -104,6 +140,16 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
   runs; rule code calling the device directly is unaffected. Params are checked against a per-action accepted-keys table
   (`ACCEPTED_PARAMS` in `app/core/capabilities.py`). Each change writes a `scene_edit` activity entry
   (`source` `user:<name>`). Rules using `ctx.scenes.run(id)` see the live list.
+* Each scene and schedule has an opaque `version`. Pass the version in `If-Match` for updates and deletion.
+  Manual scene runs accept the same header plus `{"rooms":{"<alias>":"<room id>"}}` with every targeted alias.
+  For `POST /api/schedules/{id}/run`, use the schedule version and the rooms of its start target. If that target
+  invokes a scene, include its version as `scene_version` in the body as well.
+  A stale version or changed target room returns 412 before dispatch. Older clients can omit these checks.
+* A scene's optional `last_run` contains `id`, `at`, `ok`, `failures` (alias, action and error code) and, when present,
+  `reviewed`. A partial run returns HTTP 502 with per-action results. Inspect the failed devices individually.
+  `POST /api/scenes/{id}/acknowledge` takes `{"run_id":123,"alias":"<device>"}` and returns 204.
+  The hub also resolves verifiable failures when the observed state matches the target. Both paths preserve the run history.
+  A newer run supersedes any earlier acknowledgement. Changing the actions hides results for the old definition.
 * `PUT /api/devices/{alias}/room` (any authenticated user): body `{"room": "<room id from devices.yaml>"}` moves the
   device, `{"room": null}` restores the devices.yaml room. 404 unknown alias, 422 unknown room. Returns the full device
   state. The alias never changes (scenes, schedules, rules and history keep working). The device dict has `room` (effective),
@@ -201,16 +247,38 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 * Weekly schedules (any authenticated user, table `schedules`). Shape: `{id, name, enabled, days:[1-7] (ISO, 1=Mon),
   at:"HH:MM", then:{scene:id} | {device, action, params}, until:null | {at:"HH:MM", then:{...}}, next_run, last_run,
   last_result ("ok"|"error"), last_error}`. `until` earlier than `at` fires on the next day (crosses midnight);
-  `until.at` must differ from `at`. `next_run` (ISO, local timezone) is the soonest of the two, null when disabled.
+  `until.at` must differ from `at`. `next_run` (ISO, local timezone) is the soonest of the two, null when disabled
+  or `blocked_by_power`. For active two-phase schedules, `next_phases` lists the next `at` and `until` separately.
   `GET /api/schedules`, `POST /api/schedules` (201), `PUT /api/schedules/{id}` (full replace; edits reschedule at once),
   `DELETE /api/schedules/{id}` (204), `POST /api/schedules/{id}/run` (runs `then` now; 200, or 502 with `error`).
   Same validation as scene actions; scene and schedule edits share one lock; a scene target must exist. Cron jobs run in `TIMEZONE` on a separate
   APScheduler instance (`app/core/schedules.py`); disabled schedules have no jobs. Runs missed while the backend is
-  down are **not** replayed (jobs are in memory; a job is also dropped when it is more than 60 s late). A failing
+  down are **not** replayed (jobs are in memory; a job is also dropped when it is more than 60 s late). Each
+  schedule stores independent start and end checkpoints in SQLite. At startup or after APScheduler reports
+  a missed job (for example, after host sleep), `missed` may
+  carry one ISO timestamp per missed phase (`at`, `until`). The corresponding `missed_targets` preserve the original
+  device action or scene ID across schedule edits. After checking device state,
+  POST `/api/schedules/{id}/acknowledge` with `{"phase":"until","due":"<exact timestamp>"}`.
+  This clears just that reminder for the household. Stale acknowledgements return 409.
+  No reminder is inferred when checkpoints are absent or a legacy client changed the definition without
+  updating its checkpoint. A failing
   target records `last_error` and never stops the scheduler; each run is bounded to 30 s. Origin of everything a run
   does is `schedule:<id>` (matches `ignore_origins={"schedule:*"}`); activity kind `schedule` (`source` `schedule:<id>`,
   or `user:<name>` for a manual run). Schedules use wall-clock cron in `TIMEZONE` (no DST handling; the default
-  Asia/Kuala_Lumpur has none). The WS `snapshot` also carries `scenes` and `schedules`.
+  Asia/Kuala_Lumpur has none). The WS `snapshot` also carries `scenes`, `schedules` and `countdowns`.
+* `PUT /api/schedules/{id}/skip` takes `{"version":"<current>","due":"<start timestamp>","skip":true}`.
+  Use the exact `next_phases.at` for an interval or `next_run` for a single action. This skips that start and
+  its own end, including across midnight. The end of an already running interval is preserved. Undo before the
+  start by passing `skip:false`, the new version and `skip.at`. A stale date returns 409. Cancel the skip before
+  changing actions or times. The hub retires a skipped interval without producing a missed-run reminder.
+* `GET /api/countdowns` returns the household's timers. Set one for a confirmed running HA light or fan using
+  `PUT /api/countdowns/{alias}` with `{"minutes":30,"expected":null}`. Allowed durations are 15, 30 and 60 minutes.
+  To replace an active timer, pass its current `id` as `expected`. Add `"extend":true` to extend from the saved deadline.
+  Each change creates a fresh ID. `DELETE /api/countdowns/{alias}` with `If-Match: "<id>"` cancels an active timer
+  or acknowledges a `review` result. A conflicting edit or a timer already `sending` returns 409.
+  The hub stores the deadline and original ON interval in SQLite. An early OFF cancels the timer.
+  Stale or unverifiable deadlines and uncertain delivery require review. The hub never retries a shutdown on restart.
+  The WebSocket `countdowns` event carries the entire list after each change.
 * `WS /ws` (token via `Authorization: Bearer` or `?token=`): `snapshot`, `device_update`,
   `connection`, `activity`, `scenes` (`{"type":"scenes","scenes":[...]}` after every scene change),
   `schedules` (`{"type":"schedules","schedules":[...]}` after changes and after each run), `action_result`; client sends `{"type":"action","request_id","alias","action","params"}`.
@@ -324,7 +392,8 @@ event handlers that are coroutines run as tracked tasks, never in the WS reader;
 (checked at registration, error goes to the rule's `last_error`) and one bad trigger cannot break the reconnect.
 A failed `unsubscribe_events` is dropped (HA forgets subscriptions when the connection closes).
 
-Rules are plain async functions in `app/automations/rules/*.py` (or any `*.py` in `AUTOMATIONS_DIR`),
+Household rules are plain async functions in `AUTOMATIONS_DIR/*.py`. The bundled examples
+in `app/automations/rules/` are opt-in via `automations.demo_rules`. Rules are
 loaded at startup; decorators only register them, nothing runs at import. Rules use business
 aliases only. See `rules/rules_light.py`, `rules_climate.py`, `rules_evening.py`.
 
@@ -442,10 +511,13 @@ cut with `ignore_origins={"rule:*"}` (fnmatch on the origin; `"physical"` matche
 origin); as a last resort each rule is limited to 60 runs/min. A rule that runs a scene gets its
 changes attributed to `rule:<name>`, not `scene:<id>`.
 
-API: `GET /api/automations`, `POST /api/automations/{name}/enable|disable` (persisted in SQLite),
-`POST /api/automations/{name}/run` (manual run, ignores enabled/guards). The frontend WS also gets
-`automation` messages, discriminated by `change`: `{"type":"automation","change":"run","rule","enabled","trigger","ok","error","duration_ms","run_count","last_run"}`
-per run, and `{"type":"automation","change":"enabled","rule","enabled"}` on every enable/disable call (also when the state is unchanged).
+`GET /api/automations` includes `target_aliases` and `target_scenes` from statically identifiable calls.
+Dynamic Python expressions may be absent. The `references` list includes devices used for triggers or conditions.
+When available, `next_run` is the next scheduled check. Conditions can still prevent execution.
+`POST /api/automations/{name}/enable|disable` persists the flag in SQLite.
+`POST /api/automations/{name}/run` runs manually, ignoring enabled/guards. The frontend WS also gets
+`automation` messages with `rule`, `enabled` and `next_run`. A `change` of `run` includes `trigger`, `ok`,
+`error`, `duration_ms`, `run_count` and `last_run`. Each enable/disable call publishes a change of `enabled`.
 Disable everything with `AUTOMATIONS_ENABLED=false`. For tests, inject `clock=ManualClock(...)` into
 `AutomationEngine` and use `engine.fire_trigger(name)`, `engine.run_manual(name)`, `await engine.wait_idle()`.
 
@@ -489,7 +561,8 @@ API (all need normal auth; errors are `{"code","message"}`: `assistant_disabled`
 `assistant_busy` 409 while the same user has a request running (the guard also covers TTS and speaker playback),
 `assistant_stale` 409 / `assistant_pending_expired` 410 on confirm, `assistant_auth` / `assistant_upstream` / `assistant_timeout` 502/504):
 
-- `GET /api/assistant/status` -> `{enabled, name, requests_today, daily_limit, speaker_playback, suggestions_last_refresh}`
+- `GET /api/assistant/status` -> `{enabled, name, requests_today, daily_limit, speaker_playback, suggestions_last_refresh, wakeword_enabled, live_quota_available}`
+  `wakeword_enabled` requires an enabled assistant and a valid configured detector address. The socket reports reachability. `live_quota_available` checks whether the remaining Live budget can fund a session. The reservation at session start is authoritative.
   (`suggestions_last_refresh`: `null` before the first refresh, else `{at, returned, valid, dropped, repaired, reasons: [max 5 short strings]}`, memory only; `dropped` = first-round invalid items the repair round did not recover)
 - `POST /api/assistant/chat` `{conversation_id?, text, speak?, target?}` -> `{conversation_id, reply_text, actions_done[], pending[], audio_url?, played_on?, audio_error?, error?}`.
   If a later Gemini call fails after actions already ran, the answer is still 200: `reply_text` is a short hub-generated
@@ -702,6 +775,29 @@ Not yet tried: custom models, concurrency beyond one stream, and real browsers/t
 .venv/bin/python -m pytest
 ```
 
+## Command results
+
+Superseded slider calls report `superseded: true` and `ok: false`. Scene and schedule summaries
+retain the individual device errors. For common home controls (power, brightness, fan speed,
+climate mode and target temperature), scene, schedule and rule commands also check reported state.
+If it does not match within 1.5 seconds of the receipt, the result is `unconfirmed`. Commands
+without an absolute target retain driver receipt semantics. No failed batch is repeated automatically.
+
+## Protected outlets
+
+Set `protect_power: true` on a switch in the mounted devices.yaml. The guard applies to
+every alias of that entity. Automated off and toggle attempts are rejected at execution,
+including legacy tasks. A schedule with a blocked end also blocks its start. Admins can
+review `GET /api/power-conflicts` or Settings for stored conflicts and recognizable Python
+rule references. Static analysis cannot resolve every dynamic target.
+
+The UI converts a protected toggle into explicit on or off. After the user approves off,
+it requests `POST /api/devices/{alias}/power-off-confirmation` and sends the returned
+single-use ticket in `X-Power-Confirmation` with an empty-parameter HTTP turn_off action
+within 30 seconds. WebSocket commands and older clients cannot switch the outlet off.
+Update the backend and config before releasing the UI. This protects against accidental
+operations in the hub. Separate HA automations and physical controls remain independent.
+
 ## Device pairing and revocation
 
 The backend creates the `device_tokens` table in the existing SQLite database on startup.
@@ -720,8 +816,10 @@ With no static token configured, device tokens can still be managed through the 
 Use a static token in the `Authorization: Bearer` header for these endpoints. Device tokens
 grant the normal REST and WebSocket access. Clients can keep using `?token=` where browser APIs
 cannot set the header. Last use records successful REST authentication and WebSocket handshakes.
-Revocation blocks the next REST request or WebSocket handshake. Existing WebSockets keep their
-session until they disconnect. The server stores only a SHA-256 digest of each issued token.
+Revocation blocks subsequent requests and handshakes. API revocation immediately signals all
+sockets of that token to close with code 4401, including Live and wake sessions. The server
+checks for out-of-process CLI revocations every 15 seconds. Other tokens with the same name
+stay connected. The server stores only a SHA-256 digest of each issued token.
 
 An admin pairing UI can display or transfer the token once, then use the ID from the
 list for revocation. Store the issued token on the paired device and keep the admin credential
@@ -838,24 +936,23 @@ account-specific settings listed in `.env.example`.
 
 ## Daily backups
 
-Run from the repository root with Python 3 and read access to both config directories
-and the databases. Defaults match the Compose volumes. For a local backend, pass the
-actual DB file, for example `--db-path backend/data/hub.db`.
+Use Python 3.10+ on the host. Supply the actual host path with `--config-dir` or set a literal
+`CONFIG_PATH` in the environment or the repository's `.env`. Relative CONFIG_PATH values
+resolve from the repository root. Missing configuration fails closed. For a local backend,
+pass the actual DB file with `--db-path`. Use `--external-ha` when HA runs separately.
+For bundled HA replace it with `--ha-config-dir /absolute/path/to/ha`.
 
 ```bash
-python3 scripts/backup.py --output-dir /var/backups/self-hosted-ha --retention-days 14
+python3 scripts/backup.py --external-ha --output-dir /var/backups/self-hosted-ha --retention-days 14
+python3 scripts/backup.py --verify /path/to/archive.tar.gz
 ```
 
-Use `--ha-config-dir` for a custom host path mapped to HA's `/config`. The dated tarball
-contains `config/`, `ha-config/` and `data/hub.db`. The script uses SQLite's online
-backup API for the hub and for HA's default SQLite recorder file when present. HA
-configuration files are copied as they are read. The archive is private to its owner
-and can contain secrets from HA configuration. A successful run removes this script's
-older archives based on age in days.
-
-Example crontab entry for 03:15 in the cron daemon's time zone. Use a user with access to HA
-config and write permission on the backup directory.
-
-```cron
-15 3 * * * /usr/bin/python3 /srv/self-hosted-ha/scripts/backup.py --output-dir /var/backups/self-hosted-ha --retention-days 14
-```
+Archives contain the selected config, the hub SQLite online snapshot and its committed
+wallpapers. Local HA backup also includes its config and an online snapshot of the default
+SQLite recorder if present. The private archive can contain secrets. Store encrypted copies
+off the NAS and back up root .env, remote HA and independent services separately.
+Before publishing a new archive or pruning any previous ones, the script reads the entire
+gzip stream, verifies its checksum, compares devices.yaml with the selected config, checks
+hub SQLite integrity and validates wallpaper entries and sizes. Allow space for a temporary
+database copy. Run `--verify` again after copying the backup. Restore into an empty directory first. See
+[DEPLOY.md](../DEPLOY.md#9-备份与恢复) for the restore procedure and daily cron example.

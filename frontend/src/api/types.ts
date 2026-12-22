@@ -41,6 +41,7 @@ export interface DeviceBase {
   default_display_as?: DisplayAs | null;
   display_overridden?: boolean;
   favorite: boolean;
+  protect_power?: boolean;
   favorite_order?: number | null;
   discovered?: boolean;
   parent?: string | null;
@@ -163,6 +164,9 @@ export type Device =
   | DeviceBase;
 
 export type ErrorCode =
+  | 'unconfirmed'
+  | 'superseded'
+  | 'power_confirmation_required'
   | 'unknown_device'
   | 'unknown_scene'
   | 'unknown_action'
@@ -284,6 +288,8 @@ export interface SceneAutoStatus {
 }
 
 export interface Scene {
+  version?: string;
+  last_run?: { id: number; at: string; ok: boolean; reviewed?: string[]; failures: Array<Pick<ActionResult, 'alias' | 'action' | 'error'>> };
   id: string;
   name: string;
   icon: string | null;
@@ -361,7 +367,22 @@ export interface ScheduleUntil {
   then: ScheduleTarget;
 }
 
+export interface Countdown {
+  id: string;
+  device: string;
+  source: string;
+  due: string;
+  status: 'active' | 'sending' | 'review';
+  reason: string | null;
+}
+
 export interface WeeklySchedule {
+  skip?: { at: string; until?: string };
+  version?: string;
+  missed?: Partial<Record<'at' | 'until', string>>;
+  missed_targets?: Partial<Record<'at' | 'until', ScheduleTarget>>;
+  next_phases?: Partial<Record<'at' | 'until', string>>;
+  blocked_by_power?: boolean;
   id: string;
   name: string;
   enabled: boolean;
@@ -383,6 +404,11 @@ export interface ScheduleUpsertPayload {
   at: string;
   then: ScheduleTarget;
   until: ScheduleUntil | null;
+}
+
+export interface ScheduleRunScope {
+  rooms: Record<string, string | null>;
+  scene_version?: string;
 }
 
 export interface ScheduleRunResponse {
@@ -479,6 +505,7 @@ export interface WsSnapshotMessage {
   ha_connected: boolean;
   scenes?: Scene[];
   schedules?: WeeklySchedule[];
+  countdowns?: Countdown[];
   kiosk_layouts?: Record<string, KioskLayout>;
   discovery?: {
     count: number;
@@ -550,6 +577,7 @@ export interface WsAutomationMessage {
   duration_ms?: number | null;
   run_count?: number;
   last_run?: string | null;
+  next_run?: string | null;
   enabled?: boolean;
   [key: string]: unknown;
 }
@@ -557,6 +585,11 @@ export interface WsAutomationMessage {
 export interface WsScenesMessage {
   type: 'scenes';
   scenes: Scene[];
+}
+
+export interface WsCountdownsMessage {
+  type: 'countdowns';
+  countdowns: Countdown[];
 }
 
 export interface WsSchedulesMessage {
@@ -571,6 +604,10 @@ export interface WsKioskMessage {
 }
 
 export interface AutomationRule {
+  target_aliases?: string[];
+  target_scenes?: string[];
+  references?: string[];
+  next_run?: string | null;
   name: string;
   description: string | null;
   module: string;
@@ -594,7 +631,25 @@ export interface AutomationRunResponse {
   duration_ms: number | null;
 }
 
+export interface HubDiagnostics {
+  synced: boolean;
+  has_power_conflict: boolean;
+  power_conflicts?: string[];
+  backup?: {
+    status: 'unknown' | 'passed' | 'failed';
+    checked_at: string | null;
+    last_success_at: string | null;
+  };
+}
+
+export interface TerminalProfile {
+  name: string;
+  person: string | null;
+  admin: boolean;
+}
+
 export interface DeviceTokenInfo {
+  person?: string | null;
   id: number;
   name: string;
   created_at: string;
@@ -632,6 +687,8 @@ export interface AssistantSuggestionsRefreshInfo {
 
 export interface AssistantStatus {
   enabled: boolean;
+  wakeword_enabled?: boolean;
+  live_quota_available?: boolean;
   name: string;
   requests_today: number;
   daily_limit: number;
@@ -786,6 +843,7 @@ export type WsServerMessage =
   | WsErrorMessage
   | WsAutomationMessage
   | WsScenesMessage
+  | WsCountdownsMessage
   | WsSchedulesMessage
   | WsKioskMessage
   | WsAssistantPendingMessage
@@ -807,6 +865,9 @@ export interface WsPingRequest {
 export type WsClientMessage = WsActionRequest | WsPingRequest;
 
 export const ERROR_MESSAGES: Record<ErrorCode, string> = {
+  unconfirmed: '已发送，设备状态尚未确认',
+  superseded: '已被后续操作替代',
+  power_confirmation_required: '设备受断电保护，请更新页面并手动确认关闭',
   unknown_device: '设备不存在，请刷新',
   unknown_scene: '设备不存在，请刷新',
   unknown_action: '操作无效',

@@ -32,11 +32,11 @@ async def set_sun(s, state: str, next_setting: datetime | None = None) -> None:
 
 
 def test_discovery_finds_exactly_the_shipped_rules():
-    assert {r.name for r in discover_rules()} == SHIPPED
+    assert {r.name for r in discover_rules(include_demo=True)} == SHIPPED
 
 
 async def test_backyard_motion_at_night_turns_decor_lights_on(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await set_sun(s, "below_horizon")
         await s.physical(DECOR_ENT, "off")  # start with the lights off
@@ -49,7 +49,7 @@ async def test_backyard_motion_at_night_turns_decor_lights_on(fake_ha: FakeHA):
 
 
 async def test_backyard_motion_in_daylight_does_nothing(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await set_sun(s, "above_horizon")
         await s.physical(DECOR_ENT, "off")
@@ -62,7 +62,7 @@ async def test_backyard_motion_in_daylight_does_nothing(fake_ha: FakeHA):
 
 
 async def test_backyard_off_after_300_seconds_without_motion(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await s.physical(MOTION_ENT, "on")
         await s.physical(MOTION_ENT, "off")  # the 300 s quiet period starts
@@ -77,7 +77,7 @@ async def test_backyard_off_after_300_seconds_without_motion(fake_ha: FakeHA):
 
 
 async def test_motion_within_the_quiet_period_keeps_the_lights_on(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await s.physical(MOTION_ENT, "on")
         await s.physical(MOTION_ENT, "off")
@@ -90,7 +90,7 @@ async def test_motion_within_the_quiet_period_keeps_the_lights_on(fake_ha: FakeH
 
 
 async def test_off_rule_does_not_touch_lights_that_are_already_off(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await s.physical(DECOR_ENT, "off")
         await s.physical(MOTION_ENT, "on")
@@ -105,7 +105,7 @@ async def test_off_rule_does_not_touch_lights_that_are_already_off(fake_ha: Fake
 async def test_off_rule_turns_off_lights_the_user_switched_on_manually(fake_ha: FakeHA):
     """Current behaviour (see the design note in the report): the rule does not check who turned the
     lights on, so a user's manual 'on' is switched off after the quiet period."""
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await s.physical(DECOR_ENT, "off")
         await s.actions.execute(DECOR, "turn_on", source="user:dev")  # the user switches them on
@@ -119,7 +119,7 @@ async def test_off_rule_turns_off_lights_the_user_switched_on_manually(fake_ha: 
 
 
 async def test_night_ac_setpoint_raises_the_target_when_cooling(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await s.physical(HVAC_ENT, "cool", {"hvac_action": "cooling", "temperature": 21})
         res = await s.engine.fire_trigger("night_ac_setpoint")
@@ -130,7 +130,7 @@ async def test_night_ac_setpoint_raises_the_target_when_cooling(fake_ha: FakeHA)
 
 
 async def test_night_ac_setpoint_does_nothing_when_not_cooling(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await s.physical(HVAC_ENT, "heat", {"hvac_action": "heating", "temperature": 21})
         before = call_count(s.fake)
@@ -141,7 +141,7 @@ async def test_night_ac_setpoint_does_nothing_when_not_cooling(fake_ha: FakeHA):
 
 
 async def test_evening_scene_is_scheduled_fifteen_minutes_before_sunset(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         setting = START + timedelta(hours=6)  # 18:00 UTC
         await set_sun(s, "above_horizon", setting)
@@ -152,7 +152,7 @@ async def test_evening_scene_is_scheduled_fifteen_minutes_before_sunset(fake_ha:
 
 
 async def test_evening_scene_runs_the_home_scene_attributed_to_the_rule(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await set_sun(s, "above_horizon", START + timedelta(hours=6))
         s.clock.set(datetime(2026, 12, 2, 17, 45, tzinfo=timezone.utc))  # inside sunset-30 .. 23:00
@@ -170,7 +170,7 @@ async def test_evening_scene_runs_the_home_scene_attributed_to_the_rule(fake_ha:
 
 
 async def test_evening_scene_is_skipped_outside_its_window(fake_ha: FakeHA):
-    rules = discover_rules()
+    rules = discover_rules(include_demo=True)
     async with build_stack(fake_ha, rules) as s:
         await set_sun(s, "above_horizon", START + timedelta(hours=6))  # sunset 18:00, window 17:30-23:00
         before = call_count(s.fake)
@@ -179,3 +179,33 @@ async def test_evening_scene_is_skipped_outside_its_window(fake_ha: FakeHA):
             assert await s.engine.fire_trigger("evening_scene") is None
         assert s.rt("evening_scene").skipped_count == 2 and s.runs("evening_scene") == 0
         assert call_count(s.fake) == before
+
+
+async def test_household_rules_exclude_examples_but_allow_custom_and_reload(tmp_path):
+    import asyncio
+    from pathlib import Path
+    from app.main import create_app
+    from app.settings import Settings
+
+    home = Path(__file__).resolve().parents[2] / "config.home"
+    folder = tmp_path / "rules"
+    folder.mkdir()
+    settings = Settings.load(_env_file=None, config_dir=home, db_path=str(tmp_path / "hub.db"),
+                             automations_dir=folder, discovery_enabled=False, gemini_api_key="", feyree_url="")
+    assert settings.automations_enabled and not settings.automations_demo_rules
+    assert not discover_rules()
+    app = create_app(settings, start_ha=False)
+    async with asyncio.timeout(10), app.router.lifespan_context(app):
+        s = app.state.services
+        assert s.automations.list() == []
+        assert {sc.id for sc in s.scenes} == {"all_off", "gaming", "gaming_room_off", "sleep"}
+        assert all(s.mapper.get(act.device) for sc in s.scenes for act in sc.actions)
+        (folder / "family.py").write_text('''from app.automations import on_state
+@on_state("living_room.fan", to=True)
+async def family(ctx):
+    await ctx.scenes.run("sleep")
+''')
+        await s.automations.reload()
+        assert [x["name"] for x in s.automations.list()] == ["family"]
+        assert s.automations.get("family")["load_error"] is None
+        assert not await s.automations.reload()

@@ -375,6 +375,27 @@ describe('useDevicesStore state machine', () => {
     expect((store.byAlias['room_a.main_light'] as LightDevice).brightness).toBe(45);
   });
 
+  it('does not retry via REST when sending loses the live connection', async () => {
+    const store = useDevicesStore();
+    const connection = useConnectionStore();
+    connection.setWsStatus('connected');
+    connection.markLiveSnapshot();
+    const lamp = makeLight({ on: false });
+    store.applySnapshot({ [lamp.alias]: lamp });
+    const rest = vi.fn();
+    store.setRestActionExecutor(rest);
+    store.setActionSender(() => {
+      connection.setWsStatus('disconnected');
+      store.handleConnectionChange(false, true);
+      return null;
+    });
+    const result = await store.dispatchAction(lamp.alias, 'toggle');
+    expect(result.accepted).toBe(false);
+    expect(rest).not.toHaveBeenCalled();
+    expect(store.isDevicePending(lamp.alias)).toBe(false);
+    expect(store.byAlias[lamp.alias]).toEqual(lamp);
+  });
+
   it('falls back to REST executor when WS is unavailable', async () => {
     const store = useDevicesStore();
     store.applySnapshot({ 'room_a.outlet': makeSwitch({ on: false }) });
@@ -474,5 +495,79 @@ describe('useDevicesStore state machine', () => {
     } finally {
       favorite.mockRestore();
     }
+  });
+});
+
+describe('protected power', () => {
+  beforeEach(() => { setActivePinia(createPinia()); });
+  afterEach(() => {
+    useDevicesStore().reset();
+    vi.restoreAllMocks();
+  });
+
+  it('rejects duplicate taps and invalidates an in-flight confirmation across a disconnect', async () => {
+    const store = useDevicesStore();
+    const sw = makeSwitch({ protect_power: true, on: true });
+    store.applySnapshot({ [sw.alias]: sw });
+    let finish!: (result: { ticket: string }) => void;
+    const prepare = vi.spyOn(api, 'preparePowerOff').mockImplementation(() =>
+      new Promise(resolve => { finish = resolve; }),
+    );
+    const rest = vi.fn();
+    store.setRestActionExecutor(rest);
+    const first = store.toggleDevicePower(sw.alias);
+    store.answerPowerReview(true);
+    await Promise.resolve();
+    expect(prepare).toHaveBeenCalledOnce();
+    const duplicate = store.toggleDevicePower(sw.alias);
+    expect(store.powerReview).toBeNull();
+    expect((await duplicate).accepted).toBe(false);
+    store.handleConnectionChange(false);
+    store.handleConnectionChange(true);
+    const fresh = store.toggleDevicePower(sw.alias);
+    finish({ ticket: 'old' });
+    expect((await first).accepted).toBe(false);
+    expect(store.powerReview?.alias).toBe(sw.alias);
+    store.answerPowerReview();
+    expect((await fresh).accepted).toBe(false);
+    expect(rest).not.toHaveBeenCalled();
+  });
+
+  it('cancels without sending and sends a single explicit turn_off only after approval', async () => {
+    const store = useDevicesStore();
+    const sw = makeSwitch({ protect_power: true, on: true });
+    store.applySnapshot({ [sw.alias]: sw });
+    const prepare = vi.spyOn(api, 'preparePowerOff').mockResolvedValue({ ticket: 'once' });
+    const ws = vi.fn();
+    const rest = vi.fn().mockResolvedValue({ ok: true });
+    store.setActionSender(ws);
+    store.setRestActionExecutor(rest);
+    const cancelled = store.toggleDevicePower(sw.alias);
+    expect(store.powerReview?.name).toBe(sw.name);
+    store.answerPowerReview();
+    expect((await cancelled).accepted).toBe(false);
+    expect(prepare).not.toHaveBeenCalled();
+    const approved = store.toggleDevicePower(sw.alias);
+    store.answerPowerReview(true);
+    store.answerPowerReview(true);
+    expect((await approved).accepted).toBe(true);
+    expect(ws).not.toHaveBeenCalled();
+    expect(rest).toHaveBeenCalledExactlyOnceWith(sw.alias, 'turn_off', {}, 'once');
+  });
+
+  it('invalidates confirmation if the snapshot changes during the request', async () => {
+    const store = useDevicesStore();
+    const sw = makeSwitch({ protect_power: true, on: true });
+    store.applySnapshot({ [sw.alias]: sw });
+    vi.spyOn(api, 'preparePowerOff').mockImplementation(async () => {
+      store.applySnapshot({ [sw.alias]: sw });
+      return { ticket: 'expired' };
+    });
+    const rest = vi.fn();
+    store.setRestActionExecutor(rest);
+    const result = store.dispatchAction(sw.alias, 'turn_off');
+    store.answerPowerReview(true);
+    expect((await result).accepted).toBe(false);
+    expect(rest).not.toHaveBeenCalled();
   });
 });

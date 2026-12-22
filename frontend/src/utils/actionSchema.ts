@@ -45,8 +45,9 @@ export function isForbiddenSceneAction(deviceType: string, action: string): bool
   );
 }
 
-export function allowedActionsForDevice(device: Pick<Device, 'type' | 'actions'>): string[] {
-  return device.actions.filter((action) => !isForbiddenSceneAction(device.type, action));
+export function allowedActionsForDevice(device: Pick<Device, 'type' | 'actions' | 'protect_power'>): string[] {
+  return device.actions.filter((action) => !isForbiddenSceneAction(device.type, action) &&
+    !(device.protect_power && (action === 'turn_off' || action === 'toggle')));
 }
 
 export function controllableDevicesForActions(devices: Device[]): Device[] {
@@ -243,6 +244,9 @@ export function validateActionDraft(
 ): string | null {
   if (!device) {
     return `${labelPrefix}选择了不存在的设备`;
+  }
+  if (device.protect_power && (action === 'turn_off' || action === 'toggle')) {
+    return `${labelPrefix}：「${device.name}」受断电保护，请在设备页手动确认关闭`;
   }
   if (isForbiddenSceneAction(device.type, action)) {
     return `${labelPrefix}：出于安全考虑，充电桩的启停和延时预约不能放入场景或定时`;

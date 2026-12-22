@@ -105,6 +105,7 @@ def build_settings(
     ha_url: str, *, db_path: str | Path = ":memory:", config_dir: Path = REPO_CONFIG_DIR, **overrides: Any
 ) -> Settings:
     """Settings for the dev stack. Explicit values only: no .env, no settings.yaml overrides."""
+    overrides.setdefault("automations_demo_rules", True)
     return Settings(
         _env_file=None,
         ha_url=ha_url,

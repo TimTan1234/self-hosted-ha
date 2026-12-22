@@ -19,7 +19,8 @@ for alias, entry in config['devices'].items():
     kind = entry['type']
     name = names.get(key, key.replace('bulb_', '顶灯 ').replace('moes_light_', '壁灯 '))
     device = dict(alias=alias, room=entry['room'], name=name, type=kind, available=True,
-                  favorite=entry.get('favorite', False), actions=[], icon=None, options={})
+                  favorite=entry.get('favorite', False), protect_power=entry.get('protect_power', False),
+                  actions=[], icon=None, options={})
     if kind in ('light', 'fan', 'switch'):
         device.update(on=key in ('fan','purifier','colour_light','monitor_light','light_strip','pc_socket'),
                       actions=['turn_on','turn_off','toggle'])

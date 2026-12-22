@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { clearToken, setToken } from '@/api/auth';
 import type { ActivityItem, AutomationRule, DeviceTokenInfo } from '@/api/types';
 import DevicePairingSection from '@/components/settings/DevicePairingSection.vue';
+import { useActivitySource } from '@/composables/useActivitySource';
 import { useActivityStore } from '@/stores/activity';
 import { useAutomationsStore } from '@/stores/automations';
 import { useUiStore } from '@/stores/ui';
@@ -74,8 +75,16 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/automations', component: AutomationsView },
+        { path: '/scenes', name: 'scenes', component: { template: '<div />' } },
+      ],
+    });
+    await router.push('/automations');
     const wrapper = mount(AutomationsView, {
-      global: { stubs: { Dialog: false } },
+      global: { plugins: [router], stubs: { Dialog: false } },
     });
     await flushPromises();
 
@@ -114,11 +123,14 @@ describe('automations, activity rule copy, and admin token pairing', () => {
       duration_ms: 19,
       run_count: 4,
       last_run: '2026-12-02T02:00:00Z',
+      enabled: true,
+      next_run: '2026-12-03T02:00:00Z',
     });
     expect(store.ruleByName('ev_start_offpeak')?.run_count).toBe(4);
     expect(store.ruleByName('ev_start_offpeak')?.last_error).toBeNull();
+    expect(store.ruleByName('ev_start_offpeak')?.next_run).toBe('2026-12-03T02:00:00Z');
 
-    // WS change:"enabled" only flips enabled without clobbering last_run/run_count
+    // Pausing clears the next check without clobbering last_run/run_count.
     store.applyWsEvent({
       type: 'automation',
       change: 'enabled',
@@ -128,8 +140,15 @@ describe('automations, activity rule copy, and admin token pairing', () => {
       run_count: 99,
     });
     expect(store.ruleByName('ev_start_offpeak')?.enabled).toBe(false);
+    expect(store.ruleByName('ev_start_offpeak')?.next_run).toBeNull();
     expect(store.ruleByName('ev_start_offpeak')?.run_count).toBe(4);
     expect(store.ruleByName('ev_start_offpeak')?.last_run).toBe('2026-12-02T02:00:00Z');
+
+    store.applyWsEvent({
+      type: 'automation', rule: 'ev_start_offpeak', change: 'enabled',
+      enabled: true, next_run: '2026-12-04T02:00:00Z',
+    });
+    expect(store.ruleByName('ev_start_offpeak')?.next_run).toBe('2026-12-04T02:00:00Z');
 
     // Legacy WS event without change still applies run stats
     store.applyWsEvent({
@@ -174,7 +193,51 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     expect(wrapper.text()).not.toContain('规则：ev_start_offpeak');
   });
 
-  it('SettingsView hides pairing section cleanly on 403 without logging out user', async () => {
+  it('uses the origin saved with each action, without inferring who used a physical switch', () => {
+    const label = useActivitySource();
+    expect(label('ai:小明')).toBe('AI（小明）');
+    expect(label('ai:墙板')).toBe('AI（墙板）');
+    expect(label('user:手机:2')).toBe('手动操作 · 手机:2');
+    expect(label('countdown:卧室平板')).toBe('倒计时 · 卧室平板');
+    expect(label('ha:unknown')).toBe('设备状态变化 · 来源未知');
+    expect(label('unknown:internal')).toBe('其他来源');
+  });
+
+  it.each([false, true])('shows actionable HA recovery guidance for admin=%s', async admin => {
+    setToken('test-token');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/settings', component: SettingsView },
+        { path: '/', component: { template: '<div />' } },
+        { path: '/discovery', component: { template: '<div />' } },
+      ],
+    });
+    await router.push('/settings');
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/health') return Response.json({
+        status: 'degraded', ha_connected: false, ha_auth_failed: true, ha_last_error: 'admin detail',
+        calls_total: 0, uptime_s: 1,
+      });
+      if (url === '/api/me') return Response.json({ admin, name: '终端', person: null });
+      if (url === '/api/tokens' && !admin) return Response.json({}, { status: 403 });
+      if (url === '/api/metrics') return Response.json({ call_failure_rate: 0 });
+      return Response.json([]);
+    }));
+    const wrapper = mount(SettingsView, { global: { plugins: [router] } });
+    try {
+      await flushPromises();
+      const text = wrapper.text();
+      expect(text.includes('HA_TOKEN')).toBe(admin);
+      expect(text.includes('admin detail')).toBe(admin);
+      expect(text).toContain(admin ? '重新创建后端容器' : '请先用实体开关');
+    } finally {
+      wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('SettingsView checks the terminal profile and avoids any private requests from a paired phone', async () => {
     setToken('device-only-token');
     const router = createRouter({
       history: createMemoryHistory(),
@@ -209,11 +272,7 @@ describe('automations, activity rule copy, and admin token pairing', () => {
             { status: 200 },
           );
         }
-        if (url === '/api/tokens') {
-          return new Response(JSON.stringify({ detail: 'admin bearer token required' }), {
-            status: 403,
-          });
-        }
+        if (url === '/api/me') return Response.json({ admin: false, name: '手机', person: '家人' });
         return new Response('[]', { status: 200 });
       }),
     );
@@ -228,6 +287,10 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     expect(wrapper.text()).not.toContain('后端待扩');
     expect(wrapper.text()).not.toContain('本地预览');
     expect(wrapper.text()).not.toContain('设备配对与令牌管理');
+    expect(wrapper.text()).toContain('本机 · 手机 · 家人');
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/\/api\/(tokens|metrics|discovery|power-conflicts)/)]),
+    );
     expect(router.currentRoute.value.path).toBe('/settings');
   });
 
@@ -291,7 +354,7 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     // Revoke two-step confirm contains explicit warning copy
     await wrapper.get('button.revoke-btn').trigger('click');
     await flushPromises();
-    expect(document.body.textContent).toContain('吊销后该设备下一次请求失败，已打开的连接会保持到断开。');
+    expect(document.body.textContent).toContain('吊销后将立即断开该令牌的所有连接，其他设备不受影响。');
 
     const confirmRevoke = document.body.querySelector(
       'button.danger-confirm-btn',

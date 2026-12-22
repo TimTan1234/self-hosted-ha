@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS activity (
     latency_ms REAL
 );
 CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity(ts);
+CREATE INDEX IF NOT EXISTS idx_device_actions ON activity(alias, id DESC) WHERE kind='action';
 CREATE TABLE IF NOT EXISTS automation_state (
     name TEXT PRIMARY KEY,
     enabled INTEGER NOT NULL
@@ -60,6 +61,10 @@ CREATE TABLE IF NOT EXISTS scenes (
     position INTEGER NOT NULL DEFAULT 0,
     auto TEXT
 );
+CREATE TABLE IF NOT EXISTS countdowns (
+    alias TEXT PRIMARY KEY,
+    item TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schedules (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -68,6 +73,7 @@ CREATE TABLE IF NOT EXISTS schedules (
     at TEXT NOT NULL,
     then_json TEXT NOT NULL,
     until_json TEXT,
+    checkpoint TEXT,
     last_run TEXT,
     last_result TEXT,
     last_error TEXT
@@ -177,6 +183,7 @@ class Database:
         try:
             for table, column, ddl in (
                 ("scenes", "auto", "TEXT"),
+                ("schedules", "checkpoint", "TEXT"),
                 ("device_tokens", "person", "TEXT"),
                 ("device_favorites", "position", "INTEGER"),
             ):
@@ -218,6 +225,10 @@ class Database:
     async def active_device_token_hashes(self) -> list[tuple[int, bytes]]:
         async with self._c().execute("SELECT id, token_hash FROM device_tokens WHERE revoked = 0") as cur:
             return [(row["id"], row["token_hash"]) for row in await cur.fetchall()]
+
+    async def device_token_active(self, token_id: int) -> bool:
+        async with self._c().execute("SELECT 1 FROM device_tokens WHERE id = ? AND revoked = 0", (token_id,)) as cur:
+            return await cur.fetchone() is not None
 
     async def use_device_token(self, token_id: int) -> tuple[str, str | None] | None:
         """Mark a token used; returns ``(name, person)`` or None when revoked / unknown."""
@@ -388,6 +399,20 @@ class Database:
             await self._c().rollback()
             raise
 
+    async def load_countdowns(self) -> dict[str, dict[str, Any]]:
+        async with self._c().execute("SELECT alias, item FROM countdowns") as cur:
+            return {row["alias"]: json.loads(row["item"]) for row in await cur.fetchall()}
+
+    async def store_countdown(self, alias: str, item: dict[str, Any] | None) -> None:
+        if item is None:
+            await self._c().execute("DELETE FROM countdowns WHERE alias=?", (alias,))
+        else:
+            await self._c().execute(
+                "INSERT INTO countdowns(alias, item) VALUES(?, ?) ON CONFLICT(alias) DO UPDATE SET item=excluded.item",
+                (alias, json.dumps(item, ensure_ascii=False)),
+            )
+        await self._c().commit()
+
     async def load_schedules(self) -> list[dict[str, Any]]:
         async with self._c().execute("SELECT * FROM schedules ORDER BY rowid") as cur:
             return [
@@ -399,6 +424,7 @@ class Database:
                     "at": r["at"],
                     "then": json.loads(r["then_json"]),
                     "until": json.loads(r["until_json"]) if r["until_json"] else None,
+                    "_checkpoint": json.loads(r["checkpoint"]) if r["checkpoint"] else {},
                     "last_run": r["last_run"],
                     "last_result": r["last_result"],
                     "last_error": r["last_error"],
@@ -408,24 +434,24 @@ class Database:
 
     async def save_schedule(self, sch: dict[str, Any]) -> None:
         await self._c().execute(
-            "INSERT INTO schedules (id, name, enabled, days, at, then_json, until_json, last_run, last_result, last_error)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
+            "INSERT INTO schedules (id, name, enabled, days, at, then_json, until_json, last_run, last_result, last_error, checkpoint)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
             " enabled = excluded.enabled, days = excluded.days, at = excluded.at, then_json = excluded.then_json,"
             " until_json = excluded.until_json, last_run = excluded.last_run, last_result = excluded.last_result,"
-            " last_error = excluded.last_error",
+            " last_error = excluded.last_error, checkpoint = excluded.checkpoint",
             (
                 sch["id"], sch["name"], 1 if sch["enabled"] else 0, json.dumps(sch["days"]), sch["at"],
                 json.dumps(sch["then"], ensure_ascii=False),
                 json.dumps(sch["until"], ensure_ascii=False) if sch["until"] else None,
-                sch["last_run"], sch["last_result"], sch["last_error"],
+                sch["last_run"], sch["last_result"], sch["last_error"], json.dumps(sch.get("_checkpoint", {})),
             ),
         )
         await self._c().commit()
 
-    async def update_schedule_run(self, schedule_id: str, last_run: str, result: str, error: str | None) -> None:
+    async def record_schedule_state(self, sch: dict[str, Any]) -> None:
         await self._c().execute(
-            "UPDATE schedules SET last_run = ?, last_result = ?, last_error = ? WHERE id = ?",
-            (last_run, result, error, schedule_id),
+            "UPDATE schedules SET last_run = ?, last_result = ?, last_error = ?, checkpoint = ? WHERE id = ?",
+            (sch["last_run"], sch["last_result"], sch["last_error"], json.dumps(sch["_checkpoint"]), sch["id"]),
         )
         await self._c().commit()
 
@@ -616,9 +642,30 @@ class Database:
         )
         await self._c().commit()
 
-    async def recent_activity(self, limit: int = 50) -> list[dict[str, Any]]:
+    async def latest_scene_runs(self) -> list[dict[str, Any]]:
+        """Latest execution per scene, independent of the size of the UI's activity feed."""
+        query = """
+            SELECT id, ts, action, ok, params FROM activity
+            WHERE id IN (
+                SELECT MAX(id) FROM activity WHERE kind IN ('scene', 'scene_auto') GROUP BY action
+            ) AND params IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM activity AS edit WHERE edit.kind='scene_edit' AND edit.action IN ('create','delete')
+                AND edit.id > activity.id AND json_extract(edit.params, '$.scene') = activity.action
+            )
+        """
+        async with self._c().execute(query) as cur:
+            return [{**dict(row), "ok": bool(row["ok"]), "params": json.loads(row["params"]),
+                     "ts": datetime.fromtimestamp(row["ts"], tz=timezone.utc).isoformat()}
+                    for row in await cur.fetchall()]
+
+    async def recent_activity(self, limit: int = 50, *, device: str | None = None) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit), 1000))
-        async with self._c().execute("SELECT * FROM activity ORDER BY id DESC LIMIT ?", (limit,)) as cur:
+        query = "SELECT * FROM activity"
+        args: tuple[Any, ...] = (limit,)
+        if device is not None:
+            query += " WHERE kind='action' AND alias=?"
+            args = (device, limit)
+        async with self._c().execute(query + " ORDER BY id DESC LIMIT ?", args) as cur:
             rows = await cur.fetchall()
         return [
             {

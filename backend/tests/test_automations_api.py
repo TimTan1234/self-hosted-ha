@@ -61,6 +61,16 @@ async def test_list_shape_and_shipped_rule_names(api):
     assert evening["enabled"] is True
     assert evening["description"].startswith("15 minutes before sunset")
     assert any("sunset" in t for t in evening["triggers"])
+    by_name = {r["name"]: r for r in rules}
+    motion = by_name["backyard_motion_light_on"]
+    assert motion["target_aliases"] == ["living_room.decor_lights"]
+    assert motion["references"] == ["outdoor.backyard_motion"]
+    assert not motion["next_run"]
+    assert evening["target_scenes"] == ["home"]
+    ac = by_name["night_ac_setpoint"]
+    assert ac["target_aliases"] == ["living_room.hvac"] and "T23:30" in ac["next_run"]
+    paused = (await http.post("/api/automations/night_ac_setpoint/disable", headers=AUTH)).json()
+    assert paused["next_run"] is None
 
 
 async def test_list_requires_a_token(api):
@@ -214,11 +224,14 @@ async def test_ws_enable_disable_is_published_to_every_client(live):
                 assert (await http.post("/api/automations/evening_scene/disable", headers=AUTH)).status_code == 200
                 for ws in (ws1, ws2):
                     m = await next_automation(ws, "enabled")
-                    assert m == {"type": "automation", "change": "enabled", "rule": "evening_scene", "enabled": False}
-                assert (await http.post("/api/automations/evening_scene/enable", headers=AUTH)).status_code == 200
+                    assert m == {"type": "automation", "change": "enabled", "rule": "evening_scene",
+                                 "enabled": False, "next_run": None}
+                response = await http.post("/api/automations/evening_scene/enable", headers=AUTH)
+                assert response.status_code == 200
                 for ws in (ws1, ws2):
                     m = await next_automation(ws, "enabled")
-                    assert m == {"type": "automation", "change": "enabled", "rule": "evening_scene", "enabled": True}
+                    assert m == {"type": "automation", "change": "enabled", "rule": "evening_scene",
+                                 "enabled": True, "next_run": response.json()["next_run"]}
 
 
 async def test_ws_manual_run_message_has_change_run_and_enabled(live):
@@ -229,6 +242,7 @@ async def test_ws_manual_run_message_has_change_run_and_enabled(live):
             assert (await http.post("/api/automations/backyard_motion_light_on/run", headers=AUTH)).status_code == 200
         m = await next_automation(ws, "run")
         assert m["rule"] == "backyard_motion_light_on" and m["enabled"] is True and m["ok"] is True
+        assert m["next_run"] is None
 
 
 async def test_ws_unknown_rule_publishes_nothing(live):

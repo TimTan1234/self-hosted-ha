@@ -15,6 +15,7 @@ import {
 } from '@mdi/js';
 import type { ClimateDevice, Device, LightDevice, SensorDevice, WallpaperItem } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
+import WakeIndicator from './assistant/WakeIndicator.vue';
 import { useWakeLock } from '@/composables/useWakeLock';
 import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
@@ -493,6 +494,7 @@ onUnmounted(() => {
       @click="handleWakeClick"
       @keydown="handleWakeKeydown"
     >
+      <WakeIndicator class="screensaver-mic" screensaver />
       <template v-if="showWallpaperMode && currentWallpaper">
         <div class="wallpaper-stage">
           <Transition name="wp-fade">
@@ -589,6 +591,20 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.kiosk-screensaver .screensaver-mic {
+  position: absolute;
+  padding-block: 8px;
+  width: max-content;
+  max-width: 88%;
+  top: max(20px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  border-radius: 24px;
+  background: #1c1510;
+  color: var(--kiosk-night-ink);
+}
+
 .kiosk-screensaver {
   position: fixed;
   inset: 0;

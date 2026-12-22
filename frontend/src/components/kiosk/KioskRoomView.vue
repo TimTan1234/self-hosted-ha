@@ -25,6 +25,7 @@ import RoomLandscape from '@/components/RoomLandscape.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useAssistantStore } from '@/stores/assistant';
 import RecoveryNotice from '@/components/RecoveryNotice.vue';
+import WakeIndicator from '@/components/assistant/WakeIndicator.vue';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useKioskStore } from '@/stores/kiosk';
@@ -263,7 +264,7 @@ const tileEntries = computed(() =>
 
 const hasActiveRoomDevices = computed(() =>
   tileEntries.value.some(({ device, alias }) => device.room === props.roomId &&
-    alias !== 'gaming_room.pc_socket' && !devicesStore.isDeviceOffline(alias) &&
+    !device.protect_power && !devicesStore.isDeviceOffline(alias) &&
     !devicesStore.isDevicePending(alias) && Boolean(offActionForKioskDevice(device))),
 );
 
@@ -356,7 +357,7 @@ async function turnOffAllRoomDevices(): Promise<void> {
   const targets = tileEntries.value.flatMap(({ alias, device }) => {
     if (device.type === 'ev_charger' || device.type === 'vehicle') return [];
     if (devicesStore.isDeviceOffline(alias) || devicesStore.isDevicePending(alias) ||
-      alias === 'gaming_room.pc_socket' || device.room !== room) {
+      device.protect_power || device.room !== room) {
       skipped.push(device.name);
       return [];
     }
@@ -619,6 +620,7 @@ onUnmounted(() => {
 
           <p class="ambient-date">{{ dateText }}</p>
           <p class="ambient-clock tabular-nums">{{ timeText }}</p>
+          <WakeIndicator v-if="!ui.screensaverActive" class="kiosk-mic" />
           <RecoveryNotice v-if="connection.status !== 'connected'" class="kiosk-offline-banner" />
           <RoomLandscape v-else-if="!editMode" class="wall-art" :room="roomId" :devices="roomDevices" />
         </div>
@@ -986,6 +988,11 @@ onUnmounted(() => {
 .kiosk-v2.is-edit {
   padding-top: 22px;
   padding-bottom: 108px;
+}
+
+.kiosk-mic {
+  margin-block: var(--space-2);
+  border-radius: var(--radius-sm);
 }
 
 .kiosk-offline-banner {
@@ -1670,6 +1677,8 @@ onUnmounted(() => {
   }
   .kiosk-offline-banner :deep(button) { padding: 0 10px; }
   .wall-art { display: block; margin: 4px auto 0; height: clamp(88px, 18vh, 190px); width: 100%; }
+  .kiosk-mic + .wall-art { height: clamp(56px, 18vh - 76px, 124px); }
+  .kiosk-mic + .kiosk-offline-banner { min-height: clamp(56px, 18vh - 76px, 124px); }
   .room-window .room-title-row, .room-window .room-name-text, .room-window .ambient-clock { color: inherit; }
   .room-window .room-name-text { font-size: 24px; font-weight: 600; }
   .room-window .ambient-clock { font-size: clamp(54px, 5.3vw, 84px); }

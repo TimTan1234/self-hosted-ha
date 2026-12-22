@@ -8,14 +8,20 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/vue/dialog';
-import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
-import type { Scene, ScheduleTarget, WeeklySchedule } from '@/api/types';
+import SharedControlSwitch from './SharedControlSwitch.vue';
+import CountdownCard from './CountdownCard.vue';
+import SkipSchedule from './SkipSchedule.vue';
+import { householdTime, upcoming } from '@/utils/upcoming';
+import DeviceControlSources from './DeviceControlSources.vue';
+import type { Scene, ScheduleRunScope, ScheduleTarget, WeeklySchedule } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
-import { formatRelativeTime } from '@/composables/useRelativeTime';
+import { formatRelativeTime, useNow } from '@/composables/useRelativeTime';
 import { useDevicesStore } from '@/stores/devices';
+import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
 import { useConnectionStore } from '@/stores/connection';
 import { useSchedulesStore } from '@/stores/schedules';
+import { failureDetail, failureLabel } from '@/utils/actionResult';
 import {
   formatScheduleDays,
   formatScheduleTarget,
@@ -31,15 +37,23 @@ const ScheduleEditorDialog = defineAsyncComponent(
 );
 
 const devicesStore = useDevicesStore();
+const rooms = useRoomsStore();
 const scenesStore = useScenesStore();
 const connection = useConnectionStore();
 const schedulesStore = useSchedulesStore();
 
+const now = useNow();
+const agenda = computed(() => upcoming(now.value, schedulesStore.schedules, schedulesStore.countdowns,
+  target => !props.deviceAlias || schedulesStore.targetsDevice(target, props.deviceAlias)));
+
 const editorOpen = ref(false);
 const editingSchedule = ref<WeeklySchedule | null>(null);
-const pendingRunSchedule = ref<WeeklySchedule | null>(null);
+const pendingRunSchedule = ref<{
+  id: string; name: string; version?: string; target: string; roomNames: string; scope: ScheduleRunScope;
+} | null>(null);
 const pendingDeleteSchedule = ref<WeeklySchedule | null>(null);
 const deleteBusy = ref(false);
+const deleteError = ref('');
 
 const items = computed(() =>
   props.deviceAlias
@@ -68,12 +82,8 @@ function formatRunTimestamp(iso: string | null, emptyText: string): string {
   if (!iso) return emptyText;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const clock = d.toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-  const rel = formatRelativeTime(iso);
+  const clock = householdTime(iso);
+  const rel = formatRelativeTime(iso, now.value);
   return rel ? `${clock} · ${rel}` : clock;
 }
 
@@ -91,11 +101,22 @@ defineExpose({
   openEdit,
 });
 
+function reviewRun(item: WeeklySchedule) {
+  const scene = 'scene' in item.then ? scenesById.value[item.then.scene] : undefined;
+  const aliases = 'device' in item.then ? [item.then.device] : scene?.actions.map(a => a.device) ?? [];
+  const targets = Object.fromEntries(aliases.map(alias => [alias, devicesStore.byAlias[alias]?.room || null]));
+  const names = Object.values(targets).map(id => (id && rooms.roomById(id)?.name) || '位置未知');
+  pendingRunSchedule.value = {
+    id: item.id, name: item.name, version: item.version, target: formatTarget(item.then),
+    roomNames: [...new Set(names)].join('、'), scope: { rooms: targets, scene_version: scene?.version },
+  };
+}
+
 async function confirmRunNow(): Promise<void> {
   const target = pendingRunSchedule.value;
   pendingRunSchedule.value = null;
   if (!target) return;
-  await schedulesStore.runNow(target.id);
+  await schedulesStore.runNow(target.id, target.version, target.scope);
 }
 
 async function confirmDelete(): Promise<void> {
@@ -103,10 +124,10 @@ async function confirmDelete(): Promise<void> {
   if (!target || deleteBusy.value) return;
   deleteBusy.value = true;
   try {
-    await schedulesStore.deleteSchedule(target.id);
+    await schedulesStore.deleteSchedule(target.id, target.version);
     pendingDeleteSchedule.value = null;
-  } catch {
-    // Error toast/handling can remain non-blocking
+  } catch (err) {
+    deleteError.value = err instanceof Error ? err.message : '删除失败，请重新载入定时';
   } finally {
     deleteBusy.value = false;
   }
@@ -120,6 +141,23 @@ onMounted(() => {
 </script>
 
 <template>
+  <CountdownCard v-if="deviceAlias" :key="deviceAlias" :alias="deviceAlias" />
+  <section v-if="agenda.length || (!deviceAlias && schedulesStore.loaded)" class="schedule-box" aria-label="未来 24 小时">
+    <header class="schedule-head">
+      <h2>未来 24 小时</h2><span class="empty-hint">按家中时间</span>
+    </header>
+    <p v-if="connection.awaitingSnapshot || schedulesStore.error" class="empty-hint">正在等待最新安排</p>
+    <p v-else-if="!agenda.length" class="empty-hint">暂无定时或倒计时</p>
+    <ol v-else class="agenda">
+      <li v-for="entry in agenda" :key="entry.key">
+        <time :datetime="entry.due">{{ householdTime(entry.due) }}</time>
+        <div><strong>{{ formatTarget(entry.target) }}</strong>
+          <p class="empty-hint">{{ entry.phase }} · {{ entry.name }}</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+  <DeviceControlSources v-if="deviceAlias" :alias="deviceAlias" />
   <section class="schedule-box" aria-labelledby="weekly-schedule-heading">
     <header class="schedule-head">
       <div>
@@ -155,7 +193,7 @@ onMounted(() => {
     </p>
 
     <ul v-else class="schedule-list">
-      <li v-for="item in items" :key="item.id" class="schedule-item">
+      <li v-for="item in items" :key="item.id" :id="deviceAlias ? undefined : 'schedule-' + item.id" class="schedule-item">
         <div class="item-top">
           <div class="item-titles">
             <div class="item-name-row">
@@ -174,15 +212,14 @@ onMounted(() => {
             </p>
           </div>
 
-          <Switch
+          <SharedControlSwitch
+            kind="定时"
+            :name="item.name"
+            :has-end="!!item.until"
             :checked="item.enabled"
-            :disabled="Boolean(schedulesStore.toggling[item.id])"
-            :aria-label="`${item.enabled ? '禁用' : '启用'}定时 ${item.name}`"
-            class="sdk-switch"
-            @checked-change="schedulesStore.toggleEnabled(item, $event)"
-          >
-            <SwitchThumb class="sdk-switch-thumb" />
-          </Switch>
+            :disabled="Boolean(schedulesStore.toggling[item.id] || (!item.enabled && item.blocked_by_power))"
+            @change="schedulesStore.toggleEnabled(item, $event)"
+          />
         </div>
 
         <p class="item-target">
@@ -198,28 +235,30 @@ onMounted(() => {
         </p>
 
         <div class="item-meta tabular-nums">
-          <span>下次执行：{{ item.enabled ? formatRunTimestamp(item.next_run, '待计算') : '已停用' }}</span>
+          <span>下次执行：{{ !item.enabled ? '已停用' : item.blocked_by_power ? '断电保护已拦截' : formatRunTimestamp(schedulesStore.nextForDevice(item, deviceAlias), '待计算') }}</span>
           <span>上次执行：{{ formatRunTimestamp(item.last_run, '尚未执行') }}</span>
           <span
             v-if="item.last_result"
             class="result-pill"
             :data-tone="item.last_result"
           >
-            {{ item.last_result === 'ok' ? '成功' : '失败' }}
+            {{ item.last_result === 'ok' ? '成功' : failureLabel(item.last_error) }}
           </span>
         </div>
 
-        <p v-if="item.last_error" class="item-error">
-          上次失败原因：{{ item.last_error }}
+        <p v-if="item.blocked_by_power" class="item-error">请在定时或关联场景中移除受保护的断电动作。</p>
+        <p v-else-if="item.last_error" class="item-error">
+          {{ failureDetail(item.last_error, devicesStore.byAlias) }}
         </p>
 
+        <SkipSchedule :item="item" />
         <div class="item-actions">
           <button
             type="button"
             class="action-pill"
-            :disabled="Boolean(connection.controlsBlocked || schedulesStore.running[item.id])"
+            :disabled="Boolean(connection.controlsBlocked || item.blocked_by_power || schedulesStore.running[item.id])"
             :aria-label="`立即执行定时 ${item.name}`"
-            @click="pendingRunSchedule = item"
+            @click="reviewRun(item)"
           >
             <MdiIcon :path="mdiPlayOutline" :size="16" />
             <span>{{ schedulesStore.running[item.id] ? '执行中…' : '立即执行' }}</span>
@@ -237,7 +276,7 @@ onMounted(() => {
             type="button"
             class="action-pill danger"
             :aria-label="`删除定时 ${item.name}`"
-            @click="pendingDeleteSchedule = item"
+            @click="deleteError = ''; pendingDeleteSchedule = item"
           >
             <MdiIcon :path="mdiDeleteOutline" :size="16" />
             <span>删除</span>
@@ -265,7 +304,8 @@ onMounted(() => {
           确认立即执行定时「{{ pendingRunSchedule.name }}」？
         </DialogTitle>
         <DialogDescription class="confirm-desc">
-          将立即执行该定时的开始动作（{{ formatTarget(pendingRunSchedule.then) }}），不影响原有定时计划。
+          将立即执行开始动作「{{ pendingRunSchedule.target }}」，不影响原有定时计划。
+          <span v-if="pendingRunSchedule.roomNames">涉及{{ pendingRunSchedule.roomNames }}。</span>
         </DialogDescription>
         <div class="confirm-actions">
           <button
@@ -297,6 +337,7 @@ onMounted(() => {
         <DialogDescription class="confirm-desc">
           删除后将移除对应定时任务且无法撤销。
         </DialogDescription>
+        <p v-if="deleteError" role="alert" class="item-error">{{ deleteError }}</p>
         <div class="confirm-actions">
           <button
             type="button"
@@ -322,6 +363,14 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.agenda { list-style: none; padding: 0; margin: 0; }
+.agenda li { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline;
+  gap: 6px 16px; padding-block: 10px; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.agenda li + li { border-top: 1px solid var(--color-border); }
+.agenda time { font-size: var(--text-xs); color: var(--color-accent-text); font-variant-numeric: tabular-nums; }
+.agenda strong { font-weight: 600; }
+.agenda p { margin-top: 3px; }
+
 .schedule-box {
   padding: 14px 16px;
   border-radius: var(--radius-md);

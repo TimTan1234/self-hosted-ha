@@ -38,7 +38,7 @@ test('scene preview groups actions without running them, then reports partial an
   expect(calls).toBe(0);
   await home.locator('.run-scene-btn').click();
   await home.locator('.failure-toggle').click();
-  await expect(home.locator('.failure-list')).toContainText('未收到设备回执');
+  await expect(home.locator('.failure-list')).toContainText('待核对 · 未收到设备回执');
   await home.locator('.run-scene-btn').click();
   await expect(home.locator('.scene-feedback')).toContainText('3 项指令已执行');
   await expect(home.locator('.failure-toggle')).toHaveCount(0);
@@ -74,9 +74,10 @@ test('offline lights stay unknown and the exception list opens device details', 
     }));
   });
   await page.goto('/?token=dev-token');
-  await expect(page.locator('.env-overview-card')).toContainText('状态未知');
-  await page.locator('.offline-list summary').click();
-  await page.locator('.offline-list button').click();
-  await expect(page.locator('.device-drawer .status-pill')).toHaveText('离线');
+  await expect(page.locator('.env-overview-card')).toContainText('0 台运行，1 台待确认');
+  await page.locator('.household-review summary').click();
+  await page.locator('.household-review').getByRole('link', { name: /阅读灯/ }).click();
+  await expect(page.locator('.device-drawer .status-pill')).toHaveText('设备离线');
+  await expect(page.locator('.device-drawer .offline-hint')).toContainText('请检查它的供电和连接');
   await expect(page.locator('.device-drawer .hero-power-btn')).toBeDisabled();
 });

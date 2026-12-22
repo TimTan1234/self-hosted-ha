@@ -76,6 +76,27 @@ for (const theme of ['dark', 'light']) {
           console.log(theme, width, name, rule.id, rule.nodes.length, JSON.stringify(rule.nodes.slice(0,2)).slice(0,410));
         }
         expect.soft(report.failures.map(r=>r.id),name).toEqual([]);
+        if (name === 'wall') {
+          // axe can skip text inside gradient tiles. Active status labels
+          // have their own solid fill, so check the final colour pair directly.
+          const contrasts = await page.locator('.kiosk-tile[data-on="true"] .tile-pill').evaluateAll(pills => {
+            function luminance(color: string) {
+              const [r, g, b] = color.match(/\d+/g)!.map(value => {
+                const v = Number(value) / 255;
+                return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            }
+            return pills.map(pill => {
+              const style = getComputedStyle(pill);
+              const fg = luminance(style.color);
+              const bg = luminance(style.backgroundColor);
+              return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+            });
+          });
+          expect(contrasts.length).toBeGreaterThan(0);
+          expect.soft(Math.min(...contrasts), 'active wall status contrast').toBeGreaterThanOrEqual(4.5);
+        }
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth),name).toBeLessThanOrEqual(width);
         if (process.env.HA_UI_PREVIEW) await page.screenshot({path:'test-results/release/'+name+'-'+theme+'-'+width+'.png', animations:'disabled'});
       }

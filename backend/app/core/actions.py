@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -18,11 +19,16 @@ from app.core.event_bus import EventBus
 from app.core.ha_client import HACommandError, HAConnectionError, HAError, HATimeoutError
 from app.core.mapper import DeviceMapper, SceneConfig
 from app.core.redact import redact_text
+from app.core.revisions import scene_outcome
 from app.drivers.base import DriverError
 
 log = logging.getLogger(__name__)
+STATE_WAIT_S = 1.5
 
 HTTP_STATUS = {
+    "superseded": 200,
+    "unconfirmed": 504,
+    "power_confirmation_required": 409,
     "unknown_device": 404,
     "unknown_scene": 404,
     "unknown_action": 400,
@@ -47,6 +53,12 @@ class ActionResult:
     context_id: str | None = None
     superseded: bool = False  # replaced by a newer command for the same device (7.4)
 
+    def __post_init__(self) -> None:
+        if self.superseded:
+            self.ok = False
+            self.error = "superseded"
+            self.message = "已被后续操作替代"
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "ok": self.ok,
@@ -61,6 +73,32 @@ class ActionResult:
     @property
     def http_status(self) -> int:
         return 200 if self.ok else HTTP_STATUS.get(self.error or "", 500)
+
+
+def expected_state(action: str, params: dict[str, Any], before: Any = None) -> dict[str, Any]:
+    expected: dict[str, Any] = {}
+    if action in ("turn_off", "turn_on"):
+        expected["on"] = action == "turn_on"
+    elif action == "toggle" and before and before.state in ("on", "off"):
+        expected["on"] = before.state == "off"
+    elif action == "set_mode":
+        expected["mode"] = params.get("mode")
+    elif action == "set_target_temp":
+        expected["target_temp"] = params.get("temperature")
+    for field in ("brightness", "percentage"):
+        if action in ("turn_on", f"set_{field}") and field in params:
+            expected["on"] = params[field] != 0
+            if params[field]:
+                expected[field] = params[field]
+    return expected
+
+
+def action_failures(results: list[ActionResult]) -> str | None:
+    failures = [r for r in results if not r.ok]
+    if not failures:
+        return None
+    details = "、".join(f"{r.alias} ({r.message or r.error})" for r in failures)
+    return f"{len(failures)}/{len(results)} actions failed: {details}"
 
 
 @dataclass
@@ -82,6 +120,29 @@ class ActionService:
         self.db = db
         self.bus = bus
         self._lanes: dict[str, _Lane] = {}
+        self._power_tickets: dict[tuple[str, str], tuple[str, str, float]] = {}
+
+    def prepare_power_off(self, alias: str, key: str) -> str:
+        cfg = self.mapper.get(alias)
+        if not cfg or not self.mapper.power_protected(alias):
+            raise ValueError("该设备未启用断电保护")
+        now = time.monotonic()
+        self._power_tickets = {k: v for k, v in self._power_tickets.items() if v[2] > now}
+        ticket = secrets.token_urlsafe(24)
+        self._power_tickets[key, alias] = (ticket, cfg.entity, now + 30)
+        return ticket
+
+    async def confirm_power_off(self, alias: str, key: str, ticket: str, *, source: str) -> ActionResult:
+        cfg = self.mapper.get(alias)
+        pending = self._power_tickets.get((key, alias))
+        if (not cfg or not self.mapper.power_protected(alias) or not pending or pending[0] != ticket
+                or pending[1] != cfg.entity or pending[2] <= time.monotonic()):
+            return ActionResult(False, alias, "turn_off", "power_confirmation_required", "确认无效或已过期，请重新确认")
+        # Consume before the first await so two taps cannot both reach the driver.
+        del self._power_tickets[key, alias]
+        if self.store is None or not self.store.ha_connected or not (self.store.device_state(alias) or {}).get("available"):
+            return ActionResult(False, alias, "turn_off", "ha_unavailable", "请在设备重新上线后确认")
+        return await self._do(alias, "turn_off", {}, source)
 
     async def execute(
         self, alias: str, action: str, params: dict[str, Any] | None = None, *, source: str = "user"
@@ -90,6 +151,10 @@ class ActionService:
         cfg = self.mapper.get(alias)
         if cfg is None:
             return await self._finish(ActionResult(False, alias, action, "unknown_device", f"unknown device '{alias}'"), source, params, 0.0)
+        if self.mapper.requires_power_confirmation(alias, action):
+            result = ActionResult(False, alias, action, "power_confirmation_required",
+                                  "设备受断电保护，请更新页面并手动确认关闭")
+            return await self._finish(result, source, {}, 0.0)
         cap = get_capability(cfg.type)
         if action not in cap.continuous:
             return await self._do(alias, action, params, source)
@@ -107,11 +172,15 @@ class ActionService:
             lane.worker = loop.create_task(self._run_lane(alias, cfg, lane, first))
         else:
             if lane.queued is not None:
-                _, _, _, old = lane.queued
+                old_action, _, _, old = lane.queued
                 if not old.done():
-                    old.set_result(ActionResult(True, alias, action, superseded=True))
+                    old.set_result(ActionResult(False, alias, old_action, superseded=True))
             lane.queued = (action, params, source, fut)
-        return await fut
+        result = await fut
+        if result.superseded:
+            # The discarded adjustment never reaches _do, which logs sent commands.
+            return await self._finish(result, source, params, 0.0)
+        return result
 
     def _discard_lane(self, alias: str, lane: _Lane) -> None:
         if self._lanes.get(alias) is lane:
@@ -212,6 +281,10 @@ class ActionService:
         if cfg is not None and (cfg.type, action) in FORBIDDEN_SCENE_ACTIONS:
             msg = f"{cfg.type} '{action}' is not allowed in scenes or schedules (safety)"
             return await self._finish(ActionResult(False, alias, action, "forbidden", msg), source, params or {}, 0.0)
+        if (cfg is not None and cfg.source == "ha" and self.store is not None and self.store.ha_connected
+                and not (self.store.device_state(alias) or {}).get("available")):
+            result = ActionResult(False, alias, action, "ha_unavailable", "设备离线，未发送指令")
+            return await self._finish(result, source, params or {}, 0.0)
         return await self.execute(alias, action, params, source=source)
 
     async def play_media(self, alias: str, url: str, *, source: str) -> ActionResult:
@@ -238,6 +311,33 @@ class ActionService:
             result = ActionResult(False, alias, "play_media", getattr(exc, "code", "ha_error"), redact_text(str(exc))[:200])
         return await self._finish(result, source, logged, (time.perf_counter() - started) * 1000)
 
+    async def _state_matches(self, alias: str, action: str, params: dict[str, Any], before: Any) -> bool:
+        """For common absolute targets, allow a late state event after the HA receipt."""
+        expected = expected_state(action, params, before)
+        if not expected:
+            return True
+
+        def matches() -> bool:
+            state = self.store.device_state(alias) or {}
+            return bool(state.get("available")) and all(state.get(k) == v for k, v in expected.items())
+
+        if matches():
+            return True
+        updated = asyncio.Event()
+
+        def check(event: dict[str, Any]) -> None:
+            if event["alias"] == alias and matches():
+                updated.set()
+
+        unsubscribe = self.bus.subscribe("device_update", check)
+        try:
+            await asyncio.wait_for(updated.wait(), STATE_WAIT_S)
+            return matches()
+        except TimeoutError:
+            return False
+        finally:
+            unsubscribe()
+
     async def _do(self, alias: str, action: str, params: dict[str, Any], source: str) -> ActionResult:
         cfg = self.mapper.get(alias)
         assert cfg is not None
@@ -260,8 +360,11 @@ class ActionService:
                 call.domain, call.service, call.data, target={"entity_id": cfg.entity}, origin=source
             )
             result = ActionResult(True, alias, action, context_id=res.context_id)
+            if (self.store is not None and source.startswith(("scene:", "schedule:", "auto:", "rule:", "countdown:"))
+                    and not await self._state_matches(alias, action, params, raw)):
+                result = ActionResult(False, alias, action, "unconfirmed", "已发送，设备状态尚未确认", res.context_id)
         except HATimeoutError:
-            result = ActionResult(False, alias, action, "timeout", "Home Assistant did not answer in time")
+            result = ActionResult(False, alias, action, "timeout", "等待响应超时，请核对设备状态")
         except HAConnectionError as exc:
             result = ActionResult(False, alias, action, "ha_unavailable", str(exc))
         except HACommandError as exc:
@@ -273,7 +376,7 @@ class ActionService:
         return await self._finish(result, source, params, (time.perf_counter() - started) * 1000)
 
     async def _finish(self, result: ActionResult, source: str, params: dict[str, Any], latency_ms: float) -> ActionResult:
-        if not result.ok:
+        if not result.ok and not result.superseded:
             log.warning("action %s/%s failed: %s (%s)", result.alias, result.action, result.error, result.message)
         if self.db is not None:
             try:
@@ -306,14 +409,16 @@ class ActionService:
         )
         if self.db is not None:
             try:
-                ok = all(r.ok for r in results)
+                error = action_failures(results)
                 item = await log_activity_bounded(
                     self.db,
                     kind="scene",
                     source=source,
                     action=scene.id,
-                    ok=ok,
-                    message=f"scene '{scene.name}' run ({sum(r.ok for r in results)}/{len(results)} ok)",
+                    params=scene_outcome(scene, results),
+                    ok=error is None,
+                    error=error,
+                    message=error or f"scene '{scene.name}' run ({len(results)}/{len(results)} ok)",
                 )
                 if item is not None:
                     self.bus.publish("activity", {"item": item})

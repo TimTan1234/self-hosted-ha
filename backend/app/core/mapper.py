@@ -42,6 +42,7 @@ class DeviceConfig(BaseModel):
     room: str | None = None
     type: str
     favorite: bool = False
+    protect_power: bool = False
     source: Literal["ha", "feyree"] = "ha"  # which driver owns the entity (app/drivers)
     options: dict[str, Any] = Field(default_factory=dict)
     display_as: str | None = None  # optional display override (one of DISPLAY_AS)
@@ -86,6 +87,8 @@ class SceneConfig(BaseModel):
 
 def check_device(alias: str, cfg: DeviceConfig, room_ids: set[str]) -> None:
     """Validate one device against the rooms and its capability; raises :class:`ConfigError`."""
+    if cfg.protect_power and cfg.type != "switch":
+        raise ConfigError(f"device '{alias}': protect_power requires a switch")
     if cfg.room is not None and cfg.room not in room_ids:
         raise ConfigError(f"device '{alias}' references unknown room '{cfg.room}'")
     domain = cfg.entity.split(".", 1)[0]
@@ -253,6 +256,15 @@ class DeviceMapper:
         else:
             self._room_overrides[alias] = room
 
+    def power_protected(self, alias: str) -> bool:
+        cfg = self.get(alias)
+        return bool(cfg and cfg.type == "switch" and any(
+            self._devices[a].protect_power for a in self._by_entity[cfg.entity]
+        ))
+
+    def requires_power_confirmation(self, alias: str, action: str) -> bool:
+        return action in ("turn_off", "toggle") and self.power_protected(alias)
+
     def favorite_of(self, alias: str) -> bool:
         """Effective favorite flag: user override, else devices.yaml."""
         return self._favorite_overrides.get(alias, self._devices[alias].favorite)
@@ -309,6 +321,7 @@ class DeviceMapper:
             "default_display_as": cfg.display_as,
             "display_overridden": alias in self._display_overrides,
             "type": cfg.type,
+            **({"protect_power": True} if self.power_protected(alias) else {}),
             "favorite": self.favorite_of(alias),
             "favorite_order": self.favorite_order_of(alias),
             "discovered": alias in self._discovered,

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import {
+  apiFetch,
   createSchedule as apiCreateSchedule,
   deleteSchedule as apiDeleteSchedule,
   runSchedule as apiRunSchedule,
@@ -8,15 +9,23 @@ import {
   getSchedules,
 } from '@/api/http';
 import type {
+  Countdown,
   ScheduleRunResponse,
+  ScheduleRunScope,
+  ScheduleTarget,
   ScheduleUpsertPayload,
   WeeklySchedule,
 } from '@/api/types';
 import { useConnectionStore } from './connection';
+import { useDevicesStore } from './devices';
+import { failureDetail, failureLabel } from '@/utils/actionResult';
+import { useScenesStore } from './scenes';
 import { useUiStore } from './ui';
 
 export const useSchedulesStore = defineStore('schedules', () => {
   const schedules = ref<WeeklySchedule[]>([]);
+  const countdowns = ref<Countdown[]>([]);
+  const supportsCountdowns = ref(false);
   const loaded = ref(false);
   const loading = ref(false);
   const error = ref<string | null>(null);
@@ -31,13 +40,55 @@ export const useSchedulesStore = defineStore('schedules', () => {
     return scheduleById(id)?.name ?? id;
   }
 
+  function targetsDevice(target: ScheduleTarget | undefined, alias: string): boolean {
+    if (!target) return false;
+    if ('device' in target) return target.device === alias;
+    return !!useScenesStore().sceneById(target.scene)?.actions.some(action => action.device === alias);
+  }
+
   function schedulesForDevice(alias: string): WeeklySchedule[] {
-    return schedules.value.filter((s) => {
-      const atMatches = 'device' in s.then && s.then.device === alias;
-      const untilMatches =
-        s.until !== null && 'device' in s.until.then && s.until.then.device === alias;
-      return atMatches || untilMatches;
+    return schedules.value.filter(s => targetsDevice(s.then, alias) || targetsDevice(s.until?.then, alias));
+  }
+
+  function nextForDevice(schedule: WeeklySchedule, alias?: string): string | null {
+    if (!alias || !schedule.until || !schedule.next_phases) return schedule.next_run;
+    if (!targetsDevice(schedule.then, alias)) return schedule.next_phases.until ?? null;
+    if (!targetsDevice(schedule.until.then, alias)) return schedule.next_phases.at ?? null;
+    return schedule.next_run;
+  }
+
+  function applyCountdowns(list?: Countdown[]): void {
+    supportsCountdowns.value = Array.isArray(list);
+    countdowns.value = list ?? [];
+  }
+
+  function countdownFor(alias: string) {
+    return countdowns.value.find(item => item.device === alias);
+  }
+
+  async function setCountdown(alias: string, minutes: number, previous?: Countdown, extend = false): Promise<void> {
+    const before = countdowns.value;
+    const updated = await apiFetch<Countdown>('/api/countdowns/' + encodeURIComponent(alias), {
+      method: 'PUT', body: { minutes, expected: previous?.id ?? null, extend },
     });
+    // A live snapshot may already have advanced past this HTTP reply.
+    if (countdowns.value === before) {
+      countdowns.value = [...before.filter(c => c.device !== alias), updated];
+    }
+  }
+
+  async function removeCountdown(item: Countdown): Promise<void> {
+    await apiFetch('/api/countdowns/' + encodeURIComponent(item.device), {
+      method: 'DELETE', version: item.id,
+    });
+    countdowns.value = countdowns.value.filter(c => c.id !== item.id);
+  }
+
+  async function changeSkip(schedule: WeeklySchedule, due: string): Promise<void> {
+    const updated = await apiFetch<WeeklySchedule>('/api/schedules/' + encodeURIComponent(schedule.id) + '/skip', {
+      method: 'PUT', body: { version: schedule.version, skip: !schedule.skip, due },
+    });
+    if (scheduleById(schedule.id) === schedule) upsertSchedule(updated);
   }
 
   function applySchedules(list: WeeklySchedule[]): void {
@@ -61,11 +112,13 @@ export const useSchedulesStore = defineStore('schedules', () => {
   async function fetchSchedules(): Promise<WeeklySchedule[]> {
     loading.value = true;
     error.value = null;
+    const before = schedules.value;
     try {
       const list = await getSchedules();
-      applySchedules(list);
+      if (schedules.value === before) applySchedules(list);
       return schedules.value;
     } catch (err) {
+      if (schedules.value !== before && loaded.value) return schedules.value;
       error.value = err instanceof Error ? err.message : '加载每周定时失败';
       throw err;
     } finally {
@@ -74,8 +127,9 @@ export const useSchedulesStore = defineStore('schedules', () => {
   }
 
   async function createSchedule(body: ScheduleUpsertPayload): Promise<WeeklySchedule> {
+    const before = schedules.value;
     const created = await apiCreateSchedule(body);
-    upsertSchedule(created);
+    if (schedules.value === before) upsertSchedule(created);
     useUiStore().pushToast('定时已创建', 'success');
     return created;
   }
@@ -83,9 +137,11 @@ export const useSchedulesStore = defineStore('schedules', () => {
   async function updateSchedule(
     id: string,
     body: ScheduleUpsertPayload,
+    version?: string,
   ): Promise<WeeklySchedule> {
-    const updated = await apiUpdateSchedule(id, body);
-    upsertSchedule(updated);
+    const previous = scheduleById(id);
+    const updated = await apiUpdateSchedule(id, body, version);
+    if (scheduleById(id) === previous) upsertSchedule(updated);
     useUiStore().pushToast('定时已保存', 'success');
     return updated;
   }
@@ -98,16 +154,11 @@ export const useSchedulesStore = defineStore('schedules', () => {
     if (toggling.value[schedule.id]) return false;
     toggling.value = { ...toggling.value, [schedule.id]: true };
     try {
-      const updated = await apiUpdateSchedule(schedule.id, {
-        name: schedule.name,
-        enabled,
-        days: [...schedule.days],
-        at: schedule.at,
-        then: schedule.then,
-        until: schedule.until,
+      const updated = await apiFetch<WeeklySchedule>(`/api/schedules/${encodeURIComponent(schedule.id)}/enabled`, {
+        method: 'PUT', body: { enabled },
       });
-      upsertSchedule(updated);
-      ui.pushToast(`${schedule.name} 已${enabled ? '启用' : '禁用'}`, 'success');
+      if (scheduleById(schedule.id) === schedule) upsertSchedule(updated);
+      ui.pushToast(`${updated.name} 已${enabled ? '启用' : '暂停'}`, 'success');
       return true;
     } catch (err) {
       ui.pushToast(err instanceof Error ? err.message : '更新定时状态失败', 'error');
@@ -119,25 +170,27 @@ export const useSchedulesStore = defineStore('schedules', () => {
     }
   }
 
-  async function deleteSchedule(id: string): Promise<void> {
-    await apiDeleteSchedule(id);
-    schedules.value = schedules.value.filter((s) => s.id !== id);
+  async function deleteSchedule(id: string, version?: string): Promise<void> {
+    const previous = scheduleById(id);
+    await apiDeleteSchedule(id, version);
+    if (scheduleById(id) === previous) schedules.value = schedules.value.filter((s) => s.id !== id);
     useUiStore().pushToast('定时已删除', 'success');
   }
 
-  async function runNow(id: string): Promise<ScheduleRunResponse | null> {
+  async function runNow(id: string, version?: string, scope?: ScheduleRunScope): Promise<ScheduleRunResponse | null> {
     const ui = useUiStore();
     if (useConnectionStore().controlsBlocked || running.value[id]) return null;
     running.value = { ...running.value, [id]: true };
     const name = displayName(id);
     try {
-      const res = await apiRunSchedule(id);
+      const res = await apiRunSchedule(id, version, scope);
       if (res.ok) {
         ui.pushToast(`已执行定时：${name}`, 'success');
       } else {
+        const label = failureLabel(res.error);
         ui.pushToast(
-          `执行失败：${name}${res.error ? `（${res.error}）` : ''}`,
-          'error',
+          name + ' ' + label + ' · ' + failureDetail(res.error, useDevicesStore().byAlias),
+          label === '失败' ? 'error' : 'warning',
         );
       }
       return res;
@@ -151,8 +204,20 @@ export const useSchedulesStore = defineStore('schedules', () => {
     }
   }
 
+  async function acknowledge(id: string, phase: string, due: string): Promise<void> {
+    await apiFetch(`/api/schedules/${encodeURIComponent(id)}/acknowledge`, {
+      method: 'POST', body: { phase, due },
+    });
+    const schedule = scheduleById(id);
+    if (schedule?.missed && (phase === 'at' || phase === 'until') && schedule.missed[phase] === due) {
+      delete schedule.missed[phase];
+      if (schedule.missed_targets) delete schedule.missed_targets[phase];
+    }
+  }
+
   function reset(): void {
     schedules.value = [];
+    applyCountdowns();
     loaded.value = false;
     loading.value = false;
     error.value = null;
@@ -161,6 +226,9 @@ export const useSchedulesStore = defineStore('schedules', () => {
   }
 
   return {
+    acknowledge,
+    applyCountdowns, countdowns, supportsCountdowns, countdownFor, setCountdown, removeCountdown,
+    changeSkip, targetsDevice,
     schedules,
     loaded,
     loading,
@@ -170,6 +238,7 @@ export const useSchedulesStore = defineStore('schedules', () => {
     scheduleById,
     displayName,
     schedulesForDevice,
+    nextForDevice,
     applySchedules,
     fetchSchedules,
     createSchedule,

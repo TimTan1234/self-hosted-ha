@@ -7,7 +7,6 @@ unless the DB is reset or ``python -m app.tools.scenes import-yaml`` is run.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import re
@@ -19,6 +18,8 @@ from app.core.capabilities import ACCEPTED_PARAMS, FORBIDDEN_SCENE_ACTIONS, Acti
 from app.core.db import Database, log_activity_bounded
 from app.core.event_bus import EventBus
 from app.core.mapper import DeviceMapper, SceneConfig
+from app.core.actions import action_failures, expected_state
+from app.core.revisions import fingerprint, scene_outcome, scene_version
 from app.core.scene_auto import AutoConfig, AutoStatus, build_rule, validate_auto
 
 log = logging.getLogger(__name__)
@@ -26,11 +27,6 @@ log = logging.getLogger(__name__)
 SEEDED_KEY = "scenes_seeded"
 ID_RE = re.compile(r"[a-z0-9_]{1,40}", re.ASCII)  # use fullmatch
 TIME_RE = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)  # use fullmatch
-
-
-def fingerprint(data: Any) -> str:
-    """Short stable digest of a scene / schedule definition (the assistant binds pending edits to it)."""
-    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 class InvalidInput(ValueError):
@@ -80,6 +76,8 @@ def validate_action(
     cfg = mapper.get(alias)
     if cfg is None:
         return f"{where}: unknown device '{alias}'"
+    if mapper.requires_power_confirmation(alias, action):
+        return f"{where}: {alias} 受断电保护，只能在设备页手动确认关闭"
     if (cfg.type, action) in FORBIDDEN_SCENE_ACTIONS:
         return f"{where}: {cfg.type} '{action}' is not allowed in scenes or schedules (safety)"
     cap = get_capability(cfg.type)
@@ -174,6 +172,11 @@ class SceneService:
         self.scenes = scenes  # the live list shared with Services / the automation engine: mutated in place
         self.schedules = schedules  # ScheduleService (for the delete guard), set after construction
         self._auto_rev: dict[str, int] = {}  # bumped (together with the live-list swap) whenever a scene's auto rule changes
+        self._last_runs: dict[str, dict[str, Any]] = {}
+        self._pending: dict[str, set[str]] = {}  # failed alias -> scenes awaiting an observed recovery
+        self.bus.subscribe("activity", self._on_activity)
+        self.bus.subscribe("device_update", self._on_device)
+        self.bus.subscribe("connection", self._on_connection)
         self.engine: Any = None  # AutomationEngine | None: runs the scenes' ``auto`` blocks as hidden rules
         self.seed = seed  # callable returning the scenes.yaml scenes; only called while the DB is unseeded
         self._lock = lock or asyncio.Lock()  # shared with ScheduleService: scene/schedule reference checks + writes
@@ -183,6 +186,17 @@ class SceneService:
         if await self.db.get_meta(SEEDED_KEY) is None:
             await import_scenes(self.db, self.seed() if self.seed else [], replace=True)
         self._set([SceneConfig.model_validate(r) for r in await self.db.load_scenes()])
+        for item in await self.db.latest_scene_runs():
+            if not item["ok"]:
+                saved = await self.db.get_meta("scene_review:" + item["action"])
+                if saved:
+                    try:
+                        review = json.loads(saved)
+                        if review["id"] == item["id"] and isinstance(review["aliases"], list):
+                            item["reviewed"] = [a for a in review["aliases"] if isinstance(a, str)]
+                    except (ValueError, KeyError, TypeError):
+                        log.warning("Ignoring unreadable scene review for %s", item["action"])
+            self._remember_run(item)
         for sc in self.scenes:  # registered before the engine starts; its start() resumes for_ holds
             await self._sync_auto(sc.id)
 
@@ -217,9 +231,7 @@ class SceneService:
             results = await asyncio.gather(
                 *(actions.execute_guarded(a.device, a.action, a.params, source=origin) for a in scene.actions)
             )
-            bad = [r for r in results if not r.ok]
-            if bad:
-                error = f"{len(bad)}/{len(results)} actions failed: {bad[0].message or bad[0].error}"
+            error = action_failures(results)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -234,7 +246,7 @@ class SceneService:
                 kind="scene_auto",
                 source=origin,
                 action=scene_id,
-                params={"trigger": trigger},
+                params={"trigger": trigger, **scene_outcome(scene, results)},
                 ok=error is None,
                 error=error,
                 message=f"scene '{scene.name}' auto-run ({trigger}): "
@@ -249,8 +261,113 @@ class SceneService:
     def _set(self, scenes: list[SceneConfig]) -> None:
         self.scenes[:] = sorted(scenes, key=lambda s: s.order)  # stable: ties keep insertion order
 
+    def _remember_run(self, item: dict[str, Any]) -> None:
+        sid = item["action"]
+        params = item.get("params") or {}
+        if "definition" not in params or item["id"] <= self._last_runs.get(sid, {}).get("id", -1):
+            return
+        self._forget_run(sid)
+        self._last_runs[sid] = {
+            "id": item["id"], "at": item["ts"], "ok": item["ok"],
+            "definition": params["definition"], "failures": params.get("failures", []),
+            **({"reviewed": item["reviewed"]} if item.get("reviewed") else {}),
+        }
+        for failure in params.get("failures", []):
+            alias = failure.get("alias")
+            if alias and alias not in item.get("reviewed", ()):
+                self._pending.setdefault(alias, set()).add(sid)
+
+    def _untrack(self, sid: str, alias: str) -> None:
+        pending = self._pending.get(alias)
+        if pending:
+            pending.discard(sid)
+            if not pending:
+                self._pending.pop(alias)
+
+    def _forget_run(self, sid: str) -> None:
+        previous = self._last_runs.pop(sid, {})
+        for failure in previous.get("failures", []):
+            self._untrack(sid, failure.get("alias", ""))
+
+    def _on_device(self, event: dict[str, Any]) -> Any:
+        # No task or scene scan for unrelated events.
+        alias = event["alias"]
+        if alias in self._pending and event["state"].get("available"):
+            return self._recover([alias])
+
+    def _on_connection(self, event: dict[str, Any]) -> Any:
+        if event.get("ha_connected") and self._pending:
+            return self._recover(list(self._pending))
+
+    async def _recover(self, aliases: list[str]) -> None:
+        for alias in aliases:
+            for sid in list(self._pending.get(alias, ())):
+                last = self._last_runs.get(sid)
+                if not last:
+                    continue
+                try:
+                    await self.review(sid, last["id"], alias, automatic=True)
+                except (NotFound, Conflict):
+                    pass  # another phone or a new run won the race
+
+    async def review(self, sid: str, run_id: int, alias: str, *, automatic: bool = False) -> None:
+        """Resolve a single failed device without rewriting the execution log or replaying actions."""
+        async with self._lock:
+            scene = next((s for s in self.scenes if s.id == sid), None)
+            if not scene:
+                raise NotFound(sid)
+            last = self._last_runs.get(sid)
+            if (not last or last["id"] != run_id or last["ok"]
+                    or last["definition"] != fingerprint([a.model_dump() for a in scene.actions])):
+                raise Conflict("场景结果已更新，请重新查看")
+            failed = {f.get("alias") or "" for f in last["failures"]} or {""}
+            if alias not in failed:
+                raise Conflict("没有对应的未完成项")
+            if alias in last.get("reviewed", []):
+                return
+            if automatic:
+                cfg = self.mapper.get(alias)
+                state = self.store.device_state(alias) or {}
+                if not cfg or not self.store.is_connected(cfg.entity) or not state.get("available"):
+                    return
+                actions = [a for a in scene.actions if a.device == alias]
+                if len(actions) != 1:
+                    return
+                action = actions[0]
+                expected = expected_state(action.action, action.params)
+                # Relative actions and parameters we cannot verify still need a person.
+                if (not expected or set(action.params) - {"brightness", "percentage", "mode", "temperature"}
+                        or any(v is None or state.get(k) != v for k, v in expected.items())):
+                    return
+            reviewed = [*last.get("reviewed", []), alias]
+            await self.db.set_meta("scene_review:" + sid, json.dumps({"id": run_id, "aliases": reviewed}))
+            if self._last_runs.get(sid) is not last:
+                raise Conflict("场景已有新的执行结果")
+            last["reviewed"] = reviewed
+            self._untrack(sid, alias)
+        self.bus.publish("scenes", {"scenes": self.list()})
+
+    def _on_activity(self, payload: dict[str, Any]) -> Any:
+        item = payload["item"]
+        if item.get("kind") in ("scene", "scene_auto"):
+            self._remember_run(item)
+            if item["kind"] == "scene":  # auto-run already broadcasts the updated auto_status
+                self.bus.publish("scenes", {"scenes": self.list()})
+            if not item.get("ok"):
+                aliases = [f["alias"] for f in (item.get("params") or {}).get("failures", []) if f.get("alias")]
+                if aliases:
+                    return self._recover(aliases)
+
+    def _view(self, sc: SceneConfig) -> dict[str, Any]:
+        data = sc.model_dump()
+        data["version"] = scene_version(sc)
+        last = self._last_runs.get(sc.id)
+        if last and last["definition"] == fingerprint(data["actions"]):
+            data["last_run"] = {k: v for k, v in last.items() if k != "definition"}
+        return data
+
     def list(self) -> list[dict[str, Any]]:
-        return [s.model_dump() for s in self.scenes]
+        return [self._view(sc) for sc in self.scenes]
 
     def _check(self, body: SceneBody) -> tuple[str, list[dict[str, Any]]]:
         name = body.name.strip()
@@ -288,11 +405,11 @@ class SceneService:
             self._bump(sid)
             await self._sync_auto(sid)
         await self._changed(user, "create", scene)
-        return scene.model_dump()
+        return self._view(scene)
 
     def fingerprint(self, scene_id: str) -> str | None:
         sc = next((s for s in self.scenes if s.id == scene_id), None)
-        return None if sc is None else fingerprint(sc.model_dump(exclude={"auto_status", "order"}))
+        return None if sc is None else scene_version(sc)
 
     async def update(self, scene_id: str, body: SceneBody, user: str, *, expect: str | None = None) -> dict[str, Any]:
         name, actions = self._check(body)
@@ -309,14 +426,33 @@ class SceneService:
                 id=scene_id, name=name, icon=body.icon, actions=actions, order=order, auto=auto,
                 auto_status=old.auto_status if auto is not None else None,
             )
-            await self.db.save_scene(scene.model_dump(exclude={"auto_status"}))
             changed = (auto.model_dump() if auto else None) != (old.auto.model_dump() if old.auto else None)
-            self._set([scene if s.id == scene_id else s for s in self.scenes])
-            if changed:  # unchanged auto keeps the running rule (pending hold, cooldown)
-                self._bump(scene_id)
-                await self._sync_auto(scene_id)
+            await self._replace(scene, changed)
         await self._changed(user, "update", scene)
-        return scene.model_dump()
+        return self._view(scene)
+
+    async def _replace(self, scene: SceneConfig, auto_changed: bool) -> None:
+        await self.db.save_scene(scene.model_dump(exclude={"auto_status"}))
+        self._set([scene if s.id == scene.id else s for s in self.scenes])
+        if auto_changed:  # unchanged auto keeps the running rule (pending hold, cooldown)
+            self._bump(scene.id)
+            await self._sync_auto(scene.id)
+
+    async def set_auto_enabled(self, scene_id: str, enabled: bool, user: str) -> dict[str, Any]:
+        async with self._lock:
+            old = next((s for s in self.scenes if s.id == scene_id), None)
+            if old is None:
+                raise NotFound(scene_id)
+            if old.auto is None:
+                raise Conflict("场景已移除自动触发条件，请刷新后重试")
+            if old.auto.enabled == enabled:
+                return self._view(old)
+            scene = old.model_copy(update={"auto": old.auto.model_copy(update={"enabled": enabled})})
+            if enabled:
+                self._check(SceneBody.model_validate(scene.model_dump()))
+            await self._replace(scene, True)
+        await self._changed(user, "update", scene)
+        return self._view(scene)
 
     async def delete(self, scene_id: str, user: str, *, expect: str | None = None) -> None:
         async with self._lock:
@@ -329,6 +465,7 @@ class SceneService:
             if used:
                 raise Conflict({"message": f"scene '{scene_id}' is used by schedules", "schedules": used})
             await self.db.delete_scene(scene_id)
+            self._forget_run(scene_id)
             self._set([s for s in self.scenes if s.id != scene_id])
             self._bump(scene_id)
             await self._sync_auto(scene_id)

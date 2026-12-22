@@ -76,6 +76,35 @@ describe('HomeWsClient', () => {
     expect(vi.getTimerCount()).toBe(before);
   });
 
+  it.each(['closing', 'throw'])('blocks actions during a send failure (%s) and never replays them', (failure) => {
+    const client = new HomeWsClient({ WebSocketCtor: MockWebSocket, random: () => 0.5 });
+    client.connect('test');
+    const socket = MockWebSocket.instances[0]!;
+    socket.triggerOpen();
+    if (failure === 'closing') socket.readyState = 2;
+    else socket.send = () => { throw new Error('lost transport'); };
+    expect(client.sendAction('a.light', 'toggle')).toBeNull();
+    expect(client.currentStatus).toBe('disconnected');
+    vi.advanceTimersByTime(1000);
+    const next = MockWebSocket.instances[1]!;
+    next.triggerOpen();
+    expect(next.sent).toEqual([]);
+    client.disconnect();
+  });
+
+  it('renews the session when restored from the browser back-forward cache', () => {
+    const client = new HomeWsClient({ WebSocketCtor: MockWebSocket });
+    client.connect('test');
+    MockWebSocket.instances[0]!.triggerOpen();
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+    expect(MockWebSocket.instances).toHaveLength(1);
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    expect(MockWebSocket.instances).toHaveLength(2);
+    client.disconnect();
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    expect(MockWebSocket.instances).toHaveLength(2);
+  });
+
   it('builds ws/wss URL with encoded token from location', () => {
     const client = new HomeWsClient({
       WebSocketCtor: MockWebSocket,

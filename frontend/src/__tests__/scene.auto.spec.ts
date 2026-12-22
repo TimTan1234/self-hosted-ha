@@ -312,7 +312,7 @@ describe('§13.11 scene auto-trigger editor and scene list badges', () => {
 
     expect(w.find('.scene-auto-badge').text()).toBe('自动');
     expect(w.find('.scene-auto-summary').text()).toContain('游戏室存在传感器无人 10 分钟');
-    expect(w.find('.scene-auto-status').text()).toContain('ha_unavailable');
+    expect(w.find('.scene-auto-status').text()).toContain('智能家居中枢未连接');
     w.unmount();
   });
 });

@@ -1,6 +1,6 @@
 # projectmem - self-hosted-ha
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-18_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
@@ -29,7 +29,6 @@ Replace this placeholder with a concise description of what this project does, w
 - Device discovery (option A): unmapped HA entities become admin-confirmed candidates; added devices stored in SQLite discovered_devices and hot-added (no restart); devices.yaml wins conflicts; DELETE /api/devices/{alias} allowed even when discovery disabled; WS discovery topic admin-only. [backend/app/core/discovery.py]
 
 ## Notes
-- gotcha: WS action_result omits alias and sends only request_id; devices store indexes requestId->alias map for matching results [backend/app/api/ws.py:122]
 - gotcha: Playwright chromium binary downloaded but launch fails with missing shared library libatk-1.0.so.0 (requires sudo/system deps install for screenshots/E2E) [frontend/scripts/capture-m2.mjs:39]
 - gotcha: asyncio.wait_for cancels the awaited future on timeout, so `fut.done()` is True in the except branch; test abandoned-state via fut.cancelled() or the pending map instead. [backend/app/core/ha_client.py]
 - gotcha: vite preview ignores server.proxy; configure preview.proxy in vite.config.ts when verifying production PWA builds against local backend [frontend/vite.config.ts]
@@ -39,6 +38,7 @@ Replace this placeholder with a concise description of what this project does, w
 - gotcha: frontend/public files keep NAS checkout modes in the image; strict umask made nginx 403 icons/worklets and broke PWA install. Dockerfile now runs chmod -R a+rX on html dir [frontend/Dockerfile]
 - New feature: Add frontend device auto-discovery, batch add, and removal flow [frontend/src/api/http.ts]
 - New feature: Add attached entities, device grouping, event buttons, unassigned room, scroll reset, and editable favorite sorting [backend/app/api/routes.py]
+- Merge: Hide mobile room tab scrollbars while preserving scrolling and trim redundant UI hints
 
 ## Key files
 - `backend/app/core/discovery.py`
@@ -54,11 +54,11 @@ Replace this placeholder with a concise description of what this project does, w
 - `backend/app/assistant/service.py`
 - `backend/app/api/discovery_routes.py`
 - `test_discovery.py`
-- `frontend/src/router/index.ts`
 - `frontend/src/api/types.ts`
-- `frontend/src/views/DeviceDetailView.vue`
-- `frontend/src/stores/devices.ts`
 - `frontend/src/api/http.ts`
+- `frontend/src/views/DeviceDetailView.vue`
+- `frontend/src/router/index.ts`
+- `frontend/src/stores/devices.ts`
 - `frontend/DESIGN.md`
 - `DESIGN.md`
 

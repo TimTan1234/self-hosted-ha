@@ -71,6 +71,22 @@ async def test_disabled_every_endpoint_is_503_and_status_is_200(fake_ha: FakeHA,
         assert gemini.requests == [], "disabled assistant must not call Gemini"
 
 
+@pytest.mark.parametrize("uri,key,remaining,configured,available", [
+    ("", GEMINI_KEY, 60, False, True),
+    ("tcp://wake.local:10400", "", 60, False, False),
+    ("bad://invalid", GEMINI_KEY, 60, False, True),
+    ("tcp://wake.local:10400", GEMINI_KEY, 5, True, True),
+    ("tcp://wake.local:10400", GEMINI_KEY, 4, True, False),
+])
+async def test_status_only_exposes_wake_capabilities(fake_ha, tmp_path, uri, key, remaining, configured, available):
+    async with asyncio.timeout(10), boot(fake_ha, tmp_path, key=key, wakeword_uri=uri, live_daily_seconds=remaining) as env:
+        response = await get(env, "/api/assistant/status")
+        assert response.json()["wakeword_enabled"] is configured
+        assert response.json()["live_quota_available"] is available
+        assert "wake.local" not in response.text and GEMINI_KEY not in response.text
+        assert env.gemini.requests == []
+
+
 async def test_disabled_audio_fetch_is_503(fake_ha: FakeHA, tmp_path: Path):
     async with boot(fake_ha, tmp_path, key="") as env:
         r = await get(env, "/api/assistant/audio/" + "a" * 32)

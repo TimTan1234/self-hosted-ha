@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool, StrictInt
 
-from app.api.auth import Principal, bearer_token, issue_device_token, person_name, require_admin, require_auth
+from app.api.auth import (
+    Principal, bearer_token, extract_token, issue_device_token, person_name, require_admin, require_auth, token_digest,
+)
 from app.core.actions import ActionResult
+from app.core.backup_status import read_backup_status
+from app.core.control_review import power_conflicts
 from app.core.db import log_activity_bounded
+from app.core.revisions import RunScope
 from app.core.scenes import Conflict, InvalidInput, NotFound, SceneBody
 from app.core.schedules import ScheduleBody
 from app.core.ha_client import HAError
@@ -70,7 +76,7 @@ async def patch_device_token(
 
 @token_router.delete("/{token_id}", status_code=204)
 async def revoke_device_token(request: Request, token_id: int = Path(ge=1, le=2**63 - 1)) -> Response:
-    if not await svc(request).db.revoke_device_token(token_id):
+    if not await svc(request).auth.revoke(token_id):
         raise HTTPException(404, detail="device token not found")
     return Response(status_code=204)
 
@@ -95,7 +101,9 @@ def health_payload(s: Services) -> dict[str, Any]:
         ),
         "ha_reconnects": getattr(client, "connect_count", 0),
         "ha_disconnects": getattr(client, "disconnect_count", 0),
-        "ha_last_error": getattr(client, "last_error", None),
+        # Health is public. Driver errors can contain addresses or upstream paths.
+        "ha_last_error": ("HA auth failed" if getattr(client, "auth_failed", False)
+                          else "HA connection interrupted" if getattr(client, "last_error", None) else None),
         "calls_total": getattr(client, "calls_total", 0),
         "calls_failed": getattr(client, "calls_failed", 0),
         "devices": len(s.mapper.aliases),
@@ -280,6 +288,46 @@ async def set_device_favorite(
     return state
 
 
+@router.get("/diagnostics")
+async def diagnostics(request: Request, response: Response) -> dict[str, Any]:
+    """Read current local observations only. No scan, device call or backup is triggered."""
+    s = svc(request)
+    response.headers["Cache-Control"] = "no-store"
+    conflicts = power_conflicts(s)
+    payload: dict[str, Any] = {
+        "synced": s.store.synced and s.store.ha_connected,
+        "has_power_conflict": bool(conflicts),
+    }
+    if s.auth.verify_admin(bearer_token(request)) is not None:
+        payload["power_conflicts"] = conflicts
+        payload["backup"] = await asyncio.to_thread(read_backup_status, s.settings.db_path)
+    return payload
+
+
+@router.get("/power-conflicts", dependencies=[Depends(require_admin)])
+async def review_power_conflicts(request: Request) -> list[str]:
+    return power_conflicts(svc(request))
+
+
+def _power_key(request: Request, principal: Principal) -> str:
+    # Static API tokens may share a display name. Keep their confirmations separate
+    # without changing the stable identities used by conversations and activity.
+    token = extract_token(request)
+    if token and principal.key.startswith("static:"):
+        return "token:" + token_digest(token).hex()
+    return principal.key
+
+
+@router.post("/devices/{alias}/power-off-confirmation")
+async def prepare_power_off(alias: str, request: Request, response: Response,
+                            principal: Principal = Depends(require_auth)) -> dict[str, str]:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return {"ticket": svc(request).actions.prepare_power_off(alias, _power_key(request, principal))}
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+
+
 @router.post("/devices/{alias}/actions/{action}")
 async def run_action(
     alias: str,
@@ -288,6 +336,12 @@ async def run_action(
     params: dict[str, Any] | None = Body(default=None),
     principal: Principal = Depends(require_auth),
 ) -> JSONResponse:
+    ticket = request.headers.get("x-power-confirmation")
+    if ticket is not None:
+        if action != "turn_off" or params:
+            raise HTTPException(400, detail="断电确认只能用于无参数的关闭操作")
+        return _action_response(await svc(request).actions.confirm_power_off(
+            alias, _power_key(request, principal), ticket, source=f"user:{principal.name}"))
     result = await svc(request).actions.execute(alias, action, params or {}, source=f"user:{principal.name}")
     return _action_response(result)
 
@@ -406,17 +460,25 @@ async def device_entities(alias: str, request: Request) -> dict[str, Any]:
 # ---------------------------------------------------------------------------- scenes
 @router.get("/scenes")
 async def list_scenes(request: Request) -> list[dict[str, Any]]:
-    return [sc.model_dump() for sc in svc(request).scenes]
+    return svc(request).scene_service.list()
 
 
 class ReorderBody(BaseModel):
     ids: list[str]
 
 
+def _expected(request: Request) -> str | None:
+    # Clients predating versioned edits omit If-Match.
+    version = request.headers.get("if-match")
+    return version.strip('"') if version is not None else None
+
+
 def _edit_errors(exc: Exception) -> HTTPException:
     if isinstance(exc, InvalidInput):
         return HTTPException(422, detail=str(exc))
     if isinstance(exc, Conflict):
+        if str(exc).startswith("stale:"):
+            return HTTPException(412, detail={"code": "stale", "message": "家人已修改这项设置，请重新查看后再操作。"})
         return HTTPException(409, detail=exc.detail)
     return HTTPException(404, detail=f"not found: {exc.args[0]}")
 
@@ -443,32 +505,99 @@ async def update_scene(
     scene_id: str, body: SceneBody, request: Request, principal: Principal = Depends(require_auth)
 ) -> dict[str, Any]:
     try:
-        return await svc(request).scene_service.update(scene_id, body, principal.name)
-    except (InvalidInput, NotFound) as exc:
+        return await svc(request).scene_service.update(scene_id, body, principal.name, expect=_expected(request))
+    except (InvalidInput, Conflict, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+
+
+class EnabledUpdate(BaseModel):
+    enabled: StrictBool
+
+
+@router.put("/scenes/{scene_id}/auto-enabled")
+async def set_auto_enabled(
+    scene_id: str, body: EnabledUpdate, request: Request, principal: Principal = Depends(require_auth)
+) -> dict[str, Any]:
+    try:
+        return await svc(request).scene_service.set_auto_enabled(scene_id, body.enabled, principal.name)
+    except (Conflict, InvalidInput, NotFound) as exc:
         raise _edit_errors(exc) from exc
 
 
 @router.delete("/scenes/{scene_id}", status_code=204)
 async def delete_scene(scene_id: str, request: Request, principal: Principal = Depends(require_auth)) -> Response:
     try:
-        await svc(request).scene_service.delete(scene_id, principal.name)
+        await svc(request).scene_service.delete(scene_id, principal.name, expect=_expected(request))
     except (Conflict, NotFound) as exc:
         raise _edit_errors(exc) from exc
     return Response(status_code=204)
 
 
 @router.post("/scenes/{scene_id}/run")
-async def run_scene(scene_id: str, request: Request, principal: Principal = Depends(require_auth)) -> JSONResponse:
+async def run_scene(
+    scene_id: str, request: Request, principal: Principal = Depends(require_auth), scope: RunScope | None = None
+) -> JSONResponse:
     s = svc(request)
-    scene = next((sc for sc in s.scenes if sc.id == scene_id), None)
-    if scene is None:
-        raise HTTPException(404, f"unknown scene '{scene_id}'")
+    # Capture a consistent definition without holding the edit lock across hardware I/O.
+    async with s.discovery.lock:
+        scene = next((sc for sc in s.scenes if sc.id == scene_id), None)
+        if scene is None:
+            raise HTTPException(404, f"unknown scene '{scene_id}'")
+        expected = _expected(request)
+        if expected is not None and expected != s.scene_service.fingerprint(scene_id):
+            raise _edit_errors(Conflict("stale: scene"))
+        if scope is not None and not scope.matches(s.mapper, {a.device for a in scene.actions}):
+            raise HTTPException(412, detail={"code": "stale", "message": "设备位置已变化，请重新核对场景范围。"})
     results = await s.actions.run_scene(scene, source=f"user:{principal.name}")
     ok = all(r.ok for r in results)
     return JSONResponse({"ok": ok, "scene": scene_id, "results": [r.to_dict() for r in results]}, status_code=200 if ok else 502)
 
 
+class SceneReview(BaseModel):
+    run_id: StrictInt
+    alias: str
+
+
+@router.post("/scenes/{scene_id}/acknowledge", status_code=204)
+async def acknowledge_scene(scene_id: str, body: SceneReview, request: Request) -> Response:
+    try:
+        await svc(request).scene_service.review(scene_id, body.run_id, body.alias)
+    except (Conflict, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+    return Response(status_code=204)
+
+
 # ---------------------------------------------------------------------------- schedules
+class CountdownBody(BaseModel):
+    minutes: StrictInt
+    expected: str | None
+    extend: StrictBool = False
+
+
+@router.get("/countdowns")
+async def list_countdowns(request: Request) -> list[dict[str, Any]]:
+    return svc(request).schedules.countdowns.list()
+
+
+@router.put("/countdowns/{alias}")
+async def set_countdown(
+    alias: str, body: CountdownBody, request: Request, principal: Principal = Depends(require_auth)
+) -> dict[str, Any]:
+    try:
+        return await svc(request).schedules.countdowns.set(alias, body.minutes, body.expected, body.extend, principal.name)
+    except (Conflict, InvalidInput, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+
+
+@router.delete("/countdowns/{alias}", status_code=204)
+async def cancel_countdown(alias: str, request: Request, principal: Principal = Depends(require_auth)) -> Response:
+    try:
+        await svc(request).schedules.countdowns.remove(alias, _expected(request), principal.name)
+    except (Conflict, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+    return Response(status_code=204)
+
+
 @router.get("/schedules")
 async def list_schedules(request: Request) -> list[dict[str, Any]]:
     return svc(request).schedules.list()
@@ -485,7 +614,15 @@ async def create_schedule(body: ScheduleBody, request: Request) -> dict[str, Any
 @router.put("/schedules/{schedule_id}")
 async def update_schedule(schedule_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
     try:
-        return await svc(request).schedules.update(schedule_id, body)
+        return await svc(request).schedules.update(schedule_id, body, expect=_expected(request))
+    except (Conflict, InvalidInput, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+
+
+@router.put("/schedules/{schedule_id}/enabled")
+async def set_schedule_enabled(schedule_id: str, body: EnabledUpdate, request: Request) -> dict[str, Any]:
+    try:
+        return await svc(request).schedules.set_enabled(schedule_id, body.enabled)
     except (InvalidInput, NotFound) as exc:
         raise _edit_errors(exc) from exc
 
@@ -493,15 +630,47 @@ async def update_schedule(schedule_id: str, body: ScheduleBody, request: Request
 @router.delete("/schedules/{schedule_id}", status_code=204)
 async def delete_schedule(schedule_id: str, request: Request) -> Response:
     try:
-        await svc(request).schedules.delete(schedule_id)
-    except NotFound as exc:
+        await svc(request).schedules.delete(schedule_id, expect=_expected(request))
+    except (Conflict, NotFound) as exc:
         raise _edit_errors(exc) from exc
     return Response(status_code=204)
 
 
+class ScheduleSkip(BaseModel):
+    due: str
+    skip: StrictBool
+    version: str
+
+
+@router.put("/schedules/{schedule_id}/skip")
+async def skip_schedule(schedule_id: str, body: ScheduleSkip, request: Request) -> dict[str, Any]:
+    try:
+        return await svc(request).schedules.skip_next(schedule_id, body.due, body.skip, body.version)
+    except (Conflict, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+
+
+class ScheduleAcknowledgement(BaseModel):
+    phase: str
+    due: str
+
+
+@router.post("/schedules/{schedule_id}/acknowledge")
+async def acknowledge_schedule(schedule_id: str, body: ScheduleAcknowledgement, request: Request) -> dict[str, Any]:
+    try:
+        return await svc(request).schedules.acknowledge(schedule_id, body.phase, body.due)
+    except (Conflict, NotFound) as exc:
+        raise _edit_errors(exc) from exc
+
+
 @router.post("/schedules/{schedule_id}/run")
-async def run_schedule(schedule_id: str, request: Request, principal: Principal = Depends(require_auth)) -> JSONResponse:
-    result = await svc(request).schedules.fire(schedule_id, "at", user=principal.name)
+async def run_schedule(
+    schedule_id: str, request: Request, principal: Principal = Depends(require_auth), scope: RunScope | None = None,
+) -> JSONResponse:
+    try:
+        result = await svc(request).schedules.run_now(schedule_id, principal.name, _expected(request), scope)
+    except Conflict as exc:
+        raise _edit_errors(exc) from exc
     if result is None:
         raise HTTPException(404, f"unknown schedule '{schedule_id}'")
     return JSONResponse(result, status_code=200 if result["ok"] else 502)
@@ -509,8 +678,8 @@ async def run_schedule(schedule_id: str, request: Request, principal: Principal 
 
 # ---------------------------------------------------------------------------- activity
 @router.get("/activity")
-async def activity(request: Request, limit: int = Query(50, ge=1, le=1000)) -> list[dict[str, Any]]:
-    return await svc(request).db.recent_activity(limit)
+async def activity(request: Request, limit: int = Query(50, ge=1, le=1000), device: str | None = None) -> list[dict[str, Any]]:
+    return await svc(request).db.recent_activity(limit, device=device)
 
 
 # ---------------------------------------------------------------------------- camera

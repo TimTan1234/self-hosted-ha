@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import HomeDeviceList from '@/components/controls/HomeDeviceList.vue';
+import { homeDeviceRows } from '@/utils/homeDevices';
+import HouseholdReview from '@/components/HouseholdReview.vue';
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
@@ -128,7 +131,6 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 const clockText = computed(() => `${pad2(now.value.getHours())}:${pad2(now.value.getMinutes())}`);
 
 const allDevices = computed(() => Object.values(devicesStore.byAlias));
-const offlineDevices = computed(() => connection.controlsBlocked ? [] : allDevices.value.filter(d => !d.available));
 const dateLabel = computed(() =>
   `${now.value.getMonth() + 1}月${now.value.getDate()}日星期${WEEKDAYS[now.value.getDay()]}`);
 const isInitialLoading = computed(
@@ -219,28 +221,18 @@ const devicesByRoom = computed(() => {
 const activeRoom = computed(() => roomsStore.roomById(selectedRoomId.value));
 const localDevices = computed(() => devicesByRoom.value.get(selectedRoomId.value) ?? []);
 const confirmed = (d: Device) => !devicesStore.isDeviceOffline(d.alias) && !devicesStore.isDevicePending(d.alias);
-const lights = computed(() => allDevices.value.filter(d => effectiveDisplayType(d) === 'light'));
-const lightsOpen = ref(false);
-watch(selectedRoomId, () => { lightsOpen.value = false; });
+const overview = computed(() => homeDeviceRows(devicesStore.byAlias, confirmed));
+const overviewOpen = ref(false);
+watch(selectedRoomId, () => { overviewOpen.value = false; });
 watch(() => roomsStore.rooms, () => {
   if (!['all', UNASSIGNED_ROOM_ID].includes(selectedRoomId.value) && !activeRoom.value) selectedRoomId.value = 'all';
 });
-const lightGroups = computed(() => {
-  const groups = new Map<string, Device[]>();
-  for (const d of lights.value) {
-    const list = groups.get(d.room) ?? [];
-    list.push(d);
-    groups.set(d.room, list);
-  }
-  return Array.from(groups, ([room, items]) => ({ room, items }));
+const runningSummary = computed(() => {
+  const running = overview.value.filter(r => r.state === 'on').length;
+  const uncertain = overview.value.filter(r => r.state === 'unknown').length;
+  return uncertain ? running + ' 台运行，' + uncertain + ' 台待确认' : running + ' 台运行';
 });
-const lightSummary = computed(() => {
-  const known = lights.value.filter(confirmed);
-  const unknown = lights.value.length - known.length;
-  const count = known.filter(isControllableActive).length;
-  return { count, text: !known.length ? '状态未知' : unknown ? count + ' 盏开启，' + unknown + ' 盏待确认'
-    : count ? count + ' 盏开启' : '全部关闭' };
-});
+const lit = computed(() => overview.value.some(r => r.state === 'on' && r.visual === 'light'));
 const homeReadings = computed(() => {
   if (selectedRoomId.value !== 'all') {
     const list = activeRoom.value ? localDevices.value : unassignedDevices.value;
@@ -339,9 +331,10 @@ const roomSummaries = computed<Record<string, string>>(() => {
 
 <template>
   <div class="page-stack">
+    <HouseholdReview />
     <div class="home-horizon" :data-space="roomStyleFor(selectedRoomId)">
       <RoomLandscape v-if="activeRoom" class="home-art focused-art" :room="activeRoom.id" :devices="localDevices" />
-      <HomeLandscape v-else class="home-art" :night="ui.isNight" :lit="lightSummary.count > 0" />
+      <HomeLandscape v-else class="home-art" :night="ui.isNight" :lit="lit" />
       <header class="home-header">
         <div>
           <h1>{{ selectedRoomId === 'all' ? greeting : deviceSectionTitle }}<time>{{ clockText }}</time></h1>
@@ -383,27 +376,20 @@ const roomSummaries = computed<Record<string, string>>(() => {
           <span class="env-metric-label"><span v-if="'room' in item && item.room" class="metric-room">{{ item.room }}<span> · </span></span>{{ item.label }}</span>
           <span class="env-metric-value tabular-nums">{{ item.value }}</span>
         </button>
-        <button v-if="selectedRoomId === 'all' && lights.length" type="button" class="env-metric lights-trigger"
-          :aria-expanded="lightsOpen" aria-controls="home-light-list" @click="lightsOpen = !lightsOpen">
-          <span class="env-metric-label">全屋灯光 <MdiIcon :path="mdiChevronDown" :size="16" /></span>
-          <span class="env-metric-value tabular-nums">{{ lightSummary.text }}</span>
+        <button v-if="selectedRoomId === 'all' && overview.length" type="button" class="env-metric lights-trigger"
+          :aria-expanded="overviewOpen" aria-controls="home-light-list" @click="overviewOpen = !overviewOpen">
+          <span class="env-metric-label">全屋设备 <MdiIcon :path="mdiChevronDown" :size="16" /></span>
+          <span class="env-metric-value tabular-nums">{{ runningSummary }}</span>
         </button>
-        <span v-if="!homeReadings.length && (selectedRoomId !== 'all' || !lights.length)" class="room-fallback">
+        <span v-if="!homeReadings.length && (selectedRoomId !== 'all' || !overview.length)" class="room-fallback">
           {{ roomSummaries[selectedRoomId] || (connection.controlsBlocked ? '等待设备同步' : deviceSectionTitle) }}
         </span>
       </section>
     </div>
 
-    <section v-show="lightsOpen && lights.length" id="home-light-list" aria-label="全屋灯光清单">
-      <div v-for="group in lightGroups" :key="group.room" class="light-group">
-        <h3>{{ roomsStore.roomById(group.room)?.name ?? '未分配' }}</h3>
-        <button v-for="light in group.items" :key="light.alias" type="button"
-          :class="{ illuminated: confirmed(light) && isControllableActive(light) }" @click="openDevice(light.alias)">
-          {{ light.name }}
-          <span>{{ !confirmed(light) ? '待确认' : isControllableActive(light) ? '开启' : '关闭' }}</span>
-        </button>
-      </div>
-    </section>
+    <div v-show="overviewOpen" id="home-light-list">
+      <HomeDeviceList v-if="overviewOpen" :rows="overview" @open="openDevice" />
+    </div>
 
     <div
       v-if="roomsStore.rooms.length || unassignedDevices.length"
@@ -469,14 +455,16 @@ const roomSummaries = computed<Record<string, string>>(() => {
     <section v-if="visibleScenes.length || selectedRoomId === 'all'" aria-labelledby="home-scenes-title">
       <div class="section-head">
         <h2 id="home-scenes-title" class="section-title">常用场景</h2>
-        <RouterLink to="/scenes" class="section-link">全部场景</RouterLink>
+        <div class="section-head-right">
+          <button type="button" class="scene-add-chip" @click="sceneEditorOpen = true">
+            <MdiIcon :path="mdiPlus" :size="15" />
+            <span>新建场景</span>
+          </button>
+          <RouterLink to="/scenes" class="section-link">全部场景</RouterLink>
+        </div>
       </div>
-      <div class="scene-row">
+      <div v-if="visibleScenes.length" class="scene-row" :class="{ compact: visibleScenes.length <= 4 }">
         <SceneChip v-for="scene in visibleScenes" :key="scene.id" :scene="scene" />
-        <button type="button" class="scene-add-chip" @click="sceneEditorOpen = true">
-          <MdiIcon :path="mdiPlus" :size="16" />
-          <span>新建场景</span>
-        </button>
       </div>
     </section>
 
@@ -525,12 +513,6 @@ const roomSummaries = computed<Record<string, string>>(() => {
       <section aria-labelledby="home-rooms-title">
         <div class="section-head rooms-heading">
           <h2 id="home-rooms-title" class="section-title">房间概览</h2>
-          <details v-if="offlineDevices.length" class="offline-list">
-            <summary>全屋 {{ offlineDevices.length }} 台设备离线</summary>
-            <button v-for="device in offlineDevices" :key="device.alias" @click="openDevice(device.alias)">
-              {{ roomsStore.roomById(device.room)?.name ?? '未分配' }} · {{ device.name }}
-            </button>
-          </details>
         </div>
         <div v-if="isInitialLoading" class="room-grid" aria-hidden="true">
           <div v-for="n in 4" :key="n" class="skeleton-room" />
@@ -802,25 +784,42 @@ const roomSummaries = computed<Record<string, string>>(() => {
 }
 
 @media (max-width: 639px) {
-  .scene-row {
+  .scene-row:not(.compact) {
     mask-image: linear-gradient(to right, var(--color-ink) 88%, transparent 100%);
     -webkit-mask-image: linear-gradient(to right, var(--color-ink) 88%, transparent 100%);
     padding-right: 20px;
   }
+  .scene-row.compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+  .scene-row.compact :deep(.scene-chip-group) { min-width: 0; }
+  .scene-row.compact :deep(.scene-chip-run) {
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px 10px;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .scene-row.compact :deep(.scope) { font-size: var(--text-xs); }
 }
 
 .scene-add-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-height: var(--touch-min);
-  padding: 0 14px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
-  border: 1px dashed var(--color-border-control);
+  border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-ink-muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   line-height: 1.2;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1009,13 +1008,6 @@ const roomSummaries = computed<Record<string, string>>(() => {
 .home-header time { font-size: .72em; font-weight: 400; font-variant-numeric: tabular-nums; }
 .rooms-heading { align-items: flex-start; min-height: 32px; }
 .rooms-heading h2 { flex-shrink: 0; }
-.offline-list { color: var(--color-warn); text-align: right; font-size: 14px; }
-.offline-list summary { cursor: pointer; line-height: 32px; }
-.offline-list button { overflow-wrap: anywhere; text-align: left; }
-.offline-list button {
-  background: var(--color-surface); border: 1px solid var(--color-border);
-  color: var(--color-ink); padding: 12px 18px; border-radius: 12px; margin: 4px;
-}
 @media (max-width: 959px) {
   .env-overview-card { margin-top: 14px; }
 }
@@ -1054,21 +1046,6 @@ const roomSummaries = computed<Record<string, string>>(() => {
 .lights-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
 .room-entry { color: inherit; font-weight: 600; }
 .room-fallback { grid-column: 1 / -1; }
-#home-light-list {
-  padding: 6px 20px; background: var(--color-surface);
-  border-radius: 20px; border: 1px solid var(--color-border);
-}
-.light-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 14px 0; }
-.light-group + .light-group { border-top: 1px solid var(--color-border); }
-.light-group h3 { width: 100%; font-size: 15px; }
-.light-group button {
-  font-size: 14px; min-height: 44px; padding: 8px 14px; border-radius: 14px;
-  background: var(--color-bg-subtle); border: 1px solid transparent; overflow-wrap: anywhere;
-}
-.light-group button:hover { border-color: var(--color-border-control); }
-.light-group span { color: var(--color-ink-muted); margin-left: 8px; }
-.light-group .illuminated { background: var(--color-accent-soft); }
-.illuminated span { color: var(--color-accent-text); font-weight: 600; }
 .favorite-portrait { position: relative; min-width: 0; }
 .favorite-portrait :deep(.tile) { height: 100%; }
 .mini-model, .room-preview { display: none; }

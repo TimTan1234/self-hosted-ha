@@ -14,6 +14,41 @@ const snapshot = {
   scenes: [], schedules: [],
 };
 
+test('phone wake refreshes state before accepting a new command on the local network', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let connections = 0;
+  const actions: string[] = [];
+  let release = () => {};
+  const alias = 'gaming_room.monitor_light';
+  await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
+    ? route.continue() : route.abort());
+  await page.routeWebSocket('**/ws**', ws => {
+    ws.onMessage(raw => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.type === 'action') actions.push(msg.alias);
+    });
+    if (++connections === 1) ws.send(JSON.stringify(snapshot));
+    release = () => ws.send(JSON.stringify({ ...snapshot,
+      devices: { ...snapshot.devices, [alias]: { ...devices[alias], on: false } },
+    }));
+  });
+  await page.goto('/device/' + alias + '?token=dev-token');
+  const power = page.locator('.header-power-btn');
+  await expect(power).toBeEnabled();
+  await expect(power).toHaveAttribute('data-on', 'true');
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect.poll(() => connections).toBe(2);
+  await expect(power).toBeDisabled();
+  await power.dispatchEvent('click');
+  release();
+  await expect(power).toBeEnabled();
+  await expect(power).not.toHaveAttribute('data-on', 'true');
+  expect(actions).toEqual([]);
+  await power.click();
+  await expect.poll(() => actions).toEqual([alias]);
+  await expect(page).toHaveURL(/device\/gaming_room.monitor_light/);
+});
+
 test('wall panel waits for fresh state after disconnect and never replays an interrupted toggle', async ({ page }) => {
   let connections = 0;
   let release = () => {};

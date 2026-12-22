@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
+import { useWakeWord } from '@/composables/useWakeWord';
 import { getToken } from '@/api/auth';
 import {
   acceptAssistantSuggestion,
@@ -189,6 +190,88 @@ export const useAssistantStore = defineStore('assistant', () => {
   let lifecycleBound = false;
   let bgGraceTimer: ReturnType<typeof setTimeout> | null = null;
 
+  const recordingActive = ref(false);
+  const pageRoom = ref(resolveCurrentRoomFallback());
+  const currentRoom = () => ui.kioskRoom ?? pageRoom.value;
+  const wake = useWakeWord({
+    configured: () => enabled.value && status.value?.wakeword_enabled === true,
+    quotaAvailable: () => status.value?.live_quota_available !== false,
+    terminal: () => terminalId.value,
+    room: currentRoom,
+    live: () => liveActive.value,
+    busy: () => sending.value || recordingActive.value,
+    acquire: acquireAudio,
+    release: releaseAudio,
+    stopLive,
+    refresh: refreshStatus,
+    wake: () => {
+      ui.setScreensaverActive(false);
+      liveAudio?.playCue('wake');
+      panelOpen.value = true;
+      void startLive({ fromWake: true, room: currentRoom() });
+    },
+  });
+
+  // Both transports consume identical PCM. Close invalidates even a pending permission request.
+  let capture: Promise<LiveAudioEngine | null> | null = null;
+  let captureGeneration = 0;
+
+  function releaseAudio(playEndCue = false): void {
+    captureGeneration++;
+    capture = null;
+    const audio = liveAudio;
+    liveAudio = null;
+    audio?.stop({ playEndCue });
+  }
+
+  function acquireAudio(): Promise<LiveAudioEngine | null> {
+    if (capture) return capture;
+    const id = ++captureGeneration;
+    capture = openAudio(id).catch((err) => {
+      if (id === captureGeneration) releaseAudio();
+      throw err;
+    });
+    return capture;
+  }
+
+  async function openAudio(id: number): Promise<LiveAudioEngine | null> {
+    const { LiveAudioEngine, checkLiveVoiceSupport } = await import('@/utils/liveAudio');
+    if (id !== captureGeneration) return null;
+    const support = checkLiveVoiceSupport();
+    if (!support.ok) throw new Error(support.reason);
+    const audio = new LiveAudioEngine({
+      onPlaybackDrain: () => {
+        if (liveAudio !== audio) return;
+        liveOutputLevel.value = 0;
+        if (liveState.value === 'speaking') liveState.value = 'listening';
+      },
+      onPlaybackLevel: (level) => {
+        if (liveAudio === audio) liveOutputLevel.value = level;
+      },
+      onInputEnded: () => {
+        if (liveAudio !== audio) return;
+        const message = '麦克风已断开，请检查权限或设备后重新开启';
+        wake.inputFailed(message);
+        if (liveActive.value) stopLive();
+        liveError.value = message;
+      },
+    });
+    liveAudio = audio;
+    audio.prepareContext();
+    await audio.startCapture((pcm, rms) => {
+      if (liveAudio !== audio || document.visibilityState !== 'visible') return;
+      if (liveActive.value) {
+        liveInputLevel.value = rms;
+        liveClient?.sendAudio(pcm);
+      } else {
+        wake.sendAudio(pcm);
+      }
+    });
+    if (liveAudio !== audio) return null;
+    audio.setInputEnabled?.(document.visibilityState === 'visible');
+    return audio;
+  }
+
   const pendingById = ref<Record<string, AssistantPendingItem>>({});
   const pendingOrder = ref<string[]>([]);
   const pendingBusy = ref<Record<string, boolean>>({});
@@ -317,11 +400,21 @@ export const useAssistantStore = defineStore('assistant', () => {
     conversationTerminalId.value = terminalId.value;
   }
 
+  let statusEpoch = 0;
+
+  async function refreshStatus(): Promise<AssistantStatus> {
+    const epoch = statusEpoch;
+    const next = await getAssistantStatus();
+    if (epoch === statusEpoch) status.value = next;
+    return next;
+  }
+
   async function fetchStatus(): Promise<AssistantStatus> {
+    const epoch = statusEpoch;
     statusLoading.value = true;
     try {
-      const next = await getAssistantStatus();
-      status.value = next;
+      const next = await refreshStatus();
+      if (epoch !== statusEpoch) return next;
       statusLoaded.value = true;
       if (next.enabled) {
         void fetchPending().catch(() => {});
@@ -335,11 +428,12 @@ export const useAssistantStore = defineStore('assistant', () => {
         daily_limit: 0,
         speaker_playback: false,
       };
+      if (epoch !== statusEpoch) return fallback;
       status.value = fallback;
       statusLoaded.value = true;
       return fallback;
     } finally {
-      statusLoading.value = false;
+      if (epoch === statusEpoch) statusLoading.value = false;
     }
   }
 
@@ -413,11 +507,7 @@ export const useAssistantStore = defineStore('assistant', () => {
         partialError: res.error,
       },
     ];
-    void getAssistantStatus()
-      .then((next) => {
-        status.value = next;
-      })
-      .catch(() => {});
+    void refreshStatus().catch(() => {});
   }
 
   function prepareRestTurn(): void {
@@ -658,7 +748,7 @@ export const useAssistantStore = defineStore('assistant', () => {
       suggestions.value = Array.isArray(list) ? list : [];
       suggestionsLoaded.value = true;
       try {
-        status.value = await getAssistantStatus();
+        await refreshStatus();
       } catch {
         // Keep refreshed suggestions even if status follow-up fails
       }
@@ -740,6 +830,7 @@ export const useAssistantStore = defineStore('assistant', () => {
 
   function onVisibilityChange(): void {
     if (typeof document === 'undefined') return;
+    liveAudio?.setInputEnabled?.(document.visibilityState === 'visible');
     if (document.visibilityState === 'hidden') {
       if (liveActive.value && bgGraceTimer === null) {
         bgGraceTimer = setTimeout(() => {
@@ -779,9 +870,11 @@ export const useAssistantStore = defineStore('assistant', () => {
 
   function teardownLiveTransport(opts: { playEndCue?: boolean } = {}): void {
     detachLiveLifecycle();
-    if (liveAudio) {
-      liveAudio.stop({ playEndCue: opts.playEndCue });
-      liveAudio = null;
+    if (wake.keepInput.value && liveAudio) {
+      liveAudio.interruptPlayback();
+      if (opts.playEndCue) liveAudio.playCue('end');
+    } else {
+      releaseAudio(opts.playEndCue);
     }
     liveInputLevel.value = 0;
     liveOutputLevel.value = 0;
@@ -890,17 +983,14 @@ export const useAssistantStore = defineStore('assistant', () => {
     pendingContinuationDivider = false;
     liveWarning.value = '';
     liveEndReason.value = reason;
+    if (reason === 'quota' && status.value) status.value.live_quota_available = false;
     teardownLiveTransport({ playEndCue: formatted.playEndCue });
 
     const fin = finalizeLiveMessages(messages.value, liveTranscriptState);
     messages.value = fin.messages;
     liveTranscriptState = fin.state;
 
-    void getAssistantStatus()
-      .then((next) => {
-        status.value = next;
-      })
-      .catch(() => {});
+    void refreshStatus().catch(() => {});
 
     if (reason === 'idle' || reason === 'farewell') {
       liveState.value = 'idle';
@@ -922,7 +1012,7 @@ export const useAssistantStore = defineStore('assistant', () => {
   }
 
   async function startLive(opts: { room?: string | null; fromWake?: boolean } = {}): Promise<boolean> {
-    if (!enabled.value || sending.value || liveActive.value) return false;
+    if (!enabled.value || sending.value || liveActive.value || recordingActive.value) return false;
 
     const fromWake = Boolean(opts.fromWake);
     const nextRoom =
@@ -962,90 +1052,39 @@ export const useAssistantStore = defineStore('assistant', () => {
     liveStartedByWake.value = fromWake;
     liveTranscriptState = createLiveTranscriptState();
 
-    const [{ LiveAudioEngine, checkLiveVoiceSupport }, { AssistantLiveClient }] =
-      await Promise.all([import('@/utils/liveAudio'), import('@/api/assistantLive')]);
-
-    if (seq !== liveSessionSeq || liveState.value !== 'connecting') {
-      return false;
-    }
-
-    const support = checkLiveVoiceSupport();
-    if (!support.ok) {
-      liveState.value = 'idle';
-      pendingContinuationDivider = false;
-      liveError.value = support.reason;
-      if (!panelOpen.value) {
-        ui.pushToast(support.reason, 'error');
-      }
-      return false;
-    }
-
-    const audio = new LiveAudioEngine({
-      onPlaybackDrain: () => {
-        if (seq !== liveSessionSeq) return;
-        liveOutputLevel.value = 0;
-        if (liveState.value === 'speaking') {
-          liveState.value = 'listening';
-        }
-      },
-      onPlaybackLevel: (level) => {
-        if (seq !== liveSessionSeq) return;
-        liveOutputLevel.value = level;
-      },
-    });
-    liveAudio = audio;
-    audio.prepareContext();
-
-    try {
-      await audio.startCapture((pcm16Le, rms) => {
-        if (seq !== liveSessionSeq) return;
-        liveInputLevel.value = rms;
-        liveClient?.sendAudio(pcm16Le);
-      });
-    } catch (err) {
-      audio.stop();
-      if (seq === liveSessionSeq) {
-        liveAudio = null;
-        liveState.value = 'idle';
-        pendingContinuationDivider = false;
-        const msg = err instanceof Error ? err.message : '无法启动实时语音';
-        liveError.value = msg;
-        if (!panelOpen.value) {
-          ui.pushToast(msg, 'error');
-        }
-      }
-      return false;
-    }
-
-    if (seq !== liveSessionSeq || liveState.value !== 'connecting') {
-      audio.stop();
-      if (liveAudio === audio) liveAudio = null;
-      return false;
-    }
-
     attachLiveLifecycle();
-
-    const client = new AssistantLiveClient({
-      token: getToken(),
-      conversationId: willContinue ? conversationId.value : null,
-      room: nextRoom ?? null,
-      clientId: getOrCreateLiveClientId(),
-      onMessage: (msg) => {
-        if (seq !== liveSessionSeq) return;
-        handleLiveServerMessage(msg);
-      },
-      onAudio: (pcm24kLe) => {
-        if (seq !== liveSessionSeq) return;
-        liveState.value = 'speaking';
-        audio.playPcm24k(pcm24kLe);
-      },
-      onEnded: (reason) => {
-        handleLiveEnded(seq, reason);
-      },
-    });
-    liveClient = client;
-    client.connect();
-    return true;
+    try {
+      const [audio, { AssistantLiveClient }] = await Promise.all([
+        acquireAudio(), import('@/api/assistantLive'),
+      ]);
+      if (!audio || seq !== liveSessionSeq || liveState.value !== 'connecting') return false;
+      const client = new AssistantLiveClient({
+        token: getToken(),
+        conversationId: willContinue ? conversationId.value : null,
+        room: nextRoom ?? null,
+        clientId: getOrCreateLiveClientId(),
+        onMessage: (msg) => {
+          if (seq === liveSessionSeq) handleLiveServerMessage(msg);
+        },
+        onAudio: (pcm24kLe) => {
+          if (seq !== liveSessionSeq) return;
+          liveState.value = 'speaking';
+          audio.playPcm24k(pcm24kLe);
+        },
+        onEnded: (reason) => handleLiveEnded(seq, reason),
+      });
+      liveClient = client;
+      client.connect();
+      return true;
+    } catch (err) {
+      if (seq === liveSessionSeq) {
+        stopLive();
+        const message = err instanceof Error ? err.message : '无法启动实时语音';
+        liveError.value = message;
+        if (!panelOpen.value) ui.pushToast(message, 'error');
+      }
+      return false;
+    }
   }
 
   function stopLive(): void {
@@ -1110,13 +1149,14 @@ export const useAssistantStore = defineStore('assistant', () => {
       return false;
     }
 
+    const seq = liveSessionSeq;
     const liveAudioMod = await import('@/utils/liveAudio');
     const micGranted = ctx?.isMicGranted
       ? await ctx.isMicGranted()
       : await liveAudioMod.isMicrophonePermissionGranted();
-    if (!micGranted) return false;
-
-    if (liveActive.value || sending.value) return false;
+    if (!micGranted || seq !== liveSessionSeq || !enabled.value || recordingActive.value) return false;
+    if (liveActive.value || sending.value || status.value?.live_quota_available === false) return false;
+    if ((ctx?.visibilityState ?? document.visibilityState) !== 'visible') return false;
 
     if (ui.screensaverActive) {
       ui.setScreensaverActive(false);
@@ -1131,6 +1171,9 @@ export const useAssistantStore = defineStore('assistant', () => {
   }
 
   function reset(): void {
+    statusEpoch++;
+    wake.reset();
+    recordingActive.value = false;
     stopLive();
     if (tickTimer !== null) {
       clearInterval(tickTimer);
@@ -1172,6 +1215,15 @@ export const useAssistantStore = defineStore('assistant', () => {
     speakerPlayback,
     speakerTarget,
     terminalId,
+    pageRoom,
+    recordingActive,
+    wakeConfigured: wake.configured,
+    wakeEnabled: wake.selected,
+    wakeListening: wake.listening,
+    wakeLabel: wake.label,
+    wakeError: wake.error,
+    beginWakeSession: wake.begin,
+    setWakeEnabled: wake.setEnabled,
     panelOpen,
     conversationId,
     messages,

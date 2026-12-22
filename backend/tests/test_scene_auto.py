@@ -309,6 +309,25 @@ async def test_valid_auto_is_saved_and_listed_with_no_status(fake_ha: FakeHA, tm
         assert got["auto"]["enabled"] is True and got["auto_status"] is None
 
 
+async def test_pausing_shared_trigger_preserves_edits_across_restart(fake_ha: FakeHA, tmp_path: Path):
+    cfg, db = write_cfg(tmp_path), str(tmp_path / "hub.db")
+    url = "/api/scenes/motion_lights/auto-enabled"
+    async with running(fake_ha, cfg, db) as env:
+        await make(env, scene(sid="motion_lights", auto_block=auto(trig(MOTION, to=True))))
+        (await env.http.put("/api/scenes/motion_lights", json=scene(name="家人刚改名"))).raise_for_status()
+        paused = (await env.http.put(url, json={"enabled": False})).raise_for_status().json()
+        assert paused["auto"]["enabled"] is False and paused["name"] == "家人刚改名"
+        assert (await env.http.put(url, json={"enabled": "yes"})).status_code == 422
+        await set_raw(env, MOTION_ENT, "on")
+        assert not calls(fake_ha)
+    async with running(fake_ha, cfg, db) as env:
+        assert (await get_scene(env, "motion_lights"))["auto"]["enabled"] is False
+        await set_raw(env, MOTION_ENT, "off")
+        (await env.http.put(url, json={"enabled": True})).raise_for_status()
+        await set_raw(env, MOTION_ENT, "on")
+        assert calls(fake_ha) == [("light", "turn_off")]
+
+
 # ============================================================================ state trigger, initial sync
 async def test_state_trigger_runs_the_scene_with_auto_origin_and_is_hidden(fake_ha: FakeHA, tmp_path: Path):
     async with running(fake_ha, write_cfg(tmp_path), str(tmp_path / "hub.db")) as env:

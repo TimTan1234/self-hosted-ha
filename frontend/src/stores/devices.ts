@@ -5,6 +5,7 @@ import {
   removeDevice as apiRemoveDevice,
   renameDevice as apiRenameDevice,
   reorderFavoriteDevices as apiReorderFavoriteDevices,
+  preparePowerOff,
   runDeviceAction,
   setDeviceDisplay as apiSetDeviceDisplay,
   setDeviceFavorite as apiSetDeviceFavorite,
@@ -40,6 +41,7 @@ export type RestActionExecutor = (
   alias: string,
   action: string,
   params: Record<string, unknown>,
+  powerTicket?: string,
 ) => Promise<ActionResult>;
 
 export interface DeviceRuntime {
@@ -201,6 +203,34 @@ export function applyOptimisticPatch(
 
 export const useDevicesStore = defineStore('devices', () => {
   const byAlias = ref<Record<string, Device>>({});
+  const powerReview = ref<{ alias: string; name: string } | null>(null);
+  let resolvePower: ((approved: boolean) => void) | undefined;
+  let powerAttempt: { alias: string } | undefined;
+
+  function answerPowerReview(approved = false): void {
+    if (!approved) powerAttempt = undefined;
+    powerReview.value = null;
+    resolvePower?.(approved);
+    resolvePower = undefined;
+  }
+
+  async function askPowerOff(device: Device): Promise<string | undefined> {
+    if (powerAttempt || isDevicePending(device.alias)) return;
+    const attempt = { alias: device.alias };
+    powerAttempt = attempt;
+    powerReview.value = { alias: device.alias, name: device.name };
+    const valid = () => powerAttempt === attempt && byAlias.value[device.alias] === device && !isDeviceOffline(device.alias);
+    try {
+      const approved = await new Promise<boolean>((resolve) => { resolvePower = resolve; });
+      if (!approved || !valid()) return;
+      const result = await preparePowerOff(device.alias);
+      if (valid()) return result.ticket;
+    } catch {
+      if (valid()) useUiStore().pushToast('未能取得断电确认，请检查连接并更新页面', 'warning');
+    } finally {
+      if (powerAttempt === attempt) powerAttempt = undefined;
+    }
+  }
   const runtime = ref<Record<string, DeviceRuntime>>({});
   const lastClimateMode = ref<Record<string, string>>({});
   const lastRemovedEvent = ref<{ alias: string; local: boolean; seq: number } | null>(null);
@@ -380,6 +410,7 @@ export const useDevicesStore = defineStore('devices', () => {
   }
 
   function applySnapshot(devices: Record<string, Device>): void {
+    answerPowerReview();
     clearAllTimers();
     for (const id of confirmations.keys()) finishConfirmation(id);
     requestIndex.clear();
@@ -398,6 +429,7 @@ export const useDevicesStore = defineStore('devices', () => {
   }
 
   function applyDeviceUpdate(alias: string, incoming: Device): void {
+    if (powerAttempt?.alias === alias) answerPowerReview();
     const cloned = cloneDevice(incoming);
     confirmed.set(alias, cloned);
     recordClimateMemory(cloned);
@@ -439,6 +471,7 @@ export const useDevicesStore = defineStore('devices', () => {
   }
 
   function applyDeviceRemoved(alias: string, options: { local?: boolean } = {}): void {
+    if (powerAttempt?.alias === alias) answerPowerReview();
     clearActionTimers(alias);
     const t = timersByAlias.get(alias);
     if (t?.flashTimer !== undefined) {
@@ -468,6 +501,7 @@ export const useDevicesStore = defineStore('devices', () => {
 
   function handleConnectionChange(haConnected: boolean, transportLost = false): void {
     if (haConnected) return;
+    answerPowerReview();
     for (const alias of new Set([...Object.keys(runtime.value), ...dragsByAlias.keys()])) {
       const dev = byAlias.value[alias];
       if (!transportLost && dev && isExternalDriverDevice(dev)) continue;
@@ -564,12 +598,20 @@ export const useDevicesStore = defineStore('devices', () => {
     confirm?: (device?: Device) => void,
   ): Promise<{ accepted: boolean; requestId: string | null }> {
     const current = byAlias.value[alias];
-    const cutsComputerPower = alias === 'gaming_room.pc_socket' &&
-      (action === 'turn_off' || (action === 'toggle' && current && 'on' in current && current.on));
-    if (!current || isDeviceOffline(alias) ||
-      (cutsComputerPower && !window.confirm('关闭电脑插座会直接断电。确认电脑已关机？'))) {
+    if (!current || isDeviceOffline(alias)) {
       confirm?.();
       return { accepted: false, requestId: null };
+    }
+    let ticket: string | undefined;
+    if (current.protect_power) {
+      if (action === 'toggle') action = 'on' in current && !current.on ? 'turn_on' : 'turn_off';
+      if (action === 'turn_off') {
+        ticket = await askPowerOff(current);
+        if (!ticket || byAlias.value[alias] !== current || isDeviceOffline(alias)) {
+          confirm?.();
+          return { accepted: false, requestId: null };
+        }
+      }
     }
 
     const rt = ensureRuntime(alias);
@@ -581,9 +623,15 @@ export const useDevicesStore = defineStore('devices', () => {
     clearActionTimers(alias);
     deleteRequestMappingForAlias(alias);
 
+    const candidateId = wsActionSender && !ticket ? wsActionSender(alias, action, params) : null;
+    // send() may have synchronously invalidated the transport. Never replay
+    // an uncertain command via HTTP, even while the close event is queued.
+    if (!candidateId && isDeviceOffline(alias)) {
+      byAlias.value[alias] = snapshotToKeep;
+      confirm?.();
+      return { accepted: false, requestId: null };
+    }
     byAlias.value[alias] = applyOptimisticPatch(current, action, params);
-
-    const candidateId = wsActionSender ? wsActionSender(alias, action, params) : null;
     const viaWs = candidateId !== null;
     const requestId = candidateId ?? `rest-${++restSeq}`;
 
@@ -604,7 +652,7 @@ export const useDevicesStore = defineStore('devices', () => {
 
     if (!viaWs) {
       try {
-        const result = await restExecutor(alias, action, params);
+        const result = ticket ? await restExecutor(alias, action, params, ticket) : await restExecutor(alias, action, params);
         if (result && typeof result === 'object' && 'ok' in result) {
           handleActionResult({
             type: 'action_result',
@@ -732,6 +780,7 @@ export const useDevicesStore = defineStore('devices', () => {
   }
 
   function reset(): void {
+    answerPowerReview();
     clearAllTimers();
     for (const id of confirmations.keys()) finishConfirmation(id);
     requestIndex.clear();
@@ -745,6 +794,8 @@ export const useDevicesStore = defineStore('devices', () => {
 
   return {
     byAlias,
+    powerReview,
+    answerPowerReview,
     runtime,
     lastClimateMode,
     lastRemovedEvent,

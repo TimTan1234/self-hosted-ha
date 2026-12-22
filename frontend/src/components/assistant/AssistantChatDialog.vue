@@ -262,7 +262,8 @@ function onWindowPointerRelease(event: PointerEvent): void {
 }
 
 async function beginRecording(pointerId?: number): Promise<void> {
-  if (assistantStore.sending || recording.value) return;
+  if (assistantStore.sending || assistantStore.recordingActive || assistantStore.liveActive) return;
+  assistantStore.recordingActive = true;
   voiceError.value = '';
   assistantStore.chatError = '';
   stopAudioPlayback();
@@ -286,17 +287,20 @@ async function beginRecording(pointerId?: number): Promise<void> {
         if (result) {
           void assistantStore.sendVoice(result.blob, result.contentType);
         }
+        assistantStore.recordingActive = false;
       },
       onError: (message) => {
         detachWindowRelease();
         activePointerId = null;
         recording.value = false;
         recordElapsedMs.value = 0;
+        assistantStore.recordingActive = false;
         voiceError.value = message;
       },
     });
     if (stopRequested) {
       recorder.cancel();
+      assistantStore.recordingActive = false;
       stopRequested = false;
       recording.value = false;
       return;
@@ -308,6 +312,8 @@ async function beginRecording(pointerId?: number): Promise<void> {
     activePointerId = null;
     recording.value = false;
     recordElapsedMs.value = 0;
+    recorder.cancel();
+    assistantStore.recordingActive = false;
     voiceError.value = err instanceof Error ? err.message : '无法开启语音录音';
   }
 }
@@ -319,13 +325,17 @@ async function finishRecording(): Promise<void> {
   activePointerId = null;
   const elapsed = recordElapsedMs.value;
   recordElapsedMs.value = 0;
-  const res = await recorder.stop();
-  if (!res) return;
-  if (res.durationMs < ASSISTANT_VOICE_MIN_MS && elapsed < ASSISTANT_VOICE_MIN_MS) {
-    voiceError.value = '按住时间过短，请按住说话超过 0.5 秒';
-    return;
+  try {
+    const res = await recorder.stop();
+    if (!res) return;
+    if (res.durationMs < ASSISTANT_VOICE_MIN_MS && elapsed < ASSISTANT_VOICE_MIN_MS) {
+      voiceError.value = '按住时间过短，请按住说话超过 0.5 秒';
+      return;
+    }
+    await assistantStore.sendVoice(res.blob, res.contentType);
+  } finally {
+    assistantStore.recordingActive = false;
   }
-  await assistantStore.sendVoice(res.blob, res.contentType);
 }
 
 function cancelRecording(): void {
@@ -335,6 +345,7 @@ function cancelRecording(): void {
   recording.value = false;
   recordElapsedMs.value = 0;
   recorder.cancel();
+  assistantStore.recordingActive = false;
 }
 
 function handleHoldPointerDown(event: PointerEvent): void {

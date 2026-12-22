@@ -225,6 +225,7 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
     const initialChecked = await sw.getAttribute('aria-checked');
     const toggledChecked = initialChecked === 'true' ? 'false' : 'true';
     await sw.click();
+    if (initialChecked === 'true') await page.getByRole('button', { name: '确认暂停' }).click();
     await expect(sw).toHaveAttribute('aria-checked', toggledChecked);
 
     await page.reload();
@@ -235,6 +236,7 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
 
     // Restore initial enabled state
     await page.locator('.rule-card').first().locator('[role="switch"]').click();
+    if (toggledChecked === 'true') await page.getByRole('button', { name: '确认暂停' }).click();
     await expect(page.locator('.rule-card').first().locator('[role="switch"]')).toHaveAttribute(
       'aria-checked',
       initialChecked ?? 'true',
@@ -248,8 +250,10 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
       const swB = secondPage.locator('.rule-card').first().locator('[role="switch"]');
       await expect(swB).toHaveAttribute('aria-checked', initialChecked ?? 'true');
       await swA.click();
+      if (initialChecked === 'true') await page.getByRole('button', { name: '确认暂停' }).click();
       await expect(swB).toHaveAttribute('aria-checked', toggledChecked);
       await swA.click();
+      if (toggledChecked === 'true') await page.getByRole('button', { name: '确认暂停' }).click();
       await expect(swB).toHaveAttribute('aria-checked', initialChecked ?? 'true');
     } finally {
       await secondPage.close();
@@ -416,7 +420,11 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
       // Delete schedule then delete scene cleanly
       await pageA.getByRole('button', { name: '删除定时 E2E夜间定时' }).click();
       await pageA.getByRole('button', { name: '确认删除' }).click();
-      await expect(pageA.locator('.schedule-box')).not.toContainText('E2E夜间定时');
+      for (const name of ['每周定时', '未来 24 小时']) {
+        const section = pageA.getByRole('region', { name, exact: true });
+        await expect(section).toBeVisible();
+        await expect(section).not.toContainText('E2E夜间定时');
+      }
       createdScheduleId = null;
 
       await pageA.goto('/scenes');
@@ -441,7 +449,7 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
     }
   });
 
-  test('Admin issues one-time device token + QR, second non-admin hides pairing on 403, revoke ends access', async ({
+  test('Admin issues one-time device token + QR, paired terminal sees no admin controls, revoke ends access', async ({
     browser,
   }) => {
     const adminCtx = await browser.newContext();
@@ -483,13 +491,11 @@ test.describe('Smart Home v3 EV Charger, Vehicle, Automations & Admin Pairing', 
       // Admin revokes with two-step confirm stating disconnect behavior
       await adminPage.getByRole('button', { name: '吊销令牌 E2E平板' }).click();
       await expect(adminPage.getByRole('dialog')).toContainText(
-        '吊销后该设备下一次请求失败，已打开的连接会保持到断开。',
+        '吊销后将立即断开该令牌的所有连接，其他设备不受影响。',
       );
       await adminPage.getByRole('button', { name: '确认吊销' }).click();
       await expect(adminPage.locator('.token-list')).toContainText('已吊销');
 
-      // Guest reload hits 401 -> redirects to /login
-      await guestPage.goto('/');
       await guestPage.waitForURL((url) => url.pathname === '/login');
     } finally {
       await adminCtx.close();

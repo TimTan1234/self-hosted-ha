@@ -236,5 +236,18 @@ describe('EV charger, vehicle, and v3 device behavior', () => {
 
     vi.advanceTimersByTime(10_000);
     expect(sender).toHaveBeenCalledTimes(1);
+
+    conn.setWsStatus('disconnected');
+    devicesStore.handleConnectionChange(false, true);
+    expect(devicesStore.isDeviceOffline(charger.alias)).toBe(true);
+    conn.setWsStatus('connected');
+    expect(devicesStore.isDeviceOffline(charger.alias)).toBe(true);
+    conn.markLiveSnapshot();
+    expect(devicesStore.isDeviceOffline(charger.alias)).toBe(false);
+    conn.usingCachedSnapshot = true;
+    expect(devicesStore.isDeviceOffline(charger.alias)).toBe(true);
+    conn.markLiveSnapshot();
+    devicesStore.applyDeviceUpdate(charger.alias, { ...charger, available: false });
+    expect(devicesStore.isDeviceOffline(charger.alias)).toBe(true);
   });
 });

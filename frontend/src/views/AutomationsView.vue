@@ -10,7 +10,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/vue/dialog';
-import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
+import SharedControlSwitch from '@/components/controls/SharedControlSwitch.vue';
 import type {
   AssistantAcceptSuggestionResponse,
   AutomationRule,
@@ -19,6 +19,7 @@ import type {
 } from '@/api/types';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
+import { householdTime } from '@/utils/upcoming';
 import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import { useMinBusy } from '@/composables/useMinBusy';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
@@ -66,9 +67,7 @@ const nextTime = computed(() => {
   if (schedulesStore.error) return '更新失败';
   if (!schedulesStore.loaded) return '读取中…';
   if (!nextSchedule.value?.next_run) return activeSchedules.value.length ? '时间待更新' : '暂无启用的定时';
-  return new Date(nextSchedule.value.next_run).toLocaleString('zh-CN', {
-    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
-  });
+  return householdTime(nextSchedule.value.next_run);
 });
 
 async function refresh(): Promise<void> {
@@ -260,15 +259,13 @@ onUnmounted(() => {
             </div>
 
             <div class="rule-actions">
-              <Switch
+              <SharedControlSwitch
+                kind="自动化"
+                :name="rule.description || rule.name"
                 :checked="rule.enabled"
                 :disabled="Boolean(rule.load_error || automationsStore.toggling[rule.name])"
-                :aria-label="`${rule.enabled ? '禁用' : '启用'}自动化 ${rule.description || rule.name}`"
-                class="sdk-switch"
-                @checked-change="toggleEnabled(rule, $event)"
-              >
-                <SwitchThumb class="sdk-switch-thumb" />
-              </Switch>
+                @change="toggleEnabled(rule, $event)"
+              />
             </div>
           </div>
 

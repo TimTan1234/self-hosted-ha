@@ -326,13 +326,14 @@ async def _wait_ha(entity_id: str, check: Callable[[dict[str, Any]], bool], what
 
 
 @asynccontextmanager
-async def control_app(config_dir: Path):
+async def control_app(config_dir: Path, *, demo_rules: bool = False):
     """The real backend (lifespan on) against REAL_URL with the given config folder, served via ASGI."""
     settings = Settings(
         _env_file=None,
         ha_url=REAL_URL,
         ha_token=REAL_TOKEN,
         config_dir=config_dir,
+        automations_demo_rules=demo_rules,
         db_path=":memory:",
         api_tokens="dev:dev-token",
         log_json=False,
@@ -473,7 +474,7 @@ async def test_control_sun_job_is_scheduled_from_the_real_sun_next_setting():
     """sun.sun is subscribed on the demo, and the evening_scene job lands 15 min before HA's next_setting."""
     from datetime import timedelta
 
-    async with control_app(CONTROL_CONFIG_DIR) as (app, http):
+    async with control_app(CONTROL_CONFIG_DIR, demo_rules=True) as (app, http):
         sun = await _ha_state("sun.sun")
         setting = datetime.fromisoformat(sun["attributes"]["next_setting"])
         assert app.state.services.store.get_raw("sun.sun") is not None  # subscribed without being in devices.yaml

@@ -32,6 +32,7 @@ import {
   draftToggleWallpaper,
   formatWallpaperUploadError,
   parseKiosk422Errors,
+  resolveKioskTileVisual,
   selectNextKioskSchedule,
   validateWallpaperFile,
 } from '@/utils/kiosk';
@@ -104,6 +105,16 @@ function makeCharger(): EVChargerDevice {
 }
 
 describe('§13.12 Kiosk v2 utils, store, and components', () => {
+  it('chooses contrasting status text even on saturated light colours', () => {
+    const lamp = makeLight();
+    lamp.rgb = [255, 0, 0];
+    expect(resolveKioskTileVisual(lamp).pillInk).toBe('#000');
+    lamp.rgb = [0, 0, 255];
+    expect(resolveKioskTileVisual(lamp).pillInk).toBe('#fff');
+    lamp.rgb = null;
+    expect(resolveKioskTileVisual(lamp).pillInk).toBe('#000');
+  });
+
   beforeEach(() => {
     setActivePinia(createPinia());
     clearToken();

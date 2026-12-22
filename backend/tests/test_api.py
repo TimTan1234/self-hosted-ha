@@ -18,6 +18,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
 from app.main import create_app
+from app.tools.check_proxy import check_proxy
 from app.core.state_store import StateStore
 from fake_ha import FakeHA, VALID_TOKEN
 from support import ALIASES, PHONE_TOKEN, make_settings, wait_until
@@ -152,6 +153,19 @@ async def test_health_is_public_and_reports_connection(api: ApiEnv):
     assert body["calls_total"] == 0
     assert body["last_ha_event"] is not None
     assert VALID_TOKEN not in r.text  # the HA token never leaves the backend
+
+
+async def test_latest_device_control_is_independent_of_the_global_log_page(api: ApiEnv):
+    db = api.app.state.services.db
+    await db.log_activity(source="schedule:night", alias="bedroom.bed_light", action="turn_off")
+    for _ in range(52):
+        await db.log_activity(source="user:other", alias="other", action="turn_on")
+    await db.log_activity(kind="rename", source="user:other", alias="bedroom.bed_light", action="rename")
+    query = "/api/activity?limit=1&device=bedroom.bed_light"
+    assert (await api.http.get(query)).status_code == 401
+    [latest] = (await api.http.get(query, headers=api.auth())).json()
+    assert latest["source"] == "schedule:night" and latest["action"] == "turn_off"
+    assert (await api.http.get("/api/activity?device=absent", headers=api.auth())).json() == []
 
 
 async def test_responses_never_contain_ha_token(api: ApiEnv):
@@ -485,6 +499,22 @@ async def test_ws_falsy_non_object_params_are_invalid_params(live: LiveEnv, para
     assert found["result"]["ok"] is False
     assert found["result"]["error"] == "invalid_params"
     assert live.fake.received_messages("call_service") == []
+
+
+async def test_read_only_deployment_check_requires_healthy_ha_and_a_fresh_snapshot(live: LiveEnv):
+    host = live.ws_url.split("/")[2]
+    assert await check_proxy(PHONE_TOKEN, host) == len(ALIASES)
+    with pytest.raises(InvalidStatus):
+        await check_proxy("invalid", host)
+    live.fake.set_accepting_connections(False)
+    await live.fake.drop_all_connections()
+    await wait_until(lambda: not live.store.ha_connected)
+    with pytest.raises(RuntimeError, match="HA is disconnected"):
+        await check_proxy(PHONE_TOKEN, host)
+    assert not live.fake.received_messages("call_service")
+    live.fake.set_accepting_connections(True)
+    await wait_until(lambda: live.store.ha_connected, timeout=6)
+    assert await check_proxy(PHONE_TOKEN, host) == len(ALIASES)
 
 
 async def test_ws_broadcasts_ha_disconnect_and_reconnect(live: LiveEnv):

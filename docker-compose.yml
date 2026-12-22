@@ -30,6 +30,8 @@ services:
 
   # Web front: PWA + reverse proxy for /api, /health, /ws. The only service meant to be exposed.
   web:
+    image: ${HUB_WEB_IMAGE:-self-hosted-ha-web:latest}
+    pull_policy: never
     build:
       context: .
       dockerfile: frontend/Dockerfile
@@ -39,8 +41,16 @@ services:
       - backend
     ports:
       - "${WEB_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   backend:
+    image: ${HUB_BACKEND_IMAGE:-self-hosted-ha-backend:latest}
+    pull_policy: never
     build: ./backend
     container_name: hub-backend
     restart: unless-stopped

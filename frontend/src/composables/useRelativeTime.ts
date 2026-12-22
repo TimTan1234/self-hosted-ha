@@ -32,10 +32,7 @@ const sharedNow = ref(Date.now());
 let activeSubscribers = 0;
 let sharedTimer: ReturnType<typeof setInterval> | null = null;
 
-export function useRelativeTime(
-  source: MaybeRefOrGetter<string | null | undefined>,
-  refreshMs = 30_000,
-) {
+export function useNow(refreshMs = 30_000) {
   activeSubscribers += 1;
   if (sharedTimer === null) {
     sharedNow.value = Date.now();
@@ -52,5 +49,13 @@ export function useRelativeTime(
     }
   });
 
-  return computed(() => formatRelativeTime(toValue(source), sharedNow.value));
+  return sharedNow;
+}
+
+export function useRelativeTime(
+  source: MaybeRefOrGetter<string | null | undefined>,
+  refreshMs = 30_000,
+) {
+  const now = useNow(refreshMs);
+  return computed(() => formatRelativeTime(toValue(source), now.value));
 }

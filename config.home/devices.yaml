@@ -59,6 +59,7 @@ devices:
     entity: switch.dian_nao_socket_1
     room: gaming_room
     type: switch
+    protect_power: true
   gaming_room.fan:
     entity: fan.dmaker_sg_468426778_1c_s_2_fan
     room: gaming_room

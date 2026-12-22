@@ -30,17 +30,20 @@ python3 -c "import secrets;print(secrets.token_urlsafe(32))"   # 生成管理员
 ## 4. 设备配置
 真实家庭的设备与场景在 `config.home/`（`.env` 设 `CONFIG_PATH=./config.home`）。仓库里的 `config/` 是 demo，测试会用到，不要改。下面的生成工具用于以后重新生成草稿。
 
+家庭部署使用 `automations.demo_rules: false`。确认没有通过环境变量 `AUTOMATIONS_DEMO_RULES=true` 重新启用演示规则。若 NAS 挂载的是自有配置副本，在对应电脑插座的 `type: switch` 下同级加入 `protect_power: true`。此项只保护经过本中控的操作。HA 自身的自动化、其他应用和实体开关还需单独检查。
+
 ### 重新生成草稿
-仓库自带的是 demo 实体，需要换成真实家庭的。先完成第 3 步的 `.env`，然后直接用后端镜像从真实 HA 生成草稿（不需要在 NAS 上装 Python 环境）：
+只有要重新发现设备时才需要生成草稿。完成第 3 步后，可用后端镜像从 HA 生成草稿。
 ```bash
 docker compose build backend
+mkdir -p data
 docker compose run --rm --no-deps -T backend \
-  python -m app.tools.gen_devices --include-unassigned > config/devices.draft.yaml
+  python -m app.tools.gen_devices --include-unassigned > data/devices.draft.yaml
 ```
 （工具读取 `.env` 里的 `HA_URL` / `HA_TOKEN`。不要在 NAS 上 `pip install -e ".[dev]"`：`[dev]` 只是测试依赖，部署用不到。）
-然后编辑草稿：调整 `rooms`、设备别名 `name`、`room`、`favorite`，确认后覆盖 `config/devices.yaml`（`--include-diagnostic` 可保留诊断类实体）。
+对照实际挂载目录中的 `devices.yaml`，仅合并需要的新增条目。保留已有别名、房间、常用顺序和电脑插座的 `protect_power: true`，以免界面中的定时或场景失去目标。家庭部署一般修改 `config.home/devices.yaml`。
 
-充电桩条目：先在 `rooms:` 加 `garage`，再取消 `config/devices.yaml` 末尾 `garage.charger` / `garage.car`（`source: feyree`）的注释。
+充电桩可在实际挂载的设备文件中配置 `garage` 房间和 `garage.charger`、`garage.car`（`source: feyree`）。未连接该服务时保留注释。
 
 ## 5. 启动
 ```bash
@@ -54,8 +57,20 @@ docker compose --profile ev up -d --build     # 同时启动自带充电桩（�
 curl http://127.0.0.1:8007/health          # 在 NAS 上直接查后端
 curl http://<NAS-IP>:8080/health           # 经 web 代理
 docker compose ps
+docker compose exec -T backend python -m app.tools.check_proxy
 ```
-浏览器打开 `http://<NAS-IP>:8080`，用管理员令牌登录；在「设置」里为每台手机配对，生成其专属令牌。
+容器健康检查只验证进程和代理能否响应。HA 暂时离线时 HTTP 仍返回 200，后端会自动重连，无需反复重启。最后一条命令在容器内部使用已配置的中控令牌，经 web 检查 `/health`、`ha_connected=true` 和新建的 `/ws` 快照及设备数，不发送控制命令。若只使用配对令牌，可手动在已配对的浏览器核对连接、实际设备数和新状态。首次登录时打开 `http://<NAS-IP>:8080`，在「设置」里分别配对手机。
+
+管理员在「设置」查看断电保护提示，逐项核对涉及电脑插座的旧场景、定时和规则。动态生成的 Python 目标可能不会出现在清单中。旧版页面提示需要确认时，先更新手机和墙板上的页面。不要对运行中的电脑做断电测试。首页若显示「停机期间可能错过了定时」，先检查设备实际状态，再点「已核对」。这会清除全家的对应提示，不会补发命令。
+
+更新后请刷新手机和墙板，让所有终端都使用带版本校验的新页面。家人日常使用可参考[家庭中控使用小抄](FAMILY_GUIDE.md)。
+
+### 墙板唤醒词（可选，默认关闭）
+
+1. 仅需手动控制时，保持 `WAKEWORD_URI` 为空即可。启用前先确认实时语音、HTTPS 访问和墙板浏览器的麦克风权限均正常。在 NAS 启动 [openWakeWord 服务](backend/README.md#wake-word-openwakeword) 后，确认检测服务在局域网内。默认唤醒词为 “Hey Jarvis”。自定义模型时按实际配置发音。
+2. 在选定的墙板打开「设置 → AI 管家 → 唤醒词（仅本机）」，阅读收音提示后确认。前台页面和应用内屏保都会持续收音并显示状态。音频经中控送往配置的检测服务。进入实时对话后才转发给 Gemini，结束对话后重新等待唤醒。每台浏览器单独开启，手机如无需要请保持关闭。
+3. 切到后台暂停监听，返回前台自动恢复。点麦克风提示旁的「关闭」可停止本机监听。退出登录、换配对或吊销本机访问后需重新开启。拒绝权限时先在浏览器中允许访问，再手动开启。服务掉线时会自动重连，额度不足时暂停等待，仍可点按设备卡片。
+4. 现场用正常说话距离测一次唤醒、夜间屏保、误唤醒和结束后恢复。关闭开关并核对麦克风指示灯熄灭。操作系统锁屏或浏览器休眠时无法保证唤醒。
 
 ## 7. 远程访问（Tailscale）
 NAS 安装 Tailscale 后，可用 `tailscale serve --bg 8080` 提供 HTTPS 的 tailnet 地址（PWA 安装与 WebSocket 建议用 HTTPS）。可选的 Tailscale 身份校验见 `backend/README.md`（`TAILSCALE_AUTH_ENABLED`、`TAILSCALE_TRUSTED_PROXIES`）。
@@ -63,27 +78,56 @@ NAS 安装 Tailscale 后，可用 `tailscale serve --bg 8080` 提供 HTTPS 的 t
 ## 8. 防火墙
 HA 的 8123 端口应只允许 hub 所在主机与管理设备访问，规则示例见 `backend/README.md` 的 ufw 一节。
 
-## 9. 备份
-`scripts/backup.py` 备份 `config/`、HA 配置与 `hub.db`（细节见 `backend/README.md` 的 Daily backups）：
+## 9. 备份与恢复
+先核对 NAS 运行时挂载。例子假定使用外部 HA 和家庭配置。若路径不同，请传实际的宿主机目录。可用以下只读命令记录镜像和挂载。
 ```bash
-python3 scripts/backup.py --output-dir /var/backups/self-hosted-ha --retention-days 14
+git rev-parse HEAD
+docker inspect hub-backend hub-web --format '{{.Name}} {{.Image}} {{range .Mounts}}{{.Source}} -> {{.Destination}} {{end}}'
 ```
-crontab 示例（每天 03:15）：
+
+脚本优先使用 `--config-dir`，其次是环境变量 `CONFIG_PATH`，最后是仓库根目录 `.env` 的字面路径。后两种相对路径从仓库根目录解析。没有可用路径时会报错。使用 Compose 变量插值或其他环境文件时，直接指定实际目录。输出目录请放在源码、配置和数据目录以外。
+
+```bash
+python3 scripts/backup.py --external-ha --output-dir /var/backups/self-hosted-ha --retention-days 14
+# 用上一步输出的实际归档名替换示例文件名
+python3 scripts/backup.py --verify /var/backups/self-hosted-ha/hub-backup-YYYYMMDDTHHMMSSffffffZ.tar.gz
+```
+
+使用本地 HA 时把 `--external-ha` 换成 `--ha-config-dir /实际路径/ha`。外部 HA 需在其自身做好备份。以下是每天 03:15 的 crontab 示例，安装前先手动确认实际源目录和写权限。
 ```cron
-15 3 * * * /usr/bin/python3 /srv/self-hosted-ha/scripts/backup.py --output-dir /var/backups/self-hosted-ha --retention-days 14
+15 3 * * * /usr/bin/python3 /srv/self-hosted-ha/scripts/backup.py --external-ha --output-dir /var/backups/self-hosted-ha --retention-days 14
 ```
-使用外部 HA 时没有本地 `ha/` 配置，备份只包含 hub 数据；HA 请用其自身备份。
+
+- 归档包括 `config/`、`data/hub.db` 和库中引用的 `data/wallpapers/`。仓库根目录的 `.env`、外部 HA 和独立充电桩数据需另行保存。归档可能含凭据，连同单独保存的密钥一起加密，并至少留一份在 NAS 外。定期核对最近一次成功时间。
+- 备份及手动校验会在中控数据库旁原子更新 `backup-status.json`，只记录最近一次结果、检查时间和上次成功时间。默认是 `data/backup-status.json`。自定义数据库时，备份和校验都传入同一个 `--db-path`。管理员可在设置页点“一键检查”读取结果。缺少记录或文件不可读时显示“未知”。备份进程应能写入数据目录，中控进程应能读取该文件。单独演练其他版本时加 `--no-status`，避免覆盖当前记录。归档内不含这份运行记录。
+- 脚本完成归档后会自动读回整个压缩包，核对压缩校验信息、设备文件与当前配置、数据库完整性、壁纸条目及长度。通过后才会发布归档并按保留天数清理。使用 `--verify` 可在传输后再次检查，临时目录需要容纳一份中控数据库。若恢复旧版，传入对应版本的 `--config-dir`。演练时另将可信归档解到空目录，保持所有驱动断开，核对设备、界面编辑过的场景、定时、配对和壁纸。场景初始化后以数据库为准。
+- 正式恢复先停后端，保留当前配置、数据库及同名 WAL、SHM 和壁纸目录的完整副本。将归档的 `config/` 内容还原到实际挂载目录（家庭部署通常是 `config.home/`），在干净的数据目录恢复数据库和壁纸，不混用旧 WAL、SHM。核对恢复点之后的令牌吊销、定时和规则后再接入真实设备。不要同时运行两套中控。
 
 ## 10. 更新与回滚
+先按第 9 节备份并核对实际挂载，确认可以还原。以下命令在仓库根目录运行。先给**运行中的镜像**加本地标签，记下输出的标签和版本。保留这些镜像，暂缓清理。
 ```bash
-git pull && docker compose up -d --build
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+git rev-parse HEAD
+echo "$stamp"
+docker image tag "$(docker inspect -f '{{.Image}}' hub-backend)" "self-hosted-ha-backend:rollback-$stamp" &&
+docker image tag "$(docker inspect -f '{{.Image}}' hub-web)" "self-hosted-ha-web:rollback-$stamp"
 ```
-回滚：
+标签都成功后再更新。保留单个后端进程，确认现有家庭配置没有被覆盖。先构建成功再替换，随后按第 6 节核对，测试两端同步和普通灯。Nginx 通过 Docker 内置 DNS 每 5 秒重新解析后端地址，换址后可短暂断线。
 ```bash
-git log --oneline -5
-git checkout <上一个提交> && docker compose up -d --build
+git pull --ff-only &&
+docker compose config -q &&
+docker compose build backend web &&
+docker compose up -d --no-build --pull never backend web
 ```
-`data/hub.db` 如需回滚，从备份 tar.gz 中恢复 `data/hub.db`（先 `docker compose stop backend`）。
+
+回滚前先确认上版兼容当前数据库和设备配置。若旧版没有电脑插座保护，先在独立控制层隔离该插座并停用相关任务。需要恢复配置时使用配套的已验证副本。用刚才记录的 `stamp` 恢复本地镜像，代理配置已在 web 镜像中。
+```bash
+HUB_BACKEND_IMAGE="self-hosted-ha-backend:rollback-${stamp:?请填写记录的时间}" \
+HUB_WEB_IMAGE="self-hosted-ha-web:rollback-$stamp" \
+docker compose up -d --no-build --pull never backend web
+docker compose ps
+```
+以上镜像选择仅对当次命令有效。回滚期间如需再次执行 `up`，应沿用相同的镜像变量。再用第 6 节的浏览器和健康检查核对，旧镜像可能没有 `check_proxy`。仅在确实需要时按第 9 节恢复数据库。重新核对已取消配对的设备和错过的定时。
 
 ## 11. 日志
 ```bash

@@ -8,9 +8,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UVICORN_WS_MAX_QUEUE=8
 
 WORKDIR /srv
-COPY pyproject.toml ./
+COPY pyproject.toml requirements.lock ./
 COPY app ./app
-RUN pip install --no-cache-dir . && mkdir -p /data
+RUN pip install --no-cache-dir -c requirements.lock . && pip check && mkdir -p /data
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

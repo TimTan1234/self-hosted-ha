@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useActivitySource } from '@/composables/useActivitySource';
 import LoadingRows from '@/components/LoadingRows.vue';
 import { computed, onMounted, ref } from 'vue';
 import { mdiRefresh, mdiAlertCircleOutline, mdiLightningBoltOutline, mdiCogSyncOutline, mdiGestureTap, mdiCreation } from '@mdi/js';
-import { formatErrorMessage, type ActivityItem } from '@/api/types';
+import type { ActivityItem } from '@/api/types';
+import { failureDetail, failureLabel } from '@/utils/actionResult';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useMinBusy } from '@/composables/useMinBusy';
@@ -26,7 +28,7 @@ const schedulesStore = useSchedulesStore();
 const filters = ['全部', '自动化与定时', '失败'] as const;
 const filter = ref<typeof filters[number]>('全部');
 function automated(item: ActivityItem) {
-  return item.kind === 'scene_auto' || item.kind === 'schedule' || /^(auto|rule|schedule):/.test(item.source);
+  return item.kind === 'scene_auto' || item.kind === 'schedule' || item.kind === 'countdown' || /^(auto|rule|schedule|countdown):/.test(item.source);
 }
 function entryIcon(item: ActivityItem) {
   if (!item.ok) return mdiAlertCircleOutline;
@@ -41,26 +43,11 @@ const groups = computed(() => activityStore.groupedByDate.map(group => ({
 })).filter(group => group.items.length));
 const failed = computed(() => activityStore.items.filter(item => !item.ok).length);
 
-function formatSource(source: string): string {
-  if (source.startsWith('user:')) return '手动操作';
-  if (source.startsWith('ai:')) return 'AI 管家';
-  if (source.startsWith('auto:')) return '自动触发';
-  if (source.startsWith('scene:')) {
-    const scId = source.slice(6);
-    const scName = scenesStore.scenes.find((s) => s.id === scId)?.name ?? scId;
-    return `场景：${scName}`;
-  }
-  if (source.startsWith('rule:')) {
-    const ruleName = source.slice(5);
-    return `自动化：${automationsStore.displayName(ruleName)}`;
-  }
-  if (source.startsWith('schedule:')) {
-    const schedId = source.slice(9);
-    return `定时：${schedulesStore.displayName(schedId)}`;
-  }
-  if (source.startsWith('ha:') || source === 'state_changed') return '设备实体变化';
-  return source;
-}
+const formatSource = useActivitySource();
+
+const COUNTDOWN_LABELS: Record<string, string> = {
+  set: '设置倒计时', extend: '延长倒计时', cancel: '取消倒计时', acknowledge: '已核对倒计时',
+};
 
 const SCENE_EDIT_LABELS: Record<string, string> = {
   create: '新建场景',
@@ -104,6 +91,9 @@ function targetTitle(item: ActivityItem): string {
   }
   const dev = item.alias ? devicesStore.byAlias[item.alias] : undefined;
   const devName = dev?.name ?? item.alias ?? '设备';
+  if (item.kind === 'countdown') {
+    return devName + ' · ' + (COUNTDOWN_LABELS[item.action] ?? '倒计时');
+  }
   if (item.kind === 'rename') {
     const newName = typeof item.params?.name === 'string' ? item.params.name : '';
     return `${devName} · ${newName ? `重命名为「${newName}」` : '恢复默认名称'}`;
@@ -141,9 +131,8 @@ function formatClock(iso: string): string {
 }
 
 function formatError(item: ActivityItem): string {
-  if (item.ok) return '成功';
-  if (item.message) return item.message;
-  return formatErrorMessage(item.error);
+  // Schedule messages include the internal job name and phase in English.
+  return failureDetail(item.error, devicesStore.byAlias, item.kind === 'schedule' && item.error ? null : item.message);
 }
 
 async function refresh(): Promise<void> {
@@ -236,7 +225,7 @@ onMounted(() => {
               <p v-if="!item.ok" class="entry-error">{{ formatError(item) }}</p>
             </div>
             <span class="entry-badge" :data-ok="item.ok || undefined">
-              {{ item.ok ? '成功' : '失败' }}
+              {{ item.ok ? '成功' : failureLabel(item.error, item.message) }}
             </span>
           </li>
         </ul>

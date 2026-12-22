@@ -33,8 +33,8 @@ onUnmounted(() => clearTimeout(timer));
     <MdiIcon :path="hubOffline ? mdiWifiAlert : syncing ? mdiCloudSyncOutline : mdiWifiOff" :size="24" />
     <div class="recovery-copy">
       <strong>{{ title }}</strong>
-      <span v-if="hubOffline">依赖 Home Assistant 的设备暂时无法控制。</span>
-      <span v-else>同步完成前暂停设备控制。<time v-if="timestamp" :datetime="connection.lastSnapshotAt ?? undefined">上次同步于 {{ timestamp }}</time></span>
+      <span v-if="hubOffline">依赖 Home Assistant 的设备暂时无法控制。可先用实体开关，连接恢复后会自动同步。</span>
+      <span v-else>同步完成前暂停设备控制。请检查本机与家庭网络的连接。<time v-if="timestamp" :datetime="connection.lastSnapshotAt ?? undefined">上次同步于 {{ timestamp }}</time></span>
     </div>
     <button v-if="!hubOffline && connection.wsStatus === 'disconnected'" type="button" @click="reconnectSession">
       <MdiIcon :path="mdiRefresh" :size="18" />立即重连

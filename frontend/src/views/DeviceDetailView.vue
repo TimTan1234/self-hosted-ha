@@ -25,6 +25,8 @@ import type {
 import MdiIcon from '@/components/MdiIcon.vue';
 import AttachedEntitiesCard from '@/components/controls/AttachedEntitiesCard.vue';
 import DeviceMetaBar from '@/components/controls/DeviceMetaBar.vue';
+import DeviceControlSources from '@/components/controls/DeviceControlSources.vue';
+import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
 import ClimateDetailPanel from '@/components/details/ClimateDetailPanel.vue';
 import CoverDetailPanel from '@/components/details/CoverDetailPanel.vue';
 import EVChargerDetailPanel from '@/components/details/EVChargerDetailPanel.vue';
@@ -78,6 +80,11 @@ const roomName = computed(() =>
 const isOffline = computed(() => devicesStore.isDeviceOffline(alias.value));
 const isPending = computed(() => devicesStore.isDevicePending(alias.value));
 const hasError = computed(() => devicesStore.hasDeviceErrorFlash(alias.value));
+const offlineText = computed(() => {
+  if (connection.awaitingSnapshot || connection.usingCachedSnapshot) return '状态待确认';
+  if (!connection.haConnected && !['ev_charger', 'vehicle'].includes(device.value?.type ?? '')) return '中枢离线';
+  return '设备离线';
+});
 
 const isOn = computed(() => (device.value ? isControllableActive(device.value) : false));
 
@@ -199,7 +206,7 @@ function goBack(): void {
           <span v-if="device && roomName" class="room-pill">{{ roomName }}</span>
           <span v-if="device && isPending" class="status-pill" data-kind="pending">同步中</span>
           <span v-else-if="device && hasError" class="status-pill" data-kind="error">操作失败</span>
-          <span v-else-if="device && isOffline" class="status-pill" data-kind="offline">{{ connection.controlsBlocked ? '待确认' : '离线' }}</span>
+          <span v-else-if="device && isOffline" class="status-pill" data-kind="offline">{{ offlineText }}</span>
           <span v-else-if="device" class="status-pill" data-kind="online">
             <span class="online-dot" aria-hidden="true" />
             在线
@@ -216,11 +223,11 @@ function goBack(): void {
           :data-mode="headerMode || undefined"
           :disabled="isOffline"
           :aria-pressed="isOffline ? undefined : isOn"
-          :aria-label="device.name + (isOffline ? '，状态待确认' : isOn ? '，已开启' : '，已关闭')"
+          :aria-label="device.name + '，' + (isOffline ? offlineText : isOn ? '已开启' : '已关闭')"
           @click="devicesStore.toggleDevicePower(alias)"
         >
           <MdiIcon :path="mdiPower" :size="18" />
-          <span class="header-power-label">{{ isOffline ? '状态待确认' : isOn ? '已开启' : '已关闭' }}</span>
+          <span class="header-power-label">{{ isOffline ? offlineText : isOn ? '已开启' : '已关闭' }}</span>
         </button>
 
         <button
@@ -242,6 +249,9 @@ function goBack(): void {
     </div>
 
     <template v-else>
+      <p v-if="isOffline && offlineText === '设备离线'" class="offline-hint" role="status">
+        暂时无法控制这台设备。请检查它的供电和连接，恢复后这里会自动更新。
+      </p>
       <div v-if="parentDevice" class="parent-banner">
         <button type="button" class="parent-link-btn" @click="openParentDevice">
           <span>属于：{{ parentDevice.name }}</span>
@@ -305,6 +315,10 @@ function goBack(): void {
       />
       <GenericDetailPanel v-else :device="device" />
 
+      <template v-if="!supportsHeaderPower && device.type !== 'cover'">
+        <WeeklyScheduleCard v-if="schedulesStore.schedulesForDevice(alias).length" :device-alias="alias" />
+        <DeviceControlSources v-else :alias="alias" />
+      </template>
       <AttachedEntitiesCard :device="device" />
 
       <DeviceMetaBar :device="device" />
@@ -359,6 +373,7 @@ function goBack(): void {
 </template>
 
 <style scoped>
+.offline-hint { color: var(--color-warn); line-height: 1.6; font-size: var(--text-sm); }
 .detail-page {
   width: 100%;
   max-width: 960px;

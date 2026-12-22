@@ -50,6 +50,7 @@ class WSHub:
             bus.subscribe("activity", lambda p: self.broadcast({"type": "activity", "item": p["item"]})),
             bus.subscribe("kiosk", lambda p: self.broadcast({"type": "kiosk", "room": p["room"], "layout": p["layout"]})),
             bus.subscribe("scenes", lambda p: self.broadcast({"type": "scenes", "scenes": p["scenes"]})),
+            bus.subscribe("countdowns", lambda p: self.broadcast({"type": "countdowns", **p})),
             bus.subscribe("schedules", lambda p: self.broadcast({"type": "schedules", "schedules": p["schedules"]})),
             bus.subscribe("automation", lambda p: self.broadcast({"type": "automation", **p})),
             bus.subscribe("assistant_wake", lambda p: self.broadcast({"type": "assistant.wake", **p})),
@@ -68,8 +69,9 @@ class WSHub:
             "devices": self.s.store.device_states(),
             "rooms": self.s.mapper.rooms_list(),
             "ha_connected": bool(self.s.store.ha_connected),
-            "scenes": [sc.model_dump() for sc in self.s.scenes],
+            "scenes": self.s.scene_service.list() if self.s.scene_service else [sc.model_dump() for sc in self.s.scenes],
             "schedules": self.s.schedules.list() if self.s.schedules is not None else [],
+            "countdowns": self.s.schedules.countdowns.list() if self.s.schedules is not None else [],
             "kiosk_layouts": self.s.kiosk.snapshot() if self.s.kiosk is not None else {},
         }
         if admin:  # candidates are admin-only

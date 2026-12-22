@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { opensDeviceDrawer } from '@/router/deviceDrawer';
 import { useScenesStore } from '@/stores/scenes';
+import { useDevicesStore } from '@/stores/devices';
 import { computed, defineAsyncComponent, defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { RouterView, useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
 import BareShell from '@/components/BareShell.vue';
@@ -69,9 +70,17 @@ onMounted(() => {
   setTimeout(() => { void loadDrawer().catch(() => undefined); }, 8000);
 });
 const scenes = useScenesStore();
+const devices = useDevicesStore();
 const SceneReview = defineAsyncComponent(() => import('@/components/SceneReview.vue'));
+const PowerReview = defineAsyncComponent(() => import('@/components/PowerReview.vue'));
 const ui = useUiStore();
-watch(() => ui.screensaverActive, active => { if (active) scenes.review = null; });
+watch(() => ui.screensaverActive, active => {
+  if (active) {
+    scenes.review = null;
+    devices.answerPowerReview();
+  }
+});
+watch(() => router.currentRoute.value.fullPath, () => devices.answerPowerReview());
 const assistantStore = useAssistantStore();
 const KioskOverlay = defineAsyncComponent(() => import('@/components/KioskOverlay.vue'));
 const AssistantChatDialog = defineAsyncComponent(
@@ -86,6 +95,7 @@ const AssistantChatDialog = defineAsyncComponent(
   </AppShell>
   <DeviceDrawer v-if="background" />
   <SceneReview v-if="scenes.review" />
+  <PowerReview v-if="devices.powerReview" />
   <ToastHost />
   <KioskOverlay v-if="ui.kioskMode" />
   <AssistantChatDialog v-if="assistantStore.enabled && assistantStore.panelOpen" />

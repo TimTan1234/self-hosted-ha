@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-from contextlib import asynccontextmanager
+import sqlite3
+from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -241,6 +242,25 @@ async def test_create_returns_the_view_with_next_run(fake_ha: FakeHA, sched_conf
         assert got["id"] == "morning" and got["enabled"] is True and got["until"] is None
         assert (got["last_run"], got["last_result"], got["last_error"]) == (None, None, None)
         assert kl_text(got["next_run"]) == "2026-12-07 08:00"
+
+
+async def test_pause_changes_only_the_shared_flag_and_preserves_cross_midnight_targets(fake_ha, sched_config, db_path):
+    url = "/api/schedules/overnight"
+    async with scheduling(fake_ha, sched_config, db_path, clock_at("2026-12-07 07:59")) as s:
+        await create(s, sbody(id="overnight"))
+        newest = sbody(name="楼下", at="22:00", then=scene_then("seed_on"), until=UNTIL_1AM)
+        edited = (await s.http.put(url, json=newest)).raise_for_status().json()
+        assert kl_text(edited["next_phases"]["until"]) == "2026-12-08 01:00"
+        assert kl_text(edited["next_phases"]["at"]) == "2026-12-07 22:00"
+        paused = (await s.http.put(url + "/enabled", json={"enabled": False})).raise_for_status().json()
+        assert paused["next_run"] is None and not paused["enabled"] and not s.sched.jobs
+        for field in ("name", "then", "until", "days", "at"):
+            assert paused[field] == newest[field]
+    async with scheduling(fake_ha, sched_config, db_path, clock_at("2026-12-08 03:00")) as s:
+        assert not (await one(s, "overnight"))["enabled"]
+        updated = (await s.http.put(url + "/enabled", json={"enabled": True})).raise_for_status().json()
+        assert kl_text(updated["next_run"]) == "2026-12-14 22:00" and not updated.get("missed")
+        assert not fake_ha.received_messages("call_service")
 
 
 async def test_create_without_id_slugs_the_name_and_duplicate_id_is_409(fake_ha: FakeHA, sched_config: Path,
@@ -520,3 +540,160 @@ async def test_real_apscheduler_registers_at_and_until_jobs(fake_ha: FakeHA, sch
         assert jobs.get_job("schedule:real:until") is not None
         assert (await http.put("/api/schedules/real", json=sbody(enabled=False), headers=AUTH)).status_code == 200
         assert jobs.get_job("schedule:real:at") is None and jobs.get_job("schedule:real:until") is None
+
+
+async def test_upgrade_and_legacy_edit_do_not_invent_missed_runs(fake_ha, sched_config, db_path):
+    # The schema and queries here deliberately use only pre-checkpoint fields.
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("""CREATE TABLE schedules (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+            days TEXT NOT NULL, at TEXT NOT NULL, then_json TEXT NOT NULL, until_json TEXT,
+            last_run TEXT, last_result TEXT, last_error TEXT)""")
+        db.execute("""INSERT INTO schedules (id, name, days, at, then_json, last_result)
+                      VALUES ('legacy', 'Breakfast', '[1]', '08:00', ?, 'ok')""", (json.dumps(dev()),))
+
+    async with asyncio.timeout(15), scheduling(fake_ha, sched_config, db_path, clock_at("2026-12-07 09:00")) as s:
+        sch = await one(s, "legacy")
+        assert (sch["name"], sch["last_result"], sch["then"]) == ("Breakfast", "ok", dev())
+        assert not sch.get("missed")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert db.execute("SELECT at, last_result FROM schedules WHERE id = 'legacy'").fetchone() == ("08:00", "ok")
+        db.execute("UPDATE schedules SET at = '09:30' WHERE id = 'legacy'")
+    async with asyncio.timeout(15), scheduling(fake_ha, sched_config, db_path, clock_at("2026-12-07 10:00")) as s:
+        sch = await one(s, "legacy")
+        assert not sch.get("missed")
+        assert kl_text(sch["next_run"]) == "2026-12-14 09:30"
+        assert calls(fake_ha) == []
+
+
+async def test_missed_end_keeps_original_device_after_edit_and_restart(fake_ha, sched_config, db_path):
+    async with asyncio.timeout(15), scheduling(fake_ha, sched_config, db_path, clock_at("2026-12-07 20:00")) as s:
+        await create(s, sbody(id="reading", at="22:00", until=UNTIL_1AM))
+        await goto(s, kl("2026-12-07 22:00"))
+        assert calls(fake_ha) == [("light", "turn_on")]
+    fake_ha.clear_received()
+    due = kl("2026-12-08 01:00").isoformat()
+    async with asyncio.timeout(15), scheduling(fake_ha, sched_config, db_path, clock_at("2026-12-08 01:10")) as s:
+        assert (await one(s, "reading"))["missed"] == {"until": due}
+        r = await s.http.put("/api/schedules/reading", json=sbody("Changed", then=scene_then("seed_on")))
+        assert r.status_code == 200
+        assert r.json()["until"] is None
+        assert r.json()["missed_targets"] == {"until": dev("turn_off")}
+    async with asyncio.timeout(15), scheduling(fake_ha, sched_config, db_path, clock_at("2026-12-08 01:15")) as s:
+        sch = await one(s, "reading")
+        assert sch["missed_targets"] == {"until": dev("turn_off")}
+        r = await s.http.post("/api/schedules/reading/acknowledge", json={"phase": "until", "due": due})
+        assert r.status_code == 200 and not r.json().get("missed_targets")
+        assert calls(fake_ha) == []
+
+
+async def test_missed_overnight_end_survives_two_restarts_and_ack_is_not_a_replay(fake_ha, sched_config, db_path):
+    async with asyncio.timeout(20):
+        clock = clock_at("2026-12-07 22:50")
+        async with scheduling(fake_ha, sched_config, db_path, clock) as s:
+            await create(s, sbody(id="night", days=(1,), at="23:00", until=UNTIL_1AM))
+            await create(s, sbody(id="disabled", enabled=False, days=(1,), at="23:45"))
+            await goto(s, kl("2026-12-07 23:00"))
+            assert calls(fake_ha) == [("light", "turn_on")]
+        fake_ha.clear_received()
+        clock.set(kl("2026-12-08 01:10"))
+        expected = {"until": kl("2026-12-08 01:00").isoformat()}
+        async with scheduling(fake_ha, sched_config, db_path, clock) as s:
+            assert (await one(s, "night"))["missed"] == expected
+            assert not (await one(s, "disabled")).get("missed")
+        clock.advance(300)
+        async with scheduling(fake_ha, sched_config, db_path, clock) as s:
+            assert (await one(s, "night"))["missed"] == expected
+            path = "/api/schedules/night/acknowledge"
+            assert (await s.http.post(path, json={"phase": "until", "due": "old"})).status_code == 409
+            r = await s.http.post(path, json={"phase": "until", "due": expected["until"]})
+            assert r.status_code == 200 and not r.json().get("missed")
+        async with scheduling(fake_ha, sched_config, db_path, clock) as s:
+            assert not (await one(s, "night")).get("missed")
+            assert calls(fake_ha) == []
+
+
+async def test_warm_start_after_manual_run_does_not_hide_missed_start(fake_ha, sched_config, db_path):
+    async with asyncio.timeout(15):
+        clock = clock_at("2026-12-07 07:30")
+        async with scheduling(fake_ha, sched_config, db_path, clock) as s:
+            await create(s, sbody(id="morning"))
+            assert (await s.http.post("/api/schedules/morning/run")).status_code == 200
+        clock.set(kl("2026-12-07 09:00"))
+        async with scheduling(fake_ha, sched_config, db_path, clock) as s:
+            assert (await one(s, "morning"))["missed"] == {"at": kl("2026-12-07 08:00").isoformat()}
+
+
+async def test_two_people_overriding_scheduled_brightness_never_report_superseded_as_success(
+    fake_ha, sched_config, db_path, monkeypatch,
+):
+    app = create_app(make_settings(sched_config, fake_ha.http_url, db_path=db_path))
+    s = app.state.services
+    sent = asyncio.Event()
+    release = asyncio.Event()
+    service = s.client.call_service
+
+    async def delayed(*args, **kwargs):
+        if not sent.is_set():
+            sent.set()
+            await asyncio.wait_for(release.wait(), 3)
+        return await service(*args, **kwargs)
+
+    monkeypatch.setattr(s.client, "call_service", delayed)
+    async with asyncio.timeout(15), running(app) as http:
+        scene = {"name": "Dim", "id": "dim", "actions": [dev("set_brightness", brightness=30)]}
+        (await http.post("/api/scenes", json=scene)).raise_for_status()
+        (await http.post("/api/schedules", json=sbody(id="dim", then=scene_then("dim")))).raise_for_status()
+        first = asyncio.create_task(s.actions.execute(KITCHEN, "set_brightness", {"brightness": 10}, source="user:a"))
+        await sent.wait()
+        scheduled = asyncio.create_task(s.schedules.fire("dim"))
+        await wait_until(lambda: s.actions._lanes[KITCHEN].queued is not None)
+        last = asyncio.create_task(s.actions.execute(KITCHEN, "set_brightness", {"brightness": 80}, source="user:b"))
+        result = await scheduled
+        assert not result["ok"] and "替代" in result["error"] and KITCHEN in result["error"]
+        release.set()
+        assert all(r.ok for r in await asyncio.gather(first, last))
+        assert len(calls(fake_ha)) == 2
+        assert s.store.device_state(KITCHEN)["brightness"] == 80
+        history = await s.db.recent_activity()
+        actions = [a for a in history if a["kind"] == "action"]
+        assert len(actions) == 3
+        assert [(a["source"], a["error"]) for a in actions if not a["ok"]] == [("schedule:dim", "superseded")]
+        rows = [a for a in history if a["kind"] in ("scene", "schedule")]
+        assert len(rows) == 2 and all(not a["ok"] and "替代" in a["message"] for a in rows)
+
+
+async def test_receipt_without_matching_state_is_unconfirmed_not_retried(fake_ha, sched_config, db_path, monkeypatch):
+    from app.core.ha_client import ServiceResult
+
+    app = create_app(make_settings(sched_config, fake_ha.http_url, db_path=db_path))
+    s = app.state.services
+    async with asyncio.timeout(10), running(app):
+        sent = []
+        async def accepted(*args, **kwargs):
+            sent.append(args)
+            return ServiceResult("ack")
+
+        monkeypatch.setattr(s.client, "call_service", accepted)
+        monkeypatch.setattr("app.core.actions.STATE_WAIT_S", 0.02)
+        action = "turn_off" if s.store.device_state(KITCHEN)["on"] else "turn_on"
+        result = await s.actions.execute(KITCHEN, action, source="schedule:test")
+        assert result.error == "unconfirmed" and not result.ok
+        assert len(sent) == 1
+        assert (await s.db.recent_activity())[0]["error"] == "unconfirmed"
+
+
+async def test_partial_scene_skips_offline_device_once(fake_ha, sched_config, db_path):
+    app = create_app(make_settings(sched_config, fake_ha.http_url, db_path=db_path))
+    async with asyncio.timeout(10), running(app) as client:
+        other = "hall.decor"
+        body = {"id": "partial", "name": "Night", "actions": [dev(), dev("turn_off", device=other)]}
+        (await client.post("/api/scenes", json=body)).raise_for_status()
+        await fake_ha.set_state("switch.decorative_lights", "unavailable")
+        await wait_until(lambda: not app.state.services.store.device_state(other)["available"])
+        r = await client.post("/api/scenes/partial/run")
+        assert r.status_code == 502
+        good, bad = r.json()["results"]
+        assert good["ok"] and not bad["ok"] and bad["alias"] == other and "离线" in bad["message"]
+        assert calls(fake_ha) == [("light", "turn_on")]

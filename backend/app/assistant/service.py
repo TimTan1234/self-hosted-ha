@@ -25,7 +25,7 @@ from app.api.auth import clean_person
 from app.assistant import insights
 from app.assistant.errors import AssistantError
 from app.assistant.gemini import GeminiClient
-from app.assistant.live import LiveManager
+from app.assistant.live import MIN_GRANT_S, LiveManager
 from app.assistant.pending import PendingService
 from app.assistant.store import AssistantStore
 from app.assistant.wakeword import WakewordService
@@ -223,8 +223,13 @@ class AssistantService:
     async def status(self) -> dict[str, Any]:
         if self._failed:
             return {"enabled": False, "name": self.settings.assistant_name, "requests_today": 0,
-                    "daily_limit": self.settings.assistant_daily_request_limit, "speaker_playback": False}
+                    "daily_limit": self.settings.assistant_daily_request_limit, "speaker_playback": False,
+                    "wakeword_enabled": False, "live_quota_available": False}
+        # Only expose capabilities. Connection details stay on the hub.
+        can_wake = self.enabled and self.wakeword.target is not None
+        live_left = self.settings.live_daily_seconds - await self.store.get_live_seconds(self._today()) if self.enabled else 0
         return {"enabled": self.enabled, "name": self.settings.assistant_name,
+                "wakeword_enabled": can_wake, "live_quota_available": live_left >= MIN_GRANT_S,
                 "requests_today": await self.usage_today(), "daily_limit": self.settings.assistant_daily_request_limit,
                 "speaker_playback": self.public_base is not None, "suggestions_last_refresh": self.suggestions_last_refresh}
 

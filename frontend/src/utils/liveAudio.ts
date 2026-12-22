@@ -198,10 +198,14 @@ export class LiveAudioEngine {
 
   private readonly onDrain?: () => void;
   private readonly onPlaybackLevel?: (level: number) => void;
+  private readonly onInputEnded?: () => void;
 
-  constructor(
-    callbacks: { onPlaybackDrain?: () => void; onPlaybackLevel?: (level: number) => void } = {},
-  ) {
+  constructor(callbacks: {
+    onPlaybackDrain?: () => void;
+    onPlaybackLevel?: (level: number) => void;
+    onInputEnded?: () => void;
+  } = {}) {
+    this.onInputEnded = callbacks.onInputEnded;
     this.onDrain = callbacks.onPlaybackDrain;
     this.onPlaybackLevel = callbacks.onPlaybackLevel;
   }
@@ -263,8 +267,23 @@ export class LiveAudioEngine {
     }
 
     this.stream = stream;
+    for (const track of stream.getAudioTracks()) {
+      track.onended = () => {
+        if (!this.stopped && this.stream === stream) this.onInputEnded?.();
+      };
+    }
     if (ctx.state === 'suspended') {
-      await ctx.resume();
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          ctx.resume(),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('浏览器暂停了音频，请点按重新开启')), 5000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timeout);
+      }
     }
     if (this.stopped) {
       this.cleanupNodes();
@@ -303,7 +322,7 @@ export class LiveAudioEngine {
       }
     }
 
-    if (!workletReady) {
+    if (!this.stopped && !workletReady) {
       this.attachScriptProcessorFallback(ctx, source, silent, onFrame);
     }
   }
@@ -359,9 +378,14 @@ export class LiveAudioEngine {
     this.playbackQueue?.interrupt();
   }
 
+  setInputEnabled(enabled: boolean): void {
+    for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = enabled;
+  }
+
   private cleanupNodes(): void {
     if (this.stream) {
       for (const track of this.stream.getTracks()) {
+        track.onended = null;
         track.stop();
       }
       this.stream = null;

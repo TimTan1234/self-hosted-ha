@@ -84,16 +84,17 @@ export function handleWsMessage(message: WsServerMessage): void {
       } else if (!scenes.loading && scenes.scenes.length === 0) {
         void scenes.fetchScenes().catch(() => {});
       }
+      schedules.applyCountdowns(message.countdowns);
       if (Array.isArray(message.schedules)) {
         schedules.applySchedules(message.schedules);
       }
       if (automations.loaded && !automations.loading) {
         void automations.fetchAutomations().catch(() => {});
       }
-      if (assistant.enabled) {
-        void assistant.fetchPending().catch(() => {});
-      } else if (!assistant.statusLoaded && !assistant.statusLoading) {
+      if (!assistant.statusLoading && (!assistant.statusLoaded || connection.wsReconnects > 0)) {
         void assistant.fetchStatus().catch(() => {});
+      } else if (assistant.enabled) {
+        void assistant.fetchPending().catch(() => {});
       }
       break;
     }
@@ -138,6 +139,10 @@ export function handleWsMessage(message: WsServerMessage): void {
     }
     case 'scenes': {
       scenes.applyScenes(message.scenes);
+      break;
+    }
+    case 'countdowns': {
+      schedules.applyCountdowns(message.countdowns);
       break;
     }
     case 'schedules': {
@@ -202,6 +207,7 @@ export function startSession(token: string): void {
   const assistant = useAssistantStore();
   const ui = useUiStore();
 
+  assistant.beginWakeSession(trimmed);
   hydrateOfflineSnapshot();
 
   wsClient = new HomeWsClient({

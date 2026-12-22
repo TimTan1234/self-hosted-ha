@@ -19,6 +19,7 @@ import { useConnectionStore } from '@/stores/connection';
 import { useUiStore } from '@/stores/ui';
 import MdiIcon from './MdiIcon.vue';
 import RecoveryNotice from './RecoveryNotice.vue';
+import WakeIndicator from './assistant/WakeIndicator.vue';
 
 const props = defineProps<{ background?: RouteLocationNormalizedLoaded }>();
 const currentRoute = useRoute();
@@ -33,6 +34,10 @@ const hideTabbar = computed(
 );
 const showRail = computed(() => !hideChrome.value && !ui.kioskMode);
 const isKioskRoomView = computed(() => ui.kioskMode && route.value.name === 'room');
+
+watch(() => route.value, (to) => {
+  assistantStore.pageRoom = to.name === 'room' && typeof to.params.id === 'string' ? to.params.id || null : null;
+}, { immediate: true });
 
 const main = ref<HTMLElement>();
 const router = useRouter();
@@ -197,6 +202,7 @@ watch(
     </aside>
 
     <div class="main-column">
+      <WakeIndicator v-if="!hideChrome && !isKioskRoomView && !ui.screensaverActive" class="mic-banner" />
       <div
         v-if="!hideChrome && ui.pwaNeedRefresh"
         class="system-banner pwa-banner"
@@ -278,6 +284,13 @@ watch(
 
 .side-rail {
   display: none;
+}
+
+.mic-banner {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 12;
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-bg));
 }
 
 .main-column {

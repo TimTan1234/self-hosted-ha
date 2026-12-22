@@ -28,6 +28,7 @@ import { useScenesStore } from '@/stores/scenes';
 import { useSchedulesStore } from '@/stores/schedules';
 import { resolveSceneIcon } from '@/utils/deviceMeta';
 import { formatSceneAutoSummary } from '@/utils/sceneAuto';
+import { failureDetail, failureLabel } from '@/utils/actionResult';
 
 const SceneEditorSheet = defineAsyncComponent(
   () => import('@/components/controls/SceneEditorSheet.vue'),
@@ -139,7 +140,7 @@ async function confirmDelete(): Promise<void> {
   deleteError.value = '';
   conflictScheduleIds.value = [];
   try {
-    await scenesStore.deleteScene(target.id);
+    await scenesStore.deleteScene(target.id, target.version);
     deletingScene.value = null;
   } catch (err) {
     if (err instanceof ApiHttpError && err.status === 409) {
@@ -179,9 +180,9 @@ function formatAutoFiredTime(iso: string | null | undefined): string {
   return rel ? `${clock} · ${rel}` : clock;
 }
 
-function failedResults(sceneId: string): ActionResult[] {
-  const res = scenesStore.lastResults[sceneId];
-  return res ? res.results.filter((r) => !r.ok || r.superseded) : [];
+function failedResults(scene: Scene): Array<Pick<ActionResult, 'alias' | 'action' | 'error'> & { message?: string | null }> {
+  const res = scenesStore.lastResults[scene.id];
+  return res ? res.results.filter(r => !r.ok || r.superseded) : scene.last_run?.failures ?? [];
 }
 
 function toggleFailureExpand(sceneId: string): void {
@@ -481,6 +482,7 @@ onUnmounted(() => {
       <article
         v-for="scene in scenesStore.scenes"
         :key="scene.id"
+        :id="'scene-' + scene.id"
         :ref="(el) => setItemRef(scene.id, el)"
         class="scene-card"
         :data-tone="sceneTone(scene)"
@@ -531,6 +533,9 @@ onUnmounted(() => {
                 <template v-else-if="scenesStore.feedback[scene.id]">
                   {{ scenesStore.feedback[scene.id]?.at }}　{{ scenesStore.feedback[scene.id]?.text }}
                 </template>
+                <template v-else-if="scene.last_run">
+                  {{ formatAutoFiredTime(scene.last_run.at) }} · {{ scene.last_run.ok ? '上次执行成功' : '上次有动作未完成' }}
+                </template>
               </p>
               <p v-if="scene.auto" class="scene-auto-summary">
                 {{ formatSceneAutoSummary(scene.auto, devicesStore.byAlias) }}
@@ -544,7 +549,7 @@ onUnmounted(() => {
                 ·
                 {{
                   scene.auto_status.last_result === 'error'
-                    ? `失败（${scene.auto_status.last_error || '执行异常'}）`
+                    ? failureLabel(scene.auto_status.last_error) + ' · ' + failureDetail(scene.auto_status.last_error, devicesStore.byAlias)
                     : '成功'
                 }}
               </p>
@@ -586,20 +591,24 @@ onUnmounted(() => {
           方向键移动 · 空格确认 · Esc 取消
         </p>
 
-        <div v-if="failedResults(scene.id).length" class="scene-failure-box">
+        <div v-if="failedResults(scene).length" class="scene-failure-box">
           <button
             type="button"
             class="failure-toggle"
             :aria-expanded="Boolean(expandedFailures[scene.id])"
             @click="toggleFailureExpand(scene.id)"
           >
-            <span>查看 {{ failedResults(scene.id).length }} 项未完成的动作</span>
+            <span>查看 {{ failedResults(scene).length }} 项未完成的动作</span>
             <MdiIcon :path="mdiChevronDown" :size="18" />
           </button>
           <ul v-if="expandedFailures[scene.id]" class="failure-list">
-            <li v-for="(item, idx) in failedResults(scene.id)" :key="`${scene.id}-err-${idx}`">
-              <span>{{ devicesStore.byAlias[item.alias || '']?.name ?? item.alias ?? '未知设备' }}</span>
-              <span>{{ item.superseded ? '已被新指令替代' : item.message || item.error || '执行失败' }}</span>
+            <li v-for="(item, idx) in failedResults(scene)" :key="`${scene.id}-err-${idx}`">
+              <RouterLink v-if="item.alias && devicesStore.byAlias[item.alias]"
+                :to="{ name: 'device', params: { alias: item.alias } }">
+                {{ devicesStore.byAlias[item.alias].name }} · 核对设备
+              </RouterLink>
+              <span v-else>设备已移除</span>
+              <span>{{ failureLabel(item.error, item.message) }} · {{ failureDetail(item.error, devicesStore.byAlias, item.error ? null : item.message) }}</span>
             </li>
           </ul>
         </div>
@@ -1044,6 +1053,7 @@ onUnmounted(() => {
   color: var(--color-ink-muted);
 }
 
+.failure-list a { display: inline-flex; align-items: center; min-height: var(--touch-min); color: var(--color-accent-text); text-decoration: underline; }
 .failure-list li {
   display: flex;
   flex-wrap: wrap;

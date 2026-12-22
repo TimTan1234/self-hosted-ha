@@ -116,10 +116,13 @@ export const useAutomationsStore = defineStore('automations', () => {
       }
       return;
     }
+    const enabled = typeof msg.enabled === 'boolean' ? msg.enabled : existing.enabled;
+    const nextRun = !enabled ? null : msg.next_run === undefined ? existing.next_run : msg.next_run;
     if (msg.change === 'enabled') {
       upsertRule({
         ...existing,
-        enabled: typeof msg.enabled === 'boolean' ? msg.enabled : existing.enabled,
+        enabled,
+        next_run: nextRun,
       });
       return;
     }
@@ -147,8 +150,8 @@ export const useAutomationsStore = defineStore('automations', () => {
           : existing.last_duration_ms,
       run_count:
         typeof msg.run_count === 'number' ? msg.run_count : existing.run_count,
-      enabled:
-        typeof msg.enabled === 'boolean' ? msg.enabled : existing.enabled,
+      enabled,
+      next_run: nextRun,
     };
     upsertRule(updated);
   }

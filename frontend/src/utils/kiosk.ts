@@ -546,9 +546,14 @@ export function availableReadingOptions(
   return options;
 }
 
-function hexOrRgbLuminance(r: number, g: number, b: number): string {
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return lum > 0.58 ? '#151311' : '#FDFBF7';
+function lightPillInk(r: number, g: number, b: number): string {
+  // Compare black and white on the actual RGB tint, including saturated lights.
+  const linear = (channel: number) => {
+    const v = channel / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const y = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  return (y + 0.05) / 0.05 >= 1.05 / (y + 0.05) ? '#000' : '#fff';
 }
 
 export function resolveKioskTileVisual(device: Device): KioskTileVisual {
@@ -561,67 +566,31 @@ export function resolveKioskTileVisual(device: Device): KioskTileVisual {
       return {
         tint: `rgb(${safe.r}, ${safe.g}, ${safe.b})`,
         glow: `rgba(${safe.r}, ${safe.g}, ${safe.b}, 0.24)`,
-        pillInk: hexOrRgbLuminance(safe.r, safe.g, safe.b),
+        pillInk: lightPillInk(safe.r, safe.g, safe.b),
       };
     }
     const rgb = kelvinToRgb(light.color_temp_k ?? 3000);
     return {
       tint: `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`,
       glow: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.22)`,
-      pillInk: hexOrRgbLuminance(rgb.r, rgb.g, rgb.b),
+      pillInk: lightPillInk(rgb.r, rgb.g, rgb.b),
     };
   }
 
+  let tone = 'accent';
   if (device.type === 'climate') {
-    const mode = (device as ClimateDevice).mode;
-    if (mode === 'cool') {
-      return {
-        tint: 'var(--color-cool)',
-        glow: 'var(--color-cool-soft)',
-        pillInk: '#151311',
-      };
-    }
-    if (mode === 'heat') {
-      return {
-        tint: 'var(--color-warm)',
-        glow: 'var(--color-warm-soft)',
-        pillInk: '#151311',
-      };
-    }
-    return {
-      tint: 'var(--color-ok)',
-      glow: 'var(--color-ok-soft)',
-      pillInk: '#151311',
-    };
+    const mode = 'mode' in device ? device.mode : null;
+    tone = mode === 'cool' ? 'cool' : mode === 'heat' ? 'warm' : 'ok';
+  } else if (visualType === 'fan') {
+    tone = 'cool';
+  } else if (visualType === 'purifier' || visualType === 'ev_charger' || visualType === 'vehicle') {
+    tone = 'ok';
+  } else if (visualType === 'heater') {
+    tone = 'warm';
   }
-
-  if (visualType === 'fan') {
-    return {
-      tint: 'var(--color-cool)',
-      glow: 'var(--color-cool-soft)',
-      pillInk: '#151311',
-    };
-  }
-
-  if (visualType === 'purifier' || visualType === 'ev_charger' || visualType === 'vehicle') {
-    return {
-      tint: 'var(--color-ok)',
-      glow: 'var(--color-ok-soft)',
-      pillInk: '#151311',
-    };
-  }
-
-  if (visualType === 'heater') {
-    return {
-      tint: 'var(--color-warm)',
-      glow: 'var(--color-warm-soft)',
-      pillInk: '#151311',
-    };
-  }
-
   return {
-    tint: 'var(--color-accent)',
-    glow: 'var(--color-accent-soft)',
+    tint: 'var(--color-' + tone + ')',
+    glow: 'var(--color-' + tone + '-soft)',
     pillInk: 'var(--color-accent-ink)',
   };
 }

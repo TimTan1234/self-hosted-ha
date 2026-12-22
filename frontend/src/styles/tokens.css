@@ -443,6 +443,7 @@
     --color-accent-ink: #211a13;
     --color-ok: #77caa2;
     --color-cool: #78b8c5;
+    --color-warm: var(--raw-dark-warm);
     --color-danger: #f69b92;
     --color-warn: #e7b377;
     --color-overlay: rgb(6 9 12 / 72%);

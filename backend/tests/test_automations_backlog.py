@@ -478,6 +478,7 @@ async def test_syntax_error_keeps_the_entry_and_fixing_recovers(fake_ha: FakeHA,
         assert await asyncio.wait_for(s.engine.reload(), TIMEOUT) == ["automations_user_rl_bad"]
         assert s.engine.get("lamp")["load_error"].startswith("SyntaxError")
         assert {"lamp", "cooler"} <= {entry["name"] for entry in s.engine.list()}
+        assert s.engine.get("cooler")["target_aliases"] == [CEILING]
         assert s.rt("cooler") is cooler_before
 
         await s.physical(HVAC_ENT, "heat", {"hvac_action": "heating"})
@@ -489,6 +490,7 @@ async def test_syntax_error_keeps_the_entry_and_fixing_recovers(fake_ha: FakeHA,
         write_rule(bad, lamp(KITCHEN))
         assert await asyncio.wait_for(s.engine.reload(), TIMEOUT) == ["automations_user_rl_bad"]
         assert s.engine.get("lamp")["load_error"] is None
+        assert s.engine.get("lamp")["target_aliases"] == [KITCHEN]
         await s.physical(MOTION_ENT, "off")
         await s.physical(MOTION_ENT, "on")
         assert s.fake.state_of(KITCHEN_ENT)["state"] == "on"

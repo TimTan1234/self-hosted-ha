@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { useVersionedDraft } from '@/composables/useVersionedDraft';
+import { computed, ref } from 'vue';
 import { mdiArrowDown, mdiArrowUp, mdiClose, mdiDeleteOutline, mdiPlus } from '@mdi/js';
 import {
   Dialog,
@@ -180,10 +181,8 @@ function hydrateAuto(auto: SceneAutoConfig | null | undefined): void {
       : 5;
 }
 
-watch(
-  [open, () => props.scene],
-  ([isOpen, sc]) => {
-    if (!isOpen) return;
+const { base, conflict, reloading, reload, handleConflict } = useVersionedDraft(
+  open, () => props.scene, scenesStore.fetchScenes, (sc) => {
     clearErrors();
     if (sc) {
       sceneName.value = sc.name;
@@ -197,7 +196,6 @@ watch(
       hydrateAuto(null);
     }
   },
-  { immediate: true },
 );
 
 function addAction(): void {
@@ -244,7 +242,7 @@ function toggleAutoMaster(checked: boolean): void {
   }
 
   autoEnabled.value = false;
-  if (props.scene?.auto) {
+  if (base.value?.auto) {
     autoDirty.value = true;
   } else {
     autoConfigured.value = false;
@@ -385,7 +383,7 @@ function buildAutoPayload(): SceneAutoConfig {
 }
 
 async function submitScene(): Promise<void> {
-  if (saving.value) return;
+  if (saving.value || conflict.value || reloading.value) return;
   clearErrors();
 
   const validationErr = validateSceneDraft(
@@ -403,9 +401,9 @@ async function submitScene(): Promise<void> {
     actions: cloneActions(draftActions.value),
   };
 
-  if (props.scene && !autoDirty.value) {
+  if (base.value && !autoDirty.value) {
     // Omit auto key so existing backend auto config, hold & cooldown stay intact
-  } else if (autoCleared.value || (!autoConfigured.value && props.scene?.auto)) {
+  } else if (autoCleared.value || (!autoConfigured.value && base.value?.auto)) {
     payload.auto = null;
   } else if (autoConfigured.value) {
     const builtAuto = buildAutoPayload();
@@ -420,13 +418,14 @@ async function submitScene(): Promise<void> {
 
   saving.value = true;
   try {
-    if (props.scene) {
-      await scenesStore.updateScene(props.scene.id, payload);
+    if (base.value) {
+      await scenesStore.updateScene(base.value.id, payload, base.value.version);
     } else {
       await scenesStore.createScene(payload);
     }
     open.value = false;
   } catch (err) {
+    if (base.value && handleConflict(err)) return;
     if (err instanceof ApiHttpError && err.status === 422 && err.detail !== undefined) {
       const parsed = parseSceneValidationErrors(err.detail);
       fieldErrors.value = parsed;
@@ -822,7 +821,7 @@ async function submitScene(): Promise<void> {
               {{ fieldErrors.cooldown }}
             </p>
 
-            <div v-if="props.scene?.auto" class="auto-clear-row">
+            <div v-if="base?.auto" class="auto-clear-row">
               <button
                 type="button"
                 class="clear-auto-btn"
@@ -839,6 +838,12 @@ async function submitScene(): Promise<void> {
           </p>
         </section>
 
+        <div v-if="conflict" class="form-error" role="alert">
+          {{ conflict }}
+          <button type="button" class="ghost-btn" :disabled="reloading" @click="reload">
+            {{ reloading ? '载入中…' : '放弃草稿并重新载入' }}
+          </button>
+        </div>
         <div v-if="errorMessage" class="form-error" role="alert">
           {{ errorMessage }}
         </div>
@@ -847,7 +852,7 @@ async function submitScene(): Promise<void> {
           <button type="button" class="ghost-btn" :disabled="saving" @click="open = false">
             取消
           </button>
-          <button type="submit" class="save-btn" :disabled="saving">
+          <button type="submit" class="save-btn" :disabled="saving || !!conflict || reloading">
             {{ saving ? '保存中…' : isEdit ? '保存场景' : '创建场景' }}
           </button>
         </div>

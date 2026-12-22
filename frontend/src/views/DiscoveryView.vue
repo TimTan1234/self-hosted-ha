@@ -17,7 +17,7 @@ import {
   mdiRefresh,
   mdiRestore,
 } from '@mdi/js';
-import { ApiHttpError, getRooms } from '@/api/http';
+import { ApiHttpError, getRooms, getMe } from '@/api/http';
 import type { DiscoveryCandidate } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useMinBusy } from '@/composables/useMinBusy';
@@ -301,7 +301,12 @@ function goBack(): void {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  const profile = await getMe().catch(() => null);
+  if (profile?.admin !== true) {
+    if (router.currentRoute.value.name === 'discovery') await router.replace('/settings');
+    return;
+  }
   void discoveryStore.fetchDiscovery().catch(() => {});
   if (roomsStore.rooms.length === 0) {
     void getRooms()

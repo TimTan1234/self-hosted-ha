@@ -200,6 +200,7 @@ def make_settings(config_dir: Path, ha_url: str, **overrides: Any):
         ha_url=ha_url,
         ha_token=VALID_TOKEN,
         config_dir=config_dir,
+        automations_demo_rules=config_dir.resolve() == Path(__file__).resolve().parents[2] / "config",
         db_path=":memory:",
         api_tokens=f"{PHONE_NAME}:{PHONE_TOKEN}",
         ha_ping_interval=5.0,

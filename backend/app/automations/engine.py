@@ -1,6 +1,6 @@
 """Automation engine: rule discovery, bus/scheduler wiring, guarded and isolated rule runs.
 
-* ``discover_rules()`` imports ``app/automations/rules/*.py`` (+ optional AUTOMATIONS_DIR/*.py).
+* ``discover_rules()`` imports AUTOMATIONS_DIR/*.py plus explicitly enabled examples.
 * ``AutomationEngine`` subscribes to the bus ``state_changed`` event and to an APScheduler 3.x
   ``AsyncIOScheduler`` (cron jobs for ``at``/``cron``, one-shot date jobs for sun triggers that are
   rescheduled whenever ``sun.sun`` changes).
@@ -53,9 +53,11 @@ RELOAD_INTERVAL = 1.0
 
 
 # --------------------------------------------------------------------------- discovery
-def _rule_files(extra_dir: Path | str | None) -> dict[str, Path]:
-    pkg = importlib.import_module("app.automations.rules")
-    directories = [(Path(path), f"{pkg.__name__}.") for path in pkg.__path__]
+def _rule_files(extra_dir: Path | str | None, *, include_demo: bool) -> dict[str, Path]:
+    directories = []
+    if include_demo:
+        pkg = importlib.import_module("app.automations.rules")
+        directories = [(Path(path), f"{pkg.__name__}.") for path in pkg.__path__]
     if extra_dir is not None:
         directories.append((Path(extra_dir), "automations_user_"))
     return {
@@ -103,10 +105,10 @@ def _forget_rule_module(name: str) -> None:
         del REGISTRY[key]
 
 
-def discover_rules(extra_dir: Path | str | None = None) -> list[Rule]:
+def discover_rules(extra_dir: Path | str | None = None, *, include_demo: bool = False) -> list[Rule]:
     """Import rule modules and return their rules. Import errors are logged, never raised."""
     rules: list[Rule] = []
-    for name, path in _rule_files(extra_dir).items():
+    for name, path in _rule_files(extra_dir, include_demo=include_demo).items():
         try:
             rules.extend(_load_rule_module(name, path))
         except Exception:  # noqa: BLE001
@@ -177,6 +179,7 @@ class AutomationEngine:
         max_runs_per_minute: int = 60,
         rules_dir: Path | str | None = None,
         reload_enabled: bool = False,
+        include_demo: bool = False,
     ) -> None:
         self.store, self.mapper, self.actions, self.db, self.bus = store, mapper, actions, db, bus
         self.scenes = scenes if scenes is not None else []
@@ -185,6 +188,7 @@ class AutomationEngine:
         self.max_runs_per_minute = max_runs_per_minute
         self.random = random.Random()
         self._rules_dir = rules_dir
+        self._include_demo = include_demo
         self._reload_enabled = reload_enabled
         self._reload_task: asyncio.Task[None] | None = None
         self._rule_mtimes = self._scan_rule_files()
@@ -210,8 +214,8 @@ class AutomationEngine:
         # Ordered by runtime registration and then original trigger index. State changes only
         # visit rules that listen to one of the entity's business aliases.
         self._state_index: dict[str, list[tuple[RuleRuntime, int, StateTrigger]]] = {}
-        if rules is None and (rules_dir is not None or reload_enabled):
-            rules = discover_rules(rules_dir)
+        if rules is None and (rules_dir is not None or reload_enabled or include_demo):
+            rules = discover_rules(rules_dir, include_demo=include_demo)
         for rule in rules or []:
             self._register_rule(rule)
 
@@ -345,7 +349,7 @@ class AutomationEngine:
 
     def _scan_rule_files(self) -> dict[str, tuple[Path, int]]:
         files = {}
-        for name, path in _rule_files(self._rules_dir).items():
+        for name, path in _rule_files(self._rules_dir, include_demo=self._include_demo).items():
             try:
                 files[name] = (path, path.stat().st_mtime_ns)
             except FileNotFoundError:
@@ -526,12 +530,45 @@ class AutomationEngine:
             await asyncio.sleep(0)  # let done-callbacks drop finished tasks (else this can busy-loop)
 
     # ------------------------------------------------------------------ introspection / control
+    def _next_time(self, rt: RuleRuntime) -> str | None:
+        """Return a nominal future check, never a promise that conditions will pass."""
+        if not rt.enabled or rt.load_error or not self._started:
+            return None
+        now = self.clock.now()
+        times = []
+        for idx, trig in enumerate(rt.rule.triggers):
+            if not isinstance(trig, TimeTrigger) or trig.jitter_minutes:
+                continue
+            if trig.sun:
+                pending = self._sun_pending.get((rt.rule.name, idx))
+                when = pending[1] if pending else None
+            else:
+                # The diagnostics table stores the initial job time. Recompute
+                # after each fire and honour the extra weekday guard.
+                ap = self._cron_trigger(trig)
+                when = ap.get_next_fire_time(None, now)
+                for _ in range(7):
+                    if not when or trig.days is None or when.weekday() in trig.days:
+                        break
+                    tomorrow = (when + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+                    when = ap.get_next_fire_time(None, tomorrow)
+            if when and when >= now and (trig.days is None or when.weekday() in trig.days):
+                times.append(when)
+        return min(times).isoformat() if times else None
+
     def describe(self, rt: RuleRuntime) -> dict[str, Any]:
+        from app.core.control_review import rule_targets
+
+        actions, scenes = rule_targets(rt.rule.fn)
         return {
             "name": rt.rule.name,
             "description": rt.rule.description,
             "module": rt.rule.module,
             "triggers": rt.rule.summaries(),
+            "target_aliases": sorted({alias for alias, _ in actions}),
+            "target_scenes": sorted(scenes),
+            "references": sorted(rt.rule.referenced_aliases()),
+            "next_run": self._next_time(rt),
             "enabled": rt.enabled,
             "last_run": datetime.fromtimestamp(rt.last_run, tz=self.clock.tz).isoformat() if rt.last_run else None,
             "last_result": rt.last_result,
@@ -565,8 +602,11 @@ class AutomationEngine:
         if self.db is not None:
             await self.db.set_automation_enabled(name, enabled)
         await self._sync_ha_triggers(rt)
-        self.bus.publish("automation", {"rule": name, "change": "enabled", "enabled": rt.enabled})
-        return self.describe(rt)
+        info = self.describe(rt)
+        self.bus.publish("automation", {
+            "rule": name, "change": "enabled", "enabled": rt.enabled, "next_run": info["next_run"],
+        })
+        return info
 
     def scheduled_jobs(self) -> list[dict[str, Any]]:
         """Time jobs as ``{rule, index, kind, summary, next_run}`` (for tests and diagnostics)."""
@@ -1000,24 +1040,27 @@ class AutomationEngine:
                 "error": error,
                 "duration_ms": result.duration_ms,
                 "run_count": rt.run_count,
-                "last_run": self.describe(rt)["last_run"],
+                "last_run": datetime.fromtimestamp(rt.last_run, tz=self.clock.tz).isoformat(),
+                "next_run": self._next_time(rt),
             },
         )
         return result
 
     # ------------------------------------------------------------------ time triggers
-    def _schedule_time_jobs(self, runtimes: list[RuleRuntime] | None = None) -> None:
+    def _cron_trigger(self, trig: TimeTrigger) -> Any:
         from apscheduler.triggers.cron import CronTrigger
 
+        if trig.at:
+            h, m = trig.at.split(":")
+            return CronTrigger(hour=int(h), minute=int(m), timezone=self.clock.tz)
+        return CronTrigger.from_crontab(trig.cron, timezone=self.clock.tz)
+
+    def _schedule_time_jobs(self, runtimes: list[RuleRuntime] | None = None) -> None:
         for rt in self._active() if runtimes is None else runtimes:
             for idx, trig in enumerate(rt.rule.triggers):
                 if not isinstance(trig, TimeTrigger) or trig.sun:
                     continue
-                if trig.at:
-                    h, m = trig.at.split(":")
-                    ap = CronTrigger(hour=int(h), minute=int(m), timezone=self.clock.tz)
-                else:
-                    ap = CronTrigger.from_crontab(trig.cron, timezone=self.clock.tz)
+                ap = self._cron_trigger(trig)
                 key = (rt.rule.name, idx)
                 self._scheduler.add_job(
                     self._on_time_job, ap, args=[rt.rule.name, idx, rt], id=f"{key[0]}:{idx}",

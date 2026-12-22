@@ -17,13 +17,15 @@ import {
 import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
 import { clearToken } from '@/api/auth';
 import {
-  ApiHttpError,
+  getMe,
+  apiFetch,
   getAdminMetrics,
   getDeviceTokens,
   getHealth,
 } from '@/api/http';
 import { stopSession } from '@/api/session';
-import type { AdminMetrics, DeviceTokenInfo, HealthResponse } from '@/api/types';
+import type { AdminMetrics, DeviceTokenInfo, HealthResponse, HubDiagnostics, TerminalProfile } from '@/api/types';
+import ConfirmationDialog from '@/components/ConfirmationDialog.vue';
 import ConnectionPill from '@/components/ConnectionPill.vue';
 import { mdiMonitorDashboard, mdiAccessPoint, mdiRefresh } from '@mdi/js';
 import MdiIcon from '@/components/MdiIcon.vue';
@@ -59,12 +61,30 @@ const healthBusy = useMinBusy(healthLoading);
 const logoutDialogOpen = ref(false);
 const selectedRoom = ref(roomsStore.rooms[0]?.id ?? '');
 
-const isAdmin = ref(false);
-const adminTokens = ref<DeviceTokenInfo[]>([]);
+const profile = ref<TerminalProfile | null>(null);
+const isAdmin = computed(() => profile.value?.admin === true);
+const profileError = ref('');
+const tokenListError = ref(false);
+const diagnostics = ref<HubDiagnostics | null>(null);
+const checkedAt = ref('');
+const backup = computed(() => isAdmin.value ? diagnostics.value?.backup : undefined);
+const powerConflicts = computed(() => isAdmin.value ? diagnostics.value?.power_conflicts ?? [] : []);
+const adminTokens = ref<DeviceTokenInfo[] | null>(null);
 const adminMetrics = ref<AdminMetrics | null>(null);
 const consoleUrlDraft = ref(ui.chargerConsoleUrl);
 const consoleUrlError = ref('');
 const terminalIdDraft = ref(assistantStore.terminalId);
+const confirmWake = ref(false);
+
+function changeWake(enabled: boolean) {
+  if (enabled) confirmWake.value = true;
+  else assistantStore.setWakeEnabled(false);
+}
+
+function answerWake(approved: boolean) {
+  confirmWake.value = false;
+  if (approved) assistantStore.setWakeEnabled(true);
+}
 
 watch(
   () => roomsStore.rooms,
@@ -101,13 +121,44 @@ const uptimeText = computed(() => {
   return `${hours} 小时 ${remMins} 分`;
 });
 
+function checkedTime(stamp?: string | null) {
+  if (!stamp || !Number.isFinite(Date.parse(stamp))) return '未知';
+  return new Date(stamp).toLocaleString('zh-CN', {
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+}
+
+const checks = computed(() => {
+  const d = diagnostics.value;
+  const h = health.value;
+  const live = connection.wsStatus === 'connected' && !connection.awaitingSnapshot && !connection.usingCachedSnapshot;
+  const offline = Object.values(devicesStore.byAlias).filter(device => !device.available).length;
+  const synced = live && d?.synced && h?.ha_connected && connection.haConnected;
+  return [
+    ['本机连接', live ? '已连接' : connection.usingCachedSnapshot ? '仅显示缓存' : '等待重连'],
+    ['家庭中控', h || d ? '可访问' : '暂时无法访问'],
+    ['Home Assistant', h ? (h.ha_connected && connection.haConnected ? '已连接' : '连接中断') : '未知'],
+    ['设备同步', !d ? '未知' : !synced ? '等待同步' : offline ? '已同步，' + offline + ' 台离线' : '已同步'],
+    ['断电保护', typeof d?.has_power_conflict !== 'boolean' ? '未知' : d.has_power_conflict
+      ? isAdmin.value ? '存在冲突' : '请联系管理员' : '未发现冲突'],
+  ] as const;
+});
+
 async function refreshHealth(): Promise<void> {
-  healthError.value = '';
+  if (healthLoading.value) return;
   healthLoading.value = true;
+  healthError.value = '';
   try {
-    health.value = await getHealth();
-  } catch {
-    healthError.value = '暂无法获取后端健康诊断信息';
+    const [current, details] = await Promise.all([
+      getHealth().catch(() => null),
+      apiFetch<HubDiagnostics>('/api/diagnostics').catch(() => null),
+      isAdmin.value ? getAdminMetrics().then(m => { adminMetrics.value = m; })
+        .catch(() => { adminMetrics.value = null; }) : undefined,
+    ]);
+    health.value = current;
+    diagnostics.value = details;
+    checkedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    if (!current || !details) healthError.value = '部分检查暂时不可用，请稍后重试。';
   } finally {
     healthLoading.value = false;
   }
@@ -130,23 +181,21 @@ async function copyKioskUrl(): Promise<void> {
 
 async function refreshAdminAccess(): Promise<void> {
   try {
-    const list = await getDeviceTokens();
-    isAdmin.value = true;
-    adminTokens.value = list;
-    void getAdminMetrics()
-      .then((m) => {
-        adminMetrics.value = m;
-      })
-      .catch(() => {});
+    profileError.value = '';
+    profile.value = await getMe();
+    if (!isAdmin.value) return;
+    tokenListError.value = false;
+    void getDeviceTokens().then(list => { adminTokens.value = list; }).catch(() => {
+      tokenListError.value = true;
+    });
     if (!discoveryStore.loaded && !discoveryStore.loading) {
       void discoveryStore.fetchDiscovery().catch(() => {});
     }
-  } catch (err) {
-    if (err instanceof ApiHttpError && err.status === 403) {
-      isAdmin.value = false;
-      adminTokens.value = [];
-      adminMetrics.value = null;
-    }
+  } catch {
+    profile.value = null;
+    profileError.value = '暂时无法确认本机身份';
+    adminTokens.value = null;
+    adminMetrics.value = null;
   }
 }
 
@@ -192,8 +241,7 @@ function clearTerminalId(): void {
 }
 
 onMounted(() => {
-  void refreshHealth();
-  void refreshAdminAccess();
+  void refreshAdminAccess().then(refreshHealth);
   if (!assistantStore.statusLoaded && !assistantStore.statusLoading) {
     void assistantStore.fetchStatus().catch(() => {});
   }
@@ -296,6 +344,32 @@ onMounted(() => {
                 </option>
               </select>
             </div>
+            <div v-if="assistantStore.wakeConfigured" class="wake-setting">
+              <div class="card-row">
+                <label class="terminal-id-label" for="wake-switch">唤醒词（仅本机）</label>
+                <Switch
+                  id="wake-switch"
+                  aria-label="唤醒词（仅本机）"
+                  aria-describedby="wake-help"
+                  :checked="assistantStore.wakeEnabled"
+                  class="sdk-switch"
+                  @checked-change="changeWake"
+                >
+                  <SwitchThumb class="sdk-switch-thumb" />
+                </Switch>
+              </div>
+              <p id="wake-help" class="hint">说 “Hey Jarvis” 开始实时对话。需要页面保持在前台，持续收音比较耗电，建议只在墙屏开启。</p>
+              <p v-if="assistantStore.wakeError" class="error-text" role="alert">{{ assistantStore.wakeError }}</p>
+              <p v-else-if="assistantStore.wakeEnabled" class="hint">{{ assistantStore.wakeLabel }}</p>
+              <ConfirmationDialog
+                v-if="confirmWake"
+                title="允许本机持续使用麦克风？"
+                description="页面在前台时，包括墙屏屏保期间，麦克风会持续收音，音频经中控送到家中 NAS 检测唤醒词。进入实时对话后，语音才会发给 Gemini。切到后台暂停收音，可随时关闭。"
+                confirm-label="开启唤醒词"
+                @answer="answerWake"
+              />
+            </div>
+            <p v-else class="hint">后端未启用唤醒词</p>
             <div class="terminal-id-block">
               <label for="assistant-terminal-id" class="terminal-id-label">本机终端标识（唤醒词匹配）</label>
               <form class="console-url-form" @submit.prevent="saveTerminalId">
@@ -324,6 +398,7 @@ onMounted(() => {
               </button>
             </div>
           </template>
+          <p v-else-if="assistantStore.statusLoaded" class="hint">后端未启用唤醒词</p>
         </div>
 
       </section>
@@ -338,11 +413,38 @@ onMounted(() => {
             <h2>中枢诊断</h2>
             <Button class="ghost-btn" :disabled="healthBusy" :aria-busy="healthBusy" @click="refreshHealth">
               <span class="refresh-icon" :data-busy="healthBusy"><MdiIcon :path="mdiRefresh" :size="18" /></span>
-              <span>刷新</span>
+              <span>{{ healthLoading ? '检查中…' : '一键检查' }}</span>
             </Button>
           </div>
+          <p class="check-info" role="status">
+            {{ healthLoading ? '正在读取中控状态…' : checkedAt ? '上次检查 ' + checkedAt : '等待读取' }} · 只读检查，不会操作设备
+          </p>
+          <dl v-if="checkedAt" class="health-checks" aria-label="家庭中控检查" :aria-busy="healthLoading">
+            <div v-for="[name, value] of checks" :key="name">
+              <dt>{{ name }}</dt><dd>{{ value }}</dd>
+            </div>
+            <template v-if="isAdmin">
+              <div>
+                <dt>最近备份校验</dt>
+                <dd :class="{ 'error-text': backup?.status === 'failed' }">
+                  {{ backup?.status === 'failed' ? '失败' : backup?.status === 'passed' ? '通过' : '未知' }}
+                  <time v-if="backup?.checked_at" :datetime="backup.checked_at">{{ checkedTime(backup.checked_at) }}</time>
+                </dd>
+              </div>
+              <div><dt>上次校验成功</dt><dd>{{ checkedTime(backup?.last_success_at) }}</dd></div>
+            </template>
+          </dl>
+          <div v-if="isAdmin && powerConflicts.length" class="error-text">
+            <strong>断电保护检查</strong>
+            <p v-for="(warning, index) in powerConflicts" :key="warning + index">{{ warning }}</p>
+          </div>
           <p v-if="healthError" class="error-text">{{ healthError }}</p>
-          <details v-else-if="health" class="diag-details">
+          <p v-if="health && !health.ha_connected" class="error-text" role="status">
+            <template v-if="isAdmin && health.ha_auth_failed">Home Assistant 拒绝了连接。请检查 HA_TOKEN，更新后重新创建后端容器，再刷新诊断。</template>
+            <template v-else-if="isAdmin">请检查 Home Assistant 服务和 HA_URL。中控会持续尝试重连。</template>
+            <template v-else>中枢暂时无法控制部分设备，请先用实体开关。长时间未恢复时，请联系家里的管理员。</template>
+          </p>
+          <details v-if="isAdmin && health" class="diag-details">
             <summary class="diag-summary">
               查看中枢诊断详情 · {{ health.ha_connected ? '智能家居中枢已连接' : '中枢未连接' }}
             </summary>
@@ -375,7 +477,7 @@ onMounted(() => {
                 <dt>当前令牌名</dt>
                 <dd>{{ ui.tokenName }}</dd>
               </div>
-              <div v-if="health.ha_last_error">
+              <div v-if="isAdmin && health.ha_last_error">
                 <dt>最近异常</dt>
                 <dd class="error-text">{{ health.ha_last_error }}</dd>
               </div>
@@ -414,7 +516,11 @@ onMounted(() => {
           </div>
         </div>
 
-        <DevicePairingSection v-if="isAdmin" :initial-tokens="adminTokens" />
+        <div v-if="profileError || (isAdmin && tokenListError)" class="settings-card card-row">
+          <span role="status">{{ profileError || '暂时无法读取配对列表' }}</span>
+          <Button class="ghost-btn" @click="refreshAdminAccess">重新读取</Button>
+        </div>
+        <DevicePairingSection v-else-if="isAdmin && adminTokens" :initial-tokens="adminTokens" />
 
         <div class="settings-card">
           <h2>充电桩控制台链接</h2>
@@ -438,6 +544,7 @@ onMounted(() => {
       </section>
     </div>
     <div class="settings-card footer-card">
+      <span v-if="profile?.name" class="version-text">本机 · {{ profile.name }} · {{ profile.person || '家庭共用' }}</span>
       <span class="version-text">版本 v0.1.0</span>
       <Button class="logout-btn" @click="logoutDialogOpen = true">退出登录</Button>
     </div>
@@ -695,6 +802,13 @@ onMounted(() => {
   font-weight: 600;
 }
 
+.health-checks { display: grid; font-size: var(--text-sm); }
+.health-checks div { display: flex; align-items: baseline; justify-content: space-between;
+  gap: 8px; border-bottom: 1px solid var(--color-border); padding-block: 10px; }
+.health-checks dt { flex: 0 0 auto; color: var(--color-ink-muted); }
+.health-checks dd { text-align: end; font-variant-numeric: tabular-nums; }
+.health-checks time { display: block; }
+.check-info { font-size: var(--text-xs); color: var(--color-ink-muted); }
 .diag-details {
   border-top: 1px solid var(--color-border);
   padding-top: var(--space-3);
@@ -831,6 +945,14 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.wake-setting {
+  display: grid;
+  gap: var(--space-1);
+  line-height: 1.6;
+  padding-block: var(--space-1) var(--space-3);
+  border-block: 1px solid var(--color-border);
 }
 
 .terminal-id-block {

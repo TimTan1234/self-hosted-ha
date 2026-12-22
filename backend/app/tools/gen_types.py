@@ -32,7 +32,7 @@ def check_rule_aliases(
     if rules is None:
         from app.automations.engine import discover_rules
 
-        rules = discover_rules(rules_dir)
+        rules = discover_rules(rules_dir, include_demo=Path(devices_path).resolve() == DEFAULT_DEVICES.resolve())
     unknown: dict[str, set[str]] = defaultdict(set)
     for rule in rules:
         missing = rule.referenced_aliases() - known
