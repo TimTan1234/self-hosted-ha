@@ -32,6 +32,7 @@ import {
   mdiLamp,
   mdiLampOutline,
   mdiLedStripVariant,
+  mdiLightbulbOffOutline,
   mdiLightbulbOnOutline,
   mdiLightbulbOutline,
   mdiLightningBoltOutline,
@@ -106,6 +107,9 @@ export const FAN_MODE_LABELS: Record<string, string> = {
 
 const MDI_NAME_MAP: Record<string, string> = {
   'mdi:lightbulb': mdiLightbulbOutline,
+  'mdi:lightbulb-off': mdiLightbulbOffOutline,
+  'mdi:television': mdiTelevision,
+  'mdi:speaker': mdiSpeaker,
   'mdi:lightbulb-on': mdiLightbulbOnOutline,
   'mdi:ceiling-light': mdiCeilingLightOutline,
   'mdi:lamp': mdiLampOutline,
@@ -379,6 +383,12 @@ export function resolveDeviceIcon(
       }
       return mdiFan;
     }
+    case 'media_player': {
+      const label = `${device.alias} ${device.name}`;
+      if (/\b(tv|television)\b|电视|電視/i.test(label)) return mdiTelevision;
+      if (/\bspeaker\b|音箱|音响|音響/i.test(label)) return mdiSpeaker;
+      return mdiMovieOpenOutline;
+    }
     case 'ev_charger':
       return mdiEvStation;
     case 'vehicle':
@@ -558,6 +568,7 @@ export function formatVehicleCharging(charging: boolean | null | undefined): str
 }
 
 export function isControllableActive(device: Device): boolean {
+  if (device.type === 'media_player') return 'state' in device && device.state === 'playing';
   if (device.type === 'switch' || device.type === 'light' || device.type === 'fan') {
     return Boolean((device as SwitchDevice | LightDevice | FanDevice).on);
   }
@@ -639,6 +650,14 @@ export function formatActionChinese(
       return params.direction === 'reverse' ? '反转送风' : '正转送风';
     case 'start':
       return '开始充电';
+    case 'play':
+      return '播放';
+    case 'pause':
+      return '暂停';
+    case 'play_pause':
+      return '播放 / 暂停';
+    case 'set_volume':
+      return typeof params.volume === 'number' ? `音量 ${params.volume}%` : '调节音量';
     case 'set_current':
       return typeof params.current_a === 'number'
         ? `电流限制 ${params.current_a}A`

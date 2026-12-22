@@ -4,11 +4,12 @@ import {
   moveDeviceRoom as apiMoveDeviceRoom,
   removeDevice as apiRemoveDevice,
   renameDevice as apiRenameDevice,
-  reorderFavoriteDevices as apiReorderFavoriteDevices,
+  saveSharedFavorites as apiSaveSharedFavorites,
   preparePowerOff,
   runDeviceAction,
   setDeviceDisplay as apiSetDeviceDisplay,
   setDeviceFavorite as apiSetDeviceFavorite,
+  setFilterReminder as apiSetFilterReminder,
 } from '@/api/http';
 import {
   formatErrorMessage,
@@ -20,6 +21,7 @@ import {
   type EVChargerDevice,
   type FanDevice,
   type LightDevice,
+  type MediaPlayerDevice,
   type SwitchDevice,
   type VehicleDevice,
   type WsActionResultMessage,
@@ -51,6 +53,8 @@ export interface DeviceRuntime {
   snapshotBefore: Device | null;
   actionOkReceived: boolean;
   deviceUpdateReceived: boolean;
+  /** The device cannot report the result, so a successful receipt ends the action. */
+  sendOnly?: boolean;
 }
 
 interface DeviceTimers {
@@ -178,6 +182,13 @@ export function applyOptimisticPatch(
         f.direction = params.direction;
       }
       return f;
+    }
+    case 'media_player': {
+      const player = next as MediaPlayerDevice;
+      if (action === 'set_volume' && typeof params.volume === 'number' && player.volume != null) {
+        player.volume = params.volume;
+      }
+      return player;
     }
     case 'ev_charger': {
       const ev = next as EVChargerDevice;
@@ -559,6 +570,11 @@ export const useDevicesStore = defineStore('devices', () => {
     }
     if (msg.ok) {
       rt.actionOkReceived = true;
+      if (rt.sendOnly) {
+        settleToIdle(alias);
+        useUiStore().pushToast('已发送', 'info');
+        return;
+      }
       if (rt.deviceUpdateReceived) {
         settleToIdle(alias);
         return;
@@ -640,6 +656,7 @@ export const useDevicesStore = defineStore('devices', () => {
     rt.snapshotBefore = snapshotToKeep;
     rt.actionOkReceived = false;
     rt.deviceUpdateReceived = false;
+    rt.sendOnly = action === 'set_volume' && snapshotToKeep.type === 'media_player' && (snapshotToKeep as MediaPlayerDevice).volume == null;
     requestIndex.set(requestId, alias);
     if (confirm) confirmations.set(requestId, confirm);
 
@@ -766,12 +783,23 @@ export const useDevicesStore = defineStore('devices', () => {
     return updated;
   }
 
-  async function reorderFavoriteDevices(aliases: string[]): Promise<Device[]> {
-    const updatedList = await apiReorderFavoriteDevices(aliases);
-    for (const dev of updatedList) {
-      mergeMetadata(dev, ['favorite', 'favorite_order']);
+  async function setFilterReminder(alias: string, threshold: number | null, previous: number | null) {
+    const before = byAlias.value[alias];
+    const updated = await apiSetFilterReminder(alias, threshold, previous);
+    if (before?.type === 'sensor' && 'filter_threshold' in before && byAlias.value[alias] === before) {
+      // A newer WebSocket reading (including a second phone's edit) always wins.
+      applyDeviceUpdate(alias, { ...before, filter_threshold: updated.filter_threshold });
     }
-    return updatedList;
+  }
+
+  async function saveSharedFavorites(aliases: string[], previous: string[]): Promise<void> {
+    const before = { ...byAlias.value };
+    const updatedList = await apiSaveSharedFavorites(aliases, previous);
+    for (const dev of updatedList) {
+      if (byAlias.value[dev.alias] === before[dev.alias]) {
+        mergeMetadata(dev, ['favorite', 'favorite_order']);
+      }
+    }
   }
 
   async function removeDevice(alias: string): Promise<void> {
@@ -822,7 +850,8 @@ export const useDevicesStore = defineStore('devices', () => {
     moveDeviceRoom,
     setDeviceDisplay,
     setDeviceFavorite,
-    reorderFavoriteDevices,
+    setFilterReminder,
+    saveSharedFavorites,
     removeDevice,
     reset,
   };

@@ -1,5 +1,6 @@
 export const TOKEN_STORAGE_KEY = 'ha_auth_token';
 export const WAKE_WORD_KEY = 'ha_wake_word_enabled';
+export const HOME_FAVORITES_KEY = 'ha_home_favorites_v1';
 
 const unauthorizedListeners = new Set<() => void>();
 
@@ -16,7 +17,10 @@ export function setToken(token: string): void {
   const normalized = token.trim();
   if (!normalized) return;
   try {
-    if (normalized !== getToken()) window.localStorage.removeItem(WAKE_WORD_KEY);
+    if (normalized !== getToken()) {
+      window.localStorage.removeItem(WAKE_WORD_KEY);
+      window.localStorage.removeItem(HOME_FAVORITES_KEY);
+    }
     window.localStorage.setItem(TOKEN_STORAGE_KEY, normalized);
   } catch {
     // Ignore storage quota / private mode failures
@@ -27,6 +31,7 @@ export function clearToken(): void {
   try {
     window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     window.localStorage.removeItem(WAKE_WORD_KEY);
+    window.localStorage.removeItem(HOME_FAVORITES_KEY);
   } catch {
     // Ignore storage access failures
   }

@@ -102,17 +102,28 @@ export interface FanDevice extends DeviceBase {
   direction: 'forward' | 'reverse' | null;
 }
 
+export interface MediaPlayerDevice extends DeviceBase {
+  type: 'media_player';
+  state: string | null;
+  playing: boolean;
+  volume: number | null;
+  title: string | null;
+}
+
 export interface SensorDevice extends DeviceBase {
   type: 'sensor';
   value: number | string | null;
   unit: string | null;
   device_class: string | null;
+  filter_level?: number | null;
+  filter_threshold?: number | null;
 }
 
 export interface BinarySensorDevice extends DeviceBase {
   type: 'binary_sensor';
   active: boolean;
   device_class: string | null;
+  occupied?: boolean | null;
 }
 
 export interface EventDevice extends DeviceBase {
@@ -156,6 +167,7 @@ export type Device =
   | ClimateDevice
   | CoverDevice
   | FanDevice
+  | MediaPlayerDevice
   | SensorDevice
   | BinarySensorDevice
   | EventDevice
@@ -279,6 +291,7 @@ export interface SceneAutoConfig {
   triggers: SceneAutoTrigger[];
   conditions?: SceneAutoConditions;
   cooldown_minutes?: number;
+  vacancy_room?: string;
 }
 
 export interface SceneAutoStatus {

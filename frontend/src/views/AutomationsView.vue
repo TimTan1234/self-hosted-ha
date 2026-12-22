@@ -21,6 +21,7 @@ import ConnectionPill from '@/components/ConnectionPill.vue';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { householdTime } from '@/utils/upcoming';
 import WeeklyScheduleCard from '@/components/controls/WeeklyScheduleCard.vue';
+import HouseholdTemplates from '@/components/controls/HouseholdTemplates.vue';
 import { useMinBusy } from '@/composables/useMinBusy';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useAssistantStore } from '@/stores/assistant';
@@ -204,6 +205,7 @@ onUnmounted(() => {
       @accepted="handleSuggestionAccepted"
     />
 
+    <HouseholdTemplates />
     <WeeklyScheduleCard ref="weeklyScheduleRef" />
 
     <section class="rules-section" aria-labelledby="automation-rules-heading">

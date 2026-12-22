@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, StrictBool, StrictInt
+from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 from app.api.auth import (
     Principal, bearer_token, extract_token, issue_device_token, person_name, require_admin, require_auth, token_digest,
@@ -249,6 +249,40 @@ class FavoriteOrderBody(BaseModel):
     aliases: list[str]
 
 
+class SharedFavoritesBody(FavoriteOrderBody):
+    previous: list[str]
+
+
+@router.put("/devices/favorites")
+async def save_shared_favorites(body: SharedFavoritesBody, request: Request) -> list[dict[str, Any]]:
+    """Replace the visible grid in one write, only if it still matches the editor's snapshot."""
+    s = svc(request)
+    async with s.discovery.lock:
+        devices = s.store.device_states()
+        visible = {a: d for a, d in devices.items() if d.get("parent") not in devices}
+        current = sorted(
+            (a for a, d in visible.items() if d["favorite"]),
+            key=lambda a: visible[a]["favorite_order"] if visible[a]["favorite_order"] is not None else float("inf"),
+        )
+        chosen = set(body.aliases)
+        if current != body.previous or len(chosen) != len(body.aliases) or not chosen.issubset(visible):
+            raise HTTPException(409, "家庭常用设备已变化，请关闭后重新编辑")
+        removed = [a for a in current if a not in chosen]
+        return await _save_favorites(s, body.aliases, removed)
+
+
+async def _save_favorites(s: Services, aliases: list[str], removed: list[str]) -> list[dict[str, Any]]:
+    prev_ordered = [a for a in s.mapper.aliases if s.mapper.favorite_order_of(a) is not None]
+    await s.db.set_device_favorite_order(aliases, removed)
+    for alias in removed:
+        s.mapper.set_favorite_override(alias, False)
+    for alias in aliases:
+        s.mapper.set_favorite_override(alias, True)
+    s.mapper.set_favorite_order({alias: idx for idx, alias in enumerate(aliases)})
+    touched = dict.fromkeys([*prev_ordered, *removed, *aliases])
+    return [s.store.refresh_alias(alias) for alias in touched]
+
+
 @router.put("/devices/favorites/order")
 async def reorder_favorite_devices(
     body: FavoriteOrderBody, request: Request, principal: Principal = Depends(require_auth)
@@ -263,14 +297,7 @@ async def reorder_favorite_devices(
                 continue
             seen.add(alias)
             valid.append(alias)
-        prev_ordered = [a for a in s.mapper.aliases if s.mapper.favorite_order_of(a) is not None]
-        await s.db.set_device_favorite_order(valid)
-        for alias in valid:
-            s.mapper.set_favorite_override(alias, True)
-        s.mapper.set_favorite_order({alias: idx for idx, alias in enumerate(valid)})
-        touched = list(dict.fromkeys([*prev_ordered, *valid]))
-        states = [s.store.refresh_alias(alias) for alias in touched]
-    return states
+        return await _save_favorites(s, valid, [])
 
 
 @router.put("/devices/{alias}/favorite")
@@ -286,6 +313,33 @@ async def set_device_favorite(
         s.mapper.set_favorite_override(alias, body.favorite)
         state = s.store.refresh_alias(alias)
     return state
+
+
+class FilterReminderBody(BaseModel):
+    threshold: StrictInt | None = Field(ge=0, le=100)
+    previous: StrictInt | None = Field(ge=0, le=100)
+
+
+@router.put("/devices/{alias}/filter-reminder")
+async def set_filter_reminder(alias: str, body: FilterReminderBody, request: Request) -> dict[str, Any]:
+    """A shared in-app reminder. Null disables it, including when the sensor is offline."""
+    s = svc(request)
+    async with s.discovery.lock:
+        cfg = s.mapper.get(alias)
+        if cfg is None:
+            raise HTTPException(404, "找不到这台设备，请重新选择")
+        state = s.store.device_state(alias) or {}
+        if cfg.type != "sensor" or "filter_threshold" not in state:
+            raise HTTPException(422, "请选择滤芯剩余量传感器")
+        if state["filter_threshold"] != body.previous:
+            raise HTTPException(409, "家人已修改滤芯提醒，请重新核对")
+        if body.threshold is not None and (
+            not s.store.is_connected(cfg.entity) or state.get("filter_level") is None
+        ):
+            raise HTTPException(422, "暂时无法读取滤芯剩余百分比，请稍后再试")
+        await s.db.set_filter_reminder(alias, cfg.entity, body.threshold)
+        s.mapper.set_filter_reminder(alias, cfg.entity, body.threshold)
+        return s.store.refresh_alias(alias)
 
 
 @router.get("/diagnostics")

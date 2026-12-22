@@ -127,6 +127,10 @@ SUPPORTED_SERVICES = frozenset(
         ("fan", "oscillate"),
         ("fan", "set_direction"),
         ("media_player", "play_media"),
+        ("media_player", "media_play"),
+        ("media_player", "media_pause"),
+        ("media_player", "media_play_pause"),
+        ("media_player", "volume_set"),
     }
 )
 
@@ -140,6 +144,9 @@ _REQUIRED_FEATURE = {
     ("fan", "oscillate"): 2,
     ("fan", "set_direction"): 4,
     ("fan", "set_preset_mode"): 8,
+    ("media_player", "media_play"): 16384,
+    ("media_player", "media_pause"): 1,
+    ("media_player", "volume_set"): 4,
 }
 
 _MISSING = object()
@@ -654,6 +661,15 @@ def _apply_one(domain: str, service: str, state: str, attrs: dict[str, Any], dat
         return ("open" if position > 0 else "closed"), attrs
     if key == ("cover", "stop_cover"):
         return state, attrs  # HA: stop leaves the position where it is (the demo cover then stays "moving")
+    if key == ("media_player", "media_play"):
+        return "playing", attrs
+    if key == ("media_player", "media_pause"):
+        return "paused", attrs
+    if key == ("media_player", "media_play_pause"):
+        return ("paused" if state == "playing" else "playing"), attrs
+    if key == ("media_player", "volume_set"):
+        attrs["volume_level"] = _number(data, "volume_level", 0, 1)
+        return state, attrs
     if key == ("media_player", "play_media"):
         return state, attrs  # speaker playback: the state is not modelled
     if domain == "fan":

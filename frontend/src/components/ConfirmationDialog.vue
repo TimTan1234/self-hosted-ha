@@ -3,7 +3,7 @@ import {
   AlertDialog, AlertDialogBackdrop, AlertDialogContent, AlertDialogTitle,
   AlertDialogDescription, AlertDialogClose,
 } from '@ui-sdk/vue/alert-dialog';
-defineProps<{ title: string; description: string; confirmLabel: string }>();
+defineProps<{ title: string; description: string; confirmLabel: string; positive?: boolean }>();
 const emit = defineEmits<{ answer: [approved: boolean] }>();
 
 function onChange(open: boolean, details: { returnValue?: string }) {
@@ -19,7 +19,7 @@ function onChange(open: boolean, details: { returnValue?: string }) {
       <AlertDialogDescription>{{ description }}</AlertDialogDescription>
       <footer>
         <AlertDialogClose autofocus>取消</AlertDialogClose>
-        <AlertDialogClose value="confirm" :data-agent-confirm="title + ' ' + description">{{ confirmLabel }}</AlertDialogClose>
+        <AlertDialogClose value="confirm" :class="{ positive }" :data-agent-confirm="title + ' ' + description">{{ confirmLabel }}</AlertDialogClose>
       </footer>
     </AlertDialogContent>
   </AlertDialog>
@@ -38,4 +38,5 @@ p { line-height: 1.6; }
 footer { display: flex; gap: 12px; }
 button { flex: 1; min-height: 48px; border-radius: 12px; background: var(--color-bg); }
 button:last-child { background: var(--color-danger-soft); color: var(--color-danger); }
+button.positive { background: var(--color-accent); color: var(--color-accent-ink); }
 </style>

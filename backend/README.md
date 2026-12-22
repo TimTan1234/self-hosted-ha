@@ -91,6 +91,16 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
 ## API
 
 * `GET /health` (no auth), `GET /api/{rooms,devices,devices/{alias},devices/{alias}/history,scenes,activity,camera/{alias}}`
+* `PUT /api/devices/favorites` takes `{"previous":["hall.light"],"aliases":["hall.fan","hall.light"]}`.
+  Send the ordered aliases of visible favorites as last viewed, plus the new selection. The hub saves changes to
+  membership and order together. A stale or invalid selection returns 409. The older `/api/devices/favorites/order`
+  route still reorders without unpinning omitted devices. The browser-only home list makes no API writes.
+* `PUT /api/devices/{alias}/filter-reminder` takes `{"previous":null,"threshold":10}`. Both fields are required.
+  Use the current shared threshold as `previous`. A stale value returns 409. Integers from 0 to 100 are valid.
+  Set `threshold` to `null` to disable the reminder, even when the device is offline. On a filter life sensor,
+  the snapshot and `device_update` include `filter_threshold` and the unrounded `filter_level`. Each can be null.
+  Home shows an in-app alert while the synchronized percentage is at or below the threshold. The hub stores
+  the setting against the alias and HA entity in SQLite. It never sends a device action for this reminder.
 * `GET /api/diagnostics` returns `synced` and `has_power_conflict`. An administrator also gets the list
   `power_conflicts` and `backup` with `status` (passed, failed or unknown), `checked_at` and `last_success_at`.
   The endpoint reads local state and the latest report from `scripts/backup.py`. It triggers no scans, backups or commands.
@@ -189,7 +199,16 @@ Precedence: environment / `.env` > `config/settings.yaml` > defaults.
   `{last_fired, last_result ("ok"|"error"), last_error}` (null after a restart or when no run yet) is part of each scene
   and of the WS `scenes` message, which is also sent after every auto run. Needs `AUTOMATIONS_ENABLED=true`; ev_charger
   start/stop/schedule stay forbidden (validation and run time). Existing DBs get the `scenes.auto` column on startup.
-  **Precise rules (scene triggers).** Each trigger keeps its last *real* predicate (above/below/equals). Unavailable,
+  **Vacancy lighting.** The optional `auto.vacancy_room` holds the room ID reviewed by the household. Use
+  one state trigger with `to: false` and `for_minutes` of 1–1440 whole minutes. Each action must turn off a
+  distinct light in the same room. The hub requires an online presence source, exposed as a boolean `occupied`
+  on the binary sensor. Motion-only sensors have `occupied: null`. Each sensor can have one vacancy scene.
+  Timing begins on an observed occupied-to-empty transition. Missing data, reconnect, restart and target edits
+  discard a pending timer. The next departure starts a new timer. The hub checks the room and occupancy again
+  before automatic execution. Manual scene runs remain immediate. Editing the wait preserves the room guard.
+  Clear `auto` before repurposing a vacancy scene.
+
+  **Default scene triggers.** Each trigger keeps its last *real* predicate (above/below/equals). Unavailable,
   missing or non-numeric values change neither that predicate nor a pending `for_minutes` hold. A trigger fires only when
   the predicate goes false -> true across real values: 29 -> unavailable -> 31 fires on recovery, 31 -> unavailable -> 31
   does not. The first value after startup never fires and never starts a `for_minutes` hold (it only records the predicate); a value that is already above the threshold at startup needs to cross again. A reconnect
@@ -343,6 +362,11 @@ the frontend should only offer controls listed there. An action not in the list 
 `unknown_action` before HA is called. Parameters unsupported by the device (e.g. `brightness` on an
 on/off light, `percentage` on a preset-only fan) are rejected with `invalid_params`.
 
+* `media_player` supports `play`, `pause`, `set_volume {"volume": 35}` (0–100) and the legacy `play_pause`.
+  Prefer the explicit playback actions when listed so two clients pausing a track cannot restart it.
+  The hub checks [HA media capabilities](https://contributors.home-assistant.io/core/entities/media-player/)
+  when the entity reports them. `state`, `playing`, `title` and `volume` reflect the last report.
+  Missing or invalid volume levels produce `null`. Continuous volume updates share the per-device queue.
 * `light`: `turn_on` (optional `brightness`, `color_temp_k`, `rgb`), `turn_off`, `toggle`, `set_brightness`, `set_color_temp`
 * `climate`: `set_mode {mode}`, `set_target_temp {temperature}`, `set_target_temp_range {target_temp_low, target_temp_high}`, `set_fan_mode {fan_mode}`.
   In `heat_cool` (range) mode `set_target_temp` returns 400 `invalid_params`; use the range action.

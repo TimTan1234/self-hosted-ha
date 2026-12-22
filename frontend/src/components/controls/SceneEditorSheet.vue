@@ -375,6 +375,7 @@ function buildAutoPayload(): SceneAutoConfig {
   }
   return {
     enabled: autoEnabled.value,
+    ...(base.value?.auto?.vacancy_room ? { vacancy_room: base.value.auto.vacancy_room } : {}),
     triggers: cloneTriggers(draftTriggers.value),
     conditions,
     cooldown_minutes:
@@ -575,7 +576,7 @@ async function submitScene(): Promise<void> {
           <div class="auto-head-row">
             <div class="auto-head-copy">
               <h2 id="scene-auto-heading" class="field-label" style="margin: 0">自动触发</h2>
-              <p class="auto-sub-hint">满足任意条件即可自动执行本场景，不会出现在自动化页</p>
+              <p class="auto-sub-hint" v-if="!base?.auto?.vacancy_room">满足任意条件即可自动执行本场景，不会出现在自动化页</p>
             </div>
             <Switch
               :checked="autoEnabled"
@@ -589,6 +590,9 @@ async function submitScene(): Promise<void> {
           </div>
 
           <div v-if="autoConfigured" class="auto-body">
+            <p v-if="base?.auto?.vacancy_room" class="auto-sub-hint">
+              无人关灯只允许一个人体存在传感器，以及同一房间的关灯动作。传感器离线会取消本轮计时。
+            </p>
             <div class="auto-subhead">
               <span class="sub-label">触发条件（满足任一，{{ draftTriggers.length }} / {{ MAX_AUTO_TRIGGERS }}）</span>
               <div class="trigger-add-btns">

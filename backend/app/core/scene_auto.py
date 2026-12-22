@@ -42,7 +42,7 @@ NUMERIC_KEYS: dict[str, frozenset[str]] = {
 }
 BOOL_KEYS: dict[str, frozenset[str]] = {
     "light": frozenset({"on"}), "switch": frozenset({"on"}), "fan": frozenset({"on", "oscillating"}),
-    "binary_sensor": frozenset({"active"}), "camera": frozenset({"streaming"}),
+    "binary_sensor": frozenset({"active", "occupied"}), "camera": frozenset({"streaming"}),
     "media_player": frozenset({"playing"}), "vehicle": frozenset({"charging"}),
 }
 
@@ -94,6 +94,14 @@ class AutoConfig(BaseModel):
     triggers: list[AutoTrigger]
     conditions: AutoConditions = Field(default_factory=AutoConditions)
     cooldown_minutes: Any = 5
+    vacancy_room: str | None = None  # opt-in room and continuity guards for unattended light shutdown
+
+    @model_serializer(mode="wrap")
+    def _ser(self, handler: Any) -> dict[str, Any]:
+        data = handler(self)
+        if self.vacancy_room is None:
+            data.pop("vacancy_room", None)  # keep existing scene versions stable
+        return data
 
 
 class AutoStatus(BaseModel):
@@ -259,11 +267,12 @@ def build_rule(scene_id: str, auto: AutoConfig, run: Any) -> Rule:
             )
             continue
         label = f"auto {describe_leg(t)}" + (f" for {t.for_minutes:g}min" if t.for_minutes else "")
+        vacancy = auto.vacancy_room is not None
         triggers.append(
             StateTrigger(
-                t.device, to=True, attr=t.attr, for_=t.for_minutes * 60 or None,
+                t.device, to=True, attr="occupied" if vacancy else t.attr, for_=t.for_minutes * 60 or None,
                 ignore_origins=frozenset({"auto:*"}),  # no scene -> scene chaining at all
-                norm=_predicate(t), label=label,
+                norm=_predicate(t), label=label, strict_hold=vacancy,
             )
         )
     c = auto.conditions

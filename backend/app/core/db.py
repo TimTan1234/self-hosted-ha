@@ -89,6 +89,11 @@ CREATE TABLE IF NOT EXISTS device_favorites (
     position INTEGER,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS filter_reminders (
+    alias TEXT PRIMARY KEY,
+    entity TEXT NOT NULL,
+    threshold INTEGER NOT NULL CHECK (threshold BETWEEN 0 AND 100)
+);
 CREATE TABLE IF NOT EXISTS kiosk_layouts (
     room TEXT PRIMARY KEY,
     layout TEXT NOT NULL,
@@ -474,6 +479,21 @@ class Database:
             )
         await self._c().commit()
 
+    async def load_filter_reminders(self) -> dict[str, tuple[str, int]]:
+        async with self._c().execute("SELECT alias, entity, threshold FROM filter_reminders") as cur:
+            return {r["alias"]: (r["entity"], r["threshold"]) for r in await cur.fetchall()}
+
+    async def set_filter_reminder(self, alias: str, entity: str, threshold: int | None) -> None:
+        if threshold is None:
+            await self._c().execute("DELETE FROM filter_reminders WHERE alias = ?", (alias,))
+        else:
+            await self._c().execute(
+                "INSERT INTO filter_reminders (alias, entity, threshold) VALUES (?, ?, ?)"
+                " ON CONFLICT(alias) DO UPDATE SET entity = excluded.entity, threshold = excluded.threshold",
+                (alias, entity, threshold),
+            )
+        await self._c().commit()
+
     async def load_device_favorites(self) -> dict[str, bool]:
         async with self._c().execute("SELECT alias, favorite FROM device_favorites") as cur:
             return {r["alias"]: bool(r["favorite"]) for r in await cur.fetchall()}
@@ -497,20 +517,26 @@ class Database:
             )
         await self._c().commit()
 
-    async def set_device_favorite_order(self, aliases: list[str]) -> None:
-        now = datetime.now(timezone.utc).isoformat()
-        try:
-            await self._c().execute("UPDATE device_favorites SET position = NULL")
-            for idx, alias in enumerate(aliases):
-                await self._c().execute(
-                    "INSERT INTO device_favorites (alias, favorite, position, updated_at) VALUES (?, 1, ?, ?)"
-                    " ON CONFLICT(alias) DO UPDATE SET favorite = 1, position = excluded.position, updated_at = excluded.updated_at",
-                    (alias, idx, now),
-                )
-            await self._c().commit()
-        except BaseException:
-            await self._c().rollback()
-            raise
+    async def set_device_favorite_order(self, aliases: list[str], removed: list[str] | None = None) -> None:
+        # One SQLite statement: another coroutine sharing the connection cannot commit a half-written order.
+        # A legacy reorder clears old positions without unpinning unspecified devices.
+        await self._c().execute(
+            """
+            WITH edits(alias, favorite, position) AS (
+                SELECT value, 1, key FROM json_each(?)
+                UNION ALL SELECT value, 0, NULL FROM json_each(?)
+            )
+            INSERT INTO device_favorites (alias, favorite, position, updated_at)
+            SELECT alias, favorite, position, ? FROM edits
+            UNION ALL
+            SELECT alias, favorite, NULL, updated_at FROM device_favorites
+            WHERE position IS NOT NULL AND alias NOT IN (SELECT alias FROM edits)
+            ON CONFLICT(alias) DO UPDATE SET favorite = excluded.favorite,
+                position = excluded.position, updated_at = excluded.updated_at
+            """,
+            (json.dumps(aliases), json.dumps(removed or []), datetime.now(timezone.utc).isoformat()),
+        )
+        await self._c().commit()
 
     async def load_kiosk_layouts(self) -> dict[str, dict[str, Any]]:
         async with self._c().execute("SELECT room, layout FROM kiosk_layouts") as cur:
@@ -599,7 +625,8 @@ class Database:
     async def delete_discovered_device(self, alias: str) -> None:
         """Delete the row and the device's name/display/room overrides in one transaction."""
         try:
-            for table in ("discovered_devices", "device_names", "device_display", "device_rooms", "device_favorites"):
+            for table in ("discovered_devices", "device_names", "device_display", "device_rooms",
+                          "device_favorites", "filter_reminders"):
                 await self._c().execute(f"DELETE FROM {table} WHERE alias = ?", (alias,))
             await self._c().commit()
         except BaseException:

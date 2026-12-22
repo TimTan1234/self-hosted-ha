@@ -9,6 +9,7 @@ import type {
   EventDevice,
   FanDevice,
   LightDevice,
+  MediaPlayerDevice,
   SensorDevice,
   SwitchDevice,
   VehicleDevice,
@@ -23,6 +24,7 @@ import EventTile from './EventTile.vue';
 import FanTile from './FanTile.vue';
 import GenericDeviceTile from './GenericDeviceTile.vue';
 import LightTile from './LightTile.vue';
+import MediaPlayerTile from './MediaPlayerTile.vue';
 import SensorTile from './SensorTile.vue';
 import SwitchTile from './SwitchTile.vue';
 import VehicleTile from './VehicleTile.vue';
@@ -110,6 +112,15 @@ provide(TILE_CHILD_SUMMARY_KEY, childSummary);
   <VehicleTile
     v-else-if="device.type === 'vehicle'"
     :device="device as VehicleDevice"
+    :context="context"
+    :force-pending="forcePending"
+    :force-offline="forceOffline"
+    :force-error="forceError"
+    @open="emit('open', $event)"
+  />
+  <MediaPlayerTile
+    v-else-if="device.type === 'media_player'"
+    :device="device as MediaPlayerDevice"
     :context="context"
     :force-pending="forcePending"
     :force-offline="forceOffline"

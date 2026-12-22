@@ -29,6 +29,7 @@ import type {
   Scene,
   SceneRunResponse,
   SceneUpsertPayload,
+  SensorDevice,
   ScheduleRunResponse,
   ScheduleRunScope,
   ScheduleUpsertPayload,
@@ -691,9 +692,16 @@ export function setDeviceFavorite(alias: string, favorite: boolean | null): Prom
   });
 }
 
-export function reorderFavoriteDevices(aliases: string[]): Promise<Device[]> {
-  return apiFetch<Device[]>('/api/devices/favorites/order', {
+export function setFilterReminder(alias: string, threshold: number | null, previous: number | null) {
+  return apiFetch<SensorDevice>(`/api/devices/${encodeURIComponent(alias)}/filter-reminder`, {
     method: 'PUT',
-    body: { aliases },
+    body: { threshold, previous },
+  });
+}
+
+export function saveSharedFavorites(aliases: string[], previous: string[]): Promise<Device[]> {
+  return apiFetch<Device[]>('/api/devices/favorites', {
+    method: 'PUT',
+    body: { aliases, previous },
   });
 }

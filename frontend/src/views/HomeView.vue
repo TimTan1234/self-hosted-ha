@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import HomeDeviceList from '@/components/controls/HomeDeviceList.vue';
+import { useHomeFavorites } from '@/composables/useHomeFavorites';
 import { homeDeviceRows } from '@/utils/homeDevices';
 import HouseholdReview from '@/components/HouseholdReview.vue';
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -158,17 +159,7 @@ const outdoorSensors = computed(() => {
   return { temp, humidity };
 });
 
-const favoriteDevices = computed(() => {
-  const list = filterVisibleGridDevices(
-    allDevices.value.filter((d) => d.favorite),
-    devicesStore.byAlias,
-  );
-  return [...list].sort((a, b) => {
-    const ao = typeof a.favorite_order === 'number' ? a.favorite_order : Number.MAX_SAFE_INTEGER;
-    const bo = typeof b.favorite_order === 'number' ? b.favorite_order : Number.MAX_SAFE_INTEGER;
-    return ao - bo;
-  });
-});
+const { favoriteDevices, localOrder, sharedOrder, saveLocalOrder } = useHomeFavorites();
 
 const unassignedDevices = computed(() =>
   filterVisibleGridDevices(
@@ -200,7 +191,7 @@ const visibleHomeDevices = computed(() => {
 });
 
 const deviceSectionTitle = computed(() => {
-  if (selectedRoomId.value === 'all') return '常用设备';
+  if (selectedRoomId.value === 'all') return localOrder.value === null ? '常用设备' : '本机常用设备';
   if (selectedRoomId.value === UNASSIGNED_ROOM_ID) return '未分配设备';
   return roomsStore.roomById(selectedRoomId.value)?.name ?? '房间设备';
 });
@@ -491,7 +482,8 @@ const roomSummaries = computed<Record<string, string>>(() => {
         </div>
         <p v-else-if="!allDevices.length" class="empty-note">中枢已连接，暂无设备快照</p>
         <p v-else-if="!visibleHomeDevices.length" class="empty-note">
-          {{ selectedRoomId === 'all' ? '暂无置顶常用设备，可从上方选择房间控制' : '该房间暂无设备' }}
+          {{ selectedRoomId !== 'all' ? '该房间暂无设备' : localOrder !== null
+            ? '本机暂无常用设备，点「编辑」添加或恢复家庭共享。' : '暂无置顶常用设备，可从上方选择房间控制' }}
         </p>
         <div v-else class="tile-grid">
           <template v-for="dev in visibleHomeDevices" :key="dev.alias">
@@ -554,7 +546,8 @@ const roomSummaries = computed<Record<string, string>>(() => {
     </RouterLink>
 
     <SceneEditorSheet v-if="sceneEditorOpen" v-model:open="sceneEditorOpen" />
-    <FavoritesEditorDialog v-if="favoritesEditorOpen" v-model:open="favoritesEditorOpen" />
+    <FavoritesEditorDialog v-if="favoritesEditorOpen" v-model:open="favoritesEditorOpen"
+      :local-order="localOrder" :shared-order="sharedOrder" :save-local-order="saveLocalOrder" />
   </div>
 </template>
 

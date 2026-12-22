@@ -11,6 +11,7 @@ import { useScenesStore } from '@/stores/scenes';
 import { useSchedulesStore } from '@/stores/schedules';
 import { useUiStore } from '@/stores/ui';
 import { householdTime } from '@/utils/upcoming';
+import { needsFilterChange } from '@/utils/householdTemplates';
 import MdiIcon from './MdiIcon.vue';
 import ScheduleReview from './ScheduleReview.vue';
 
@@ -43,7 +44,10 @@ watch(() => synced.value ? Object.values(devices.byAlias).filter(d => !d.availab
 onUnmounted(() => { for (const timer of waits.values()) clearTimeout(timer); });
 
 interface Failure { scene: string; name: string; run: number; alias: string }
-interface Issue { alias: string; name: string; offline: boolean; failures: Failure[]; timer?: Countdown }
+interface Issue {
+  alias: string; name: string; offline: boolean; failures: Failure[]; timer?: Countdown;
+  filter?: string;
+}
 const issues = computed(() => {
   const grouped = new Map<string, Issue>();
   function row(alias: string, fallback = '') {
@@ -64,6 +68,11 @@ const issues = computed(() => {
     const primary = d.parent && offline.value.has(d.parent) && ['sensor', 'event', 'binary_sensor'].includes(d.type)
       ? d.parent : alias;
     row(primary).offline = true;
+  }
+  for (const device of Object.values(devices.byAlias)) {
+    if (needsFilterChange(device)) {
+      row(device.alias).filter = `滤芯剩余 ${device.filter_level}%（提醒值 ${device.filter_threshold}%）`;
+    }
   }
   for (const scene of scenes.scenes) {
     const run = scene.last_run;
@@ -87,6 +96,7 @@ const overview = computed(() => {
   const list = [];
   const n = issues.value.filter(i => i.offline).length;
   if (n) list.push(n + ' 台离线');
+  if (issues.value.some(i => i.filter)) list.push('滤芯余量低');
   if (issues.value.some(i => i.failures.length)) list.push('场景未完成');
   if (issues.value.some(i => i.timer)) list.push('倒计时待核对');
   if (missed.value) list.push('定时待核对');
@@ -133,6 +143,12 @@ async function acknowledge(item: Failure | Countdown) {
           <span v-else-if="issue.name">{{ issue.name }}</span>
           <span v-if="issue.offline" class="warning">设备离线</span>
         </div>
+        <div v-if="issue.filter" class="check-row filter">
+          <span>{{ issue.filter }}</span>
+          <RouterLink :to="{ name: 'automations', query: { filter: issue.alias }, hash: '#household-templates' }">
+            调整提醒
+          </RouterLink>
+        </div>
         <div v-for="failure in issue.failures" :key="failure.scene" class="check-row">
           <RouterLink :to="{ name: 'scenes', hash: '#scene-' + failure.scene }">
             {{ failure.name }} · 未完成
@@ -147,7 +163,10 @@ async function acknowledge(item: Failure | Countdown) {
         </div>
       </li>
     </ul>
-    <p class="help">核对只会移除提醒，设备不会执行任何动作。</p>
+    <p v-if="missed || issues.some(i => i.timer || i.failures.length)" class="help">
+      核对只会移除提醒，设备不会执行任何动作。
+    </p>
+    <p v-if="issues.some(i => i.filter)" class="help">滤芯余量回升到提醒值以上后，提醒会自动消失。</p>
   </details>
 </template>
 
@@ -164,6 +183,7 @@ ul { padding: 0; margin: 0; list-style: none; }
 .issue { border-top: 1px solid var(--color-border); padding-block: 8px; overflow-wrap: anywhere; }
 .device-row, .check-row { display: flex; align-items: center; gap: 16px; justify-content: space-between; }
 .check-row + .check-row { margin-top: 8px; }
+.filter a { flex-shrink: 0; }
 .warning { color: var(--color-warn); flex-shrink: 0; }
 a { display: inline-flex; align-items: center; min-height: var(--touch-min); color: var(--color-accent-text);
   text-decoration: underline; text-underline-offset: .25em; }

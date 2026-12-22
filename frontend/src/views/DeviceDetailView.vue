@@ -18,6 +18,7 @@ import type {
   EventDevice,
   FanDevice,
   LightDevice,
+  MediaPlayerDevice,
   SensorDevice,
   SwitchDevice,
   VehicleDevice,
@@ -34,6 +35,7 @@ import EventDetailPanel from '@/components/details/EventDetailPanel.vue';
 import FanDetailPanel from '@/components/details/FanDetailPanel.vue';
 import GenericDetailPanel from '@/components/details/GenericDetailPanel.vue';
 import LightDetailPanel from '@/components/details/LightDetailPanel.vue';
+import MediaPlayerDetailPanel from '@/components/details/MediaPlayerDetailPanel.vue';
 import SensorDetailPanel from '@/components/details/SensorDetailPanel.vue';
 import SwitchDetailPanel from '@/components/details/SwitchDetailPanel.vue';
 import VehicleDetailPanel from '@/components/details/VehicleDetailPanel.vue';
@@ -302,6 +304,12 @@ function goBack(): void {
       <VehicleDetailPanel
         v-else-if="device.type === 'vehicle'"
         :device="device as VehicleDevice"
+        :offline="isOffline"
+      />
+      <MediaPlayerDetailPanel
+        v-else-if="device.type === 'media_player'"
+        :key="device.alias"
+        :device="device as MediaPlayerDevice"
         :offline="isOffline"
       />
       <SensorDetailPanel

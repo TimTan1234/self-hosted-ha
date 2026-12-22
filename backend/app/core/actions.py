@@ -85,12 +85,32 @@ def expected_state(action: str, params: dict[str, Any], before: Any = None) -> d
         expected["mode"] = params.get("mode")
     elif action == "set_target_temp":
         expected["target_temp"] = params.get("temperature")
+    elif action in ("play", "pause"):
+        expected["state"] = "playing" if action == "play" else "paused"
+    elif action == "set_volume" and isinstance(params.get("volume"), (int, float)):
+        expected["volume"] = round(params["volume"])
     for field in ("brightness", "percentage"):
         if action in ("turn_on", f"set_{field}") and field in params:
             expected["on"] = params[field] != 0
             if params[field]:
                 expected[field] = params[field]
     return expected
+
+
+def matches_expected(
+    action: str, expected: dict[str, Any], state: dict[str, Any], *, skip_unknown_volume: bool = False
+) -> bool:
+    """Whether an available device's reading satisfies ``expected_state``."""
+    if action == "play":
+        return state.get("state") in ("playing", "buffering")
+    if action == "pause":
+        return state.get("state") not in (None, "unknown", "unavailable", "playing", "buffering")
+    if action == "set_volume" and "volume" in expected:
+        volume = state.get("volume")
+        if volume is None:
+            return skip_unknown_volume
+        return abs(volume - expected["volume"]) <= 2
+    return all(state.get(k) == v for k, v in expected.items())
 
 
 def action_failures(results: list[ActionResult]) -> str | None:
@@ -319,7 +339,7 @@ class ActionService:
 
         def matches() -> bool:
             state = self.store.device_state(alias) or {}
-            return bool(state.get("available")) and all(state.get(k) == v for k, v in expected.items())
+            return bool(state.get("available")) and matches_expected(action, expected, state, skip_unknown_volume=True)
 
         if matches():
             return True

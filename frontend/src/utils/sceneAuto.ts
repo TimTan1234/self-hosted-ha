@@ -127,7 +127,7 @@ export function getTriggerFieldsForDevice(device: Device | undefined): TriggerFi
           fieldKey: 'active',
           label: '感应状态',
           valueKind: 'bool',
-          stateOptions: binarySensorStateOptions(b.device_class),
+          stateOptions: binarySensorStateOptions(b.occupied != null ? 'occupancy' : b.device_class),
         },
       ];
     }

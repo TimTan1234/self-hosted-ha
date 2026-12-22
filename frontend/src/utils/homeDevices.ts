@@ -7,6 +7,7 @@ export function homeDeviceState(device: Device, reliable: boolean): PowerState {
   if (['light', 'switch', 'fan'].includes(device.type)) {
     return 'on' in device && typeof device.on === 'boolean' ? (device.on ? 'on' : 'off') : 'unknown';
   }
+  if (device.type === 'media_player') return isControllableActive(device) ? 'on' : 'read';
   if (device.type === 'climate') return 'mode' in device && device.mode
     ? (isControllableActive(device) ? 'on' : 'off') : 'unknown';
   return 'read';

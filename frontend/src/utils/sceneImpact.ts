@@ -11,6 +11,13 @@ export function sceneImpact(item: SceneAction, device: Device | undefined, ready
   else if (action === 'set_target_temp') check.target_temp = params.temperature;
   else if (action === 'set_position') check.position = params.position;
   else if (action === 'set_volume') check.volume = params.volume;
+  else if (action === 'play' || action === 'pause') {
+    const current = state.state;
+    if (!current || current === 'unknown' || current === 'unavailable') return '无法确认';
+    const playing = current === 'playing' || current === 'buffering';
+    if (playing !== (action === 'play')) return '将改变';
+    return Object.keys(params).length ? '无法确认' : '已符合';
+  }
   for (const key of ['brightness', 'percentage']) {
     if ((action === 'turn_on' || action === 'set_' + key) && key in params) {
       check.on = params[key] !== 0;

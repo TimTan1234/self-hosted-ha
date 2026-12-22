@@ -18,7 +18,7 @@ from app.core.capabilities import ACCEPTED_PARAMS, FORBIDDEN_SCENE_ACTIONS, Acti
 from app.core.db import Database, log_activity_bounded
 from app.core.event_bus import EventBus
 from app.core.mapper import DeviceMapper, SceneConfig
-from app.core.actions import action_failures, expected_state
+from app.core.actions import action_failures, expected_state, matches_expected
 from app.core.revisions import fingerprint, scene_outcome, scene_version
 from app.core.scene_auto import AutoConfig, AutoStatus, build_rule, validate_auto
 
@@ -218,6 +218,38 @@ class SceneService:
         except Exception:  # noqa: BLE001
             log.exception("could not register auto-run of scene %s", scene_id)
 
+    def _check_vacancy(self, scene: SceneConfig, *, firing: bool = False, live: bool = True) -> None:
+        """Keep the reviewed room and sensor binding even if devices move after saving."""
+        auto = scene.auto
+        if auto is None or auto.vacancy_room is None:
+            return
+        if self.engine is None:
+            raise InvalidInput("中控未启用自动化，暂时无法使用无人关灯")
+        room = auto.vacancy_room
+        if len(auto.triggers) != 1:
+            raise InvalidInput("无人关灯只支持一个人体存在传感器")
+        trigger = auto.triggers[0]
+        if (trigger.kind != "state" or trigger.to is not False or trigger.attr not in (None, "active", "occupied")
+                or type(trigger.for_minutes) is not int or not 1 <= trigger.for_minutes <= 1440):
+            raise InvalidInput("无人关灯需连续无人 1 到 1440 个整分钟")
+        sensor = self.mapper.get(trigger.device)
+        if (not room or not sensor or sensor.type != "binary_sensor" or self.mapper.room_of(trigger.device) != room
+                or (live and (not self.store.is_connected(sensor.entity)
+                              or (self.store.device_state(trigger.device) or {}).get("occupied") is None))):
+            raise InvalidInput("请核对房间并选择在线的人体存在传感器")
+        targets = set()
+        for action in scene.actions:
+            cfg = self.mapper.get(action.device)
+            if (not cfg or cfg.type != "light" or self.mapper.room_of(action.device) != room
+                    or action.action != "turn_off" or action.params or cfg.entity in targets):
+                raise InvalidInput("无人关灯只能关闭所选房间的灯，请重新核对设备")
+            targets.add(cfg.entity)
+        if not firing and any(
+            other.id != scene.id and other.auto and other.auto.vacancy_room is not None
+            and any(t.device == trigger.device for t in other.auto.triggers) for other in self.scenes
+        ):
+            raise Conflict("这个传感器已设无人关灯，请编辑已有场景")
+
     async def _run_auto(self, scene_id: str, rev: int, trigger: str) -> None:
         """Rule body: run the scene as origin ``auto:<id>``. Never raises. A fire of a replaced rule is dropped."""
         scene = next((s for s in self.scenes if s.id == scene_id), None)
@@ -227,11 +259,17 @@ class SceneService:
         error: str | None = None
         results: list[Any] = []
         try:
+            if scene.auto.vacancy_room is not None:
+                self._check_vacancy(scene, firing=True)
+                if self.store.device_state(scene.auto.triggers[0].device)["occupied"] is not False:
+                    return  # somebody returned between timer expiry and dispatch
             actions = self.engine.actions
             results = await asyncio.gather(
                 *(actions.execute_guarded(a.device, a.action, a.params, source=origin) for a in scene.actions)
             )
             error = action_failures(results)
+        except InvalidInput as exc:
+            error = str(exc)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -336,8 +374,9 @@ class SceneService:
                 action = actions[0]
                 expected = expected_state(action.action, action.params)
                 # Relative actions and parameters we cannot verify still need a person.
-                if (not expected or set(action.params) - {"brightness", "percentage", "mode", "temperature"}
-                        or any(v is None or state.get(k) != v for k, v in expected.items())):
+                if (not expected or set(action.params) - {"brightness", "percentage", "mode", "temperature", "volume"}
+                        or any(v is None for v in expected.values())
+                        or not matches_expected(action.action, expected, state)):
                     return
             reviewed = [*last.get("reviewed", []), alias]
             await self.db.set_meta("scene_review:" + sid, json.dumps({"id": run_id, "aliases": reviewed}))
@@ -400,6 +439,7 @@ class SceneService:
                 sid = slugify(name, ids, "scene")
             order = body.order if body.order is not None else max((s.order for s in self.scenes), default=-1) + 1
             scene = SceneConfig(id=sid, name=name, icon=body.icon, actions=actions, order=order, auto=body.auto)
+            self._check_vacancy(scene)
             await self.db.save_scene(scene.model_dump(exclude={"auto_status"}))
             self._set([*self.scenes, scene])
             self._bump(sid)
@@ -422,11 +462,19 @@ class SceneService:
             order = body.order if body.order is not None else old.order
             keep = "auto" not in body.model_fields_set  # PUT without an auto key keeps it; "auto": null clears it
             auto = old.auto if keep else body.auto
+            if auto and old.auto and old.auto.vacancy_room is not None:
+                # Older editors can change the wait without knowing this field. Clearing auto
+                # explicitly is the way to turn the template back into a manual scene.
+                auto = auto.model_copy(update={"vacancy_room": old.auto.vacancy_room})
             scene = SceneConfig(
                 id=scene_id, name=name, icon=body.icon, actions=actions, order=order, auto=auto,
                 auto_status=old.auto_status if auto is not None else None,
             )
             changed = (auto.model_dump() if auto else None) != (old.auto.model_dump() if old.auto else None)
+            # An offline sensor must not block renaming the scene or turning its auto-run off.
+            self._check_vacancy(scene, live=bool(auto and auto.enabled) and (changed or scene.actions != old.actions))
+            if auto and auto.vacancy_room is not None and scene.actions != old.actions:
+                changed = True  # never apply a pending timer to newly selected lights
             await self._replace(scene, changed)
         await self._changed(user, "update", scene)
         return self._view(scene)
@@ -450,6 +498,7 @@ class SceneService:
             scene = old.model_copy(update={"auto": old.auto.model_copy(update={"enabled": enabled})})
             if enabled:
                 self._check(SceneBody.model_validate(scene.model_dump()))
+                self._check_vacancy(scene)
             await self._replace(scene, True)
         await self._changed(user, "update", scene)
         return self._view(scene)

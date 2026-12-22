@@ -509,10 +509,11 @@ class BinarySensorCapability(Capability):
     domains = ("binary_sensor",)
 
     def empty(self):
-        return {"active": False, "device_class": None}
+        return {"active": False, "device_class": None, "occupied": None}
 
     def state(self, raw, options):
-        return {"active": raw.state == "on", "device_class": raw.attributes.get("device_class")}
+        # The mapper sets occupied only for known presence sources with a valid on/off state.
+        return {"active": raw.state == "on", "device_class": raw.attributes.get("device_class"), "occupied": None}
 
 
 class EventCapability(Capability):
@@ -544,36 +545,32 @@ class EventCapability(Capability):
 class MediaPlayerCapability(Capability):
     type = "media_player"
     domains = ("media_player",)
-    actions = ("play_pause", "set_volume")
+    actions = ("play", "pause", "set_volume", "play_pause")
     continuous = frozenset({"set_volume"})
 
     def actions_for(self, raw, options):
-        feats = _features(raw)
-        if feats is None:
-            return self.actions
-        return tuple(
-            a
-            for a in self.actions
-            if not (a == "play_pause" and not feats & (MEDIA_PAUSE | MEDIA_PLAY))
-            and not (a == "set_volume" and not feats & MEDIA_VOLUME_SET)
-        )
+        return _filter(self.actions, raw, {
+            "play": MEDIA_PLAY, "pause": MEDIA_PAUSE, "set_volume": MEDIA_VOLUME_SET,
+            "play_pause": MEDIA_PAUSE | MEDIA_PLAY,
+        })
 
     def empty(self):
         return {"playing": False, "volume": None, "title": None, "state": None}
 
     def state(self, raw, options):
         vol = raw.attributes.get("volume_level")
+        title = raw.attributes.get("media_title")
         return {
             "playing": raw.state == "playing",
-            "volume": round(vol * 100) if isinstance(vol, (int, float)) else None,
-            "title": raw.attributes.get("media_title"),
+            "volume": round(vol * 100) if type(vol) in (int, float) and 0 <= vol <= 1 else None,
+            "title": title if isinstance(title, str) else None,
             "state": raw.state,
         }
 
     def build_call(self, action, params, entity_id, options, raw=None):
         self._check(action)
-        if action == "play_pause":
-            return ServiceCall("media_player", "media_play_pause", {})
+        if action in ("play", "pause", "play_pause"):
+            return ServiceCall("media_player", f"media_{action}", {})
         return ServiceCall(
             "media_player", "volume_set", {"volume_level": _num(params, "volume", 0, 100) / 100}
         )

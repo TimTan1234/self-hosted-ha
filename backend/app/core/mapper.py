@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -20,6 +21,20 @@ log = logging.getLogger(__name__)
 
 
 FEYREE_TYPES = frozenset({"ev_charger", "vehicle"})
+
+
+def _filter_level(raw: "EntityState | None", state: dict[str, Any], label: str) -> float | None:
+    """Use the unrounded percentage. Invalid or elapsed-life readings must not raise a low alert."""
+    if (not raw or not state["available"] or state["unit"] != "%"
+            or state["device_class"] in ("battery", "humidity", "moisture")
+            or re.search(r"used|consumed|usage|humidity|battery|已用|已使用|消耗|湿度|电量", label)):
+        return None
+    try:
+        value = float(raw.state)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if 0 <= value <= 100 else None
+
 
 #: values a device can be *displayed as* (display only: type/actions never change)
 DISPLAY_AS = ("light", "fan", "plug", "switch", "purifier", "heater", "tv", "speaker")
@@ -111,6 +126,7 @@ class DeviceMapper:
         self._room_overrides: dict[str, str] = {}  # user room moves (persisted by the db layer)
         self._favorite_overrides: dict[str, bool] = {}  # user favorite pins (persisted by the db layer)
         self._favorite_order: dict[str, int] = {}  # user favorite sort positions (persisted by the db layer)
+        self._filter_reminders: dict[str, int] = {}
         room_ids = {r.id for r in self._rooms}
         if len(room_ids) != len(self._rooms):
             raise ConfigError("duplicate room ids in devices.yaml")
@@ -181,6 +197,7 @@ class DeviceMapper:
             self._room_overrides,
             self._favorite_overrides,
             self._favorite_order,
+            self._filter_reminders,
         ):
             overrides.pop(alias, None)
 
@@ -291,6 +308,14 @@ class DeviceMapper:
     def set_favorite_order(self, order: dict[str, int]) -> None:
         self._favorite_order = {a: int(pos) for a, pos in order.items() if a in self._devices}
 
+    def set_filter_reminder(self, alias: str, entity: str, threshold: int | None) -> None:
+        cfg = self.get(alias)
+        if cfg and cfg.type == "sensor" and cfg.entity == entity:
+            if threshold is None:
+                self._filter_reminders.pop(alias, None)
+            else:
+                self._filter_reminders[alias] = threshold
+
     def default_name(self, alias: str, raw: "EntityState | None") -> str:
         """devices.yaml name > HA friendly_name (not for feyree) > alias."""
         cfg = self._devices[alias]
@@ -309,6 +334,18 @@ class DeviceMapper:
         cap = get_capability(cfg.type)
         icon = raw.attributes.get("icon") if raw is not None else None
         default_name = self.default_name(alias, raw)
+        state = build_state(cfg.type, raw, cfg.options)
+        if cfg.type == "sensor":
+            label = f"{alias} {cfg.entity} {default_name}".lower()
+            if alias in self._filter_reminders or re.search(r"filter|滤芯|滤网|濾芯|濾網", label):
+                state.update(filter_level=_filter_level(raw, state, label), filter_threshold=self._filter_reminders.get(alias))
+        elif cfg.type == "binary_sensor" and raw and raw.state in ("on", "off"):
+            # Presence sensors can detect a seated person. Motion-only sensors cannot.
+            kind = state["device_class"]
+            if kind in ("occupancy", "presence") or (
+                not kind and re.search(r"(?:^|[._ ])(?:occupancy|presence)(?:$|[._ ])", f"{alias} {cfg.entity}")
+            ):
+                state["occupied"] = state["active"]
         return {
             "alias": alias,
             "name": self._name_overrides.get(alias, default_name),
@@ -329,7 +366,7 @@ class DeviceMapper:
             "icon": icon,
             "options": cfg.options,
             "actions": list(cap.actions_for(raw, cfg.options)),
-            **build_state(cfg.type, raw, cfg.options),
+            **state,
         }
 
 

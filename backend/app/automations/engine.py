@@ -741,9 +741,11 @@ class AutomationEngine:
         sync = bool(p.get("sync"))  # (re)subscribe snapshot: never fires, may start/resume a for_ timer
         if aliases and new_raw is None:  # entity removed: pending for_ timers are void
             for alias in aliases:
-                for rt, idx, _ in self._state_index.get(alias, ()):
+                for rt, idx, trig in self._state_index.get(alias, ()):
                     if runtimes is not None and not any(candidate is rt for candidate in runtimes):
                         continue
+                    if trig.strict_hold:
+                        self._preds.pop((rt.rule.name, idx), None)
                     self._expired.discard((rt.rule.name, idx))
                     timer = self._timers.pop((rt.rule.name, idx), None)
                     if timer is not None:
@@ -771,12 +773,17 @@ class AutomationEngine:
     def _on_norm_trigger(self, rt, idx, trig, entity_id, old_s, new_s, p, sync) -> None:
         """Scene auto triggers: fire when the predicate goes False -> True across real values.
 
-        Unavailable / indeterminate values (``norm`` returns None) change nothing (neither the remembered predicate
-        nor a pending hold). A snapshot with an unchanged predicate keeps/re-arms nothing."""
+        Normally an indeterminate value preserves a pending hold. A strict hold requires a new
+        observed transition after a gap, even if a reconnect snapshot has the same value."""
         key = (rt.rule.name, idx)
-        if not new_s.get("available"):
+        new_p = trigger_value(trig, new_s) if new_s.get("available") else None
+        if trig.strict_hold and (sync or new_p is None or trigger_value(trig, old_s) is None):
+            self._preds.pop(key, None)
+            self._expired.discard(key)
+            timer = self._timers.pop(key, None)
+            if timer is not None:
+                timer.cancel()
             return
-        new_p = trig.norm(compared_value(new_s, trig.attr))
         if new_p is None:
             return
         prev = self._preds.get(key)
@@ -893,8 +900,9 @@ class AutomationEngine:
 
     def _after_for(self, key, rt: RuleRuntime, trig: StateTrigger, summary: str, event: StateEvent) -> None:
         self._timers.pop(key, None)
-        if not self.store.is_connected(event.entity_id):  # owning driver blind: remember, its next snapshot decides
-            self._expired.add(key)
+        if not self.store.is_connected(event.entity_id):
+            if not trig.strict_hold:  # only ordinary holds can be resumed by the next snapshot
+                self._expired.add(key)
             return
         cur = self.store.device_state(trig.alias) or {}
         if not cur.get("available") or not matches(trig.to, trigger_value(trig, cur)):

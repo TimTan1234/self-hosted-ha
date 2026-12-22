@@ -121,6 +121,7 @@ class StateTrigger:
     norm: Callable[[Any], Any] | None = None
     label: str | None = None  # summary override
     event_type: str | None = None  # kind "event": only this event type fires (None = any)
+    strict_hold: bool = False  # require a live transition and uninterrupted readings
 
     def summary(self) -> str:
         if self.label:

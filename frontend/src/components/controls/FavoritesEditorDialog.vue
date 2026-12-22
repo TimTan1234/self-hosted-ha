@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { mdiArrowDown, mdiArrowUp, mdiClose, mdiDragVertical } from '@mdi/js';
+import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/vue/radio';
+import { Input } from '@ui-sdk/vue/input';
 import {
   Dialog,
   DialogBackdrop,
@@ -12,36 +14,60 @@ import {
 import type { Device } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useDevicesStore } from '@/stores/devices';
+import { useConnectionStore } from '@/stores/connection';
 import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
 import { filterVisibleGridDevices } from '@/utils/deviceGroups';
 import { resolveDeviceIcon } from '@/utils/deviceMeta';
 
 const open = defineModel<boolean>('open', { default: false });
+const props = defineProps<{
+  localOrder: string[] | null;
+  sharedOrder: string[];
+  saveLocalOrder: (order: string[] | null) => void;
+}>();
 
 const devicesStore = useDevicesStore();
+const connection = useConnectionStore();
 const roomsStore = useRoomsStore();
 const ui = useUiStore();
 
-const draftOrder = ref<string[]>([]);
-const initialOrder = ref<string[]>([]);
+const scope = ref('shared');
+const initialLocal = ref<string[] | null>(null);
+const initialShared = ref<string[]>([]);
+const localDraft = ref<string[]>([]);
+const sharedDraft = ref<string[]>([]);
+const personal = computed(() => scope.value === 'local');
+const restoring = computed(() => !personal.value && initialLocal.value !== null);
 const dragIndex = ref<number | null>(null);
 const dragOverIndex = ref<number | null>(null);
 const saving = ref(false);
 const errorText = ref('');
+const search = ref('');
+const query = computed(() => search.value.trim().toLocaleLowerCase());
 
 const candidateDevices = computed(() =>
   filterVisibleGridDevices(Object.values(devicesStore.byAlias), devicesStore.byAlias),
 );
 
 const candidateByAlias = computed(() => {
-  const map: Record<string, Device> = {};
+  const map: Record<string, Device> = Object.create(null);
   for (const d of candidateDevices.value) {
     map[d.alias] = d;
   }
   return map;
 });
 
+const draftOrder = computed({
+  get() {
+    const order = personal.value ? localDraft.value : restoring.value ? props.sharedOrder : sharedDraft.value;
+    return order.filter(alias => candidateByAlias.value[alias]);
+  },
+  set(order: string[]) {
+    if (personal.value) localDraft.value = order;
+    else sharedDraft.value = order;
+  },
+});
 const draftSelectedSet = computed(() => new Set(draftOrder.value));
 
 const orderedSelectedDevices = computed(() =>
@@ -54,6 +80,8 @@ const groupedDevices = computed(() => {
   const byRoom = new Map<string, Device[]>();
   for (const dev of candidateDevices.value) {
     const key = dev.room || '__unassigned__';
+    if (query.value && ![dev.name, roomsStore.roomById(key)?.name ?? '未分配']
+      .some(label => label.toLocaleLowerCase().includes(query.value))) continue;
     const list = byRoom.get(key) ?? [];
     list.push(dev);
     byRoom.set(key, list);
@@ -85,19 +113,20 @@ watch(
     errorText.value = '';
     dragIndex.value = null;
     dragOverIndex.value = null;
-    const sorted = [...candidateDevices.value]
-      .filter((d) => d.favorite)
-      .sort((a, b) => {
-        const ao = typeof a.favorite_order === 'number' ? a.favorite_order : Number.MAX_SAFE_INTEGER;
-        const bo = typeof b.favorite_order === 'number' ? b.favorite_order : Number.MAX_SAFE_INTEGER;
-        return ao - bo;
-      })
-      .map((d) => d.alias);
-    draftOrder.value = sorted;
-    initialOrder.value = [...sorted];
+    scope.value = props.localOrder === null ? 'shared' : 'local';
+    initialLocal.value = props.localOrder;
+    initialShared.value = [...props.sharedOrder];
+    sharedDraft.value = [...props.sharedOrder];
+    localDraft.value = [...(props.localOrder ?? props.sharedOrder)];
   },
   { immediate: true },
 );
+
+watch(scope, () => {
+  errorText.value = '';
+  search.value = '';
+  onDragEnd();
+});
 
 function toggleAlias(alias: string): void {
   if (draftSelectedSet.value.has(alias)) {
@@ -146,27 +175,35 @@ function onDragEnd(): void {
   dragOverIndex.value = null;
 }
 
-const hasOrderOrSelectionChanged = computed(() => {
-  if (draftOrder.value.length !== initialOrder.value.length) return true;
-  return draftOrder.value.some((alias, idx) => alias !== initialOrder.value[idx]);
-});
+function sameOrder(a: string[] | null, b: string[] | null) {
+  return a === b || (a && b && a.length === b.length && a.every((item, i) => item === b[i]));
+}
 
 async function handleSave(): Promise<void> {
   if (saving.value) return;
-  if (!hasOrderOrSelectionChanged.value) {
-    open.value = false;
-    return;
-  }
-
   saving.value = true;
   errorText.value = '';
   try {
-    const nextSet = draftSelectedSet.value;
-    const removed = initialOrder.value.filter((alias) => !nextSet.has(alias));
-    if (removed.length > 0) {
-      await Promise.all(removed.map((alias) => devicesStore.setDeviceFavorite(alias, false)));
+    if (!sameOrder(initialLocal.value, props.localOrder)) {
+      throw new Error('本机常用设备已在其他页面更改，请关闭后重新编辑。');
     }
-    await devicesStore.reorderFavoriteDevices(draftOrder.value);
+    if (personal.value || restoring.value) {
+      props.saveLocalOrder(personal.value ? draftOrder.value : null);
+      ui.pushToast(personal.value ? '已保存本机常用设备' : '已恢复家庭共享', 'success');
+      open.value = false;
+      return;
+    }
+    if (sameOrder(initialShared.value, draftOrder.value)) {
+      open.value = false;
+      return;
+    }
+    if (connection.awaitingSnapshot || connection.usingCachedSnapshot) {
+      throw new Error('等待中控重新连接后再保存家庭共享。');
+    }
+    if (!sameOrder(initialShared.value, props.sharedOrder)) {
+      throw new Error('家庭常用设备已变化，请关闭后重新编辑。');
+    }
+    await devicesStore.saveSharedFavorites(draftOrder.value, initialShared.value);
     open.value = false;
     ui.pushToast('已更新常用设备与排序', 'success');
   } catch (err) {
@@ -185,7 +222,8 @@ async function handleSave(): Promise<void> {
         <div>
           <DialogTitle id="fav-editor-title" class="fav-title">编辑常用设备</DialogTitle>
           <DialogDescription class="fav-desc tabular-nums">
-            已选 {{ draftOrder.length }} 台，所有终端同步
+            {{ personal ? '只保存在这个浏览器，退出登录后清除。'
+              : restoring ? '恢复后清除本机列表，跟随家人最新的选择。' : '修改会同步到使用家庭共享的首页。' }}
           </DialogDescription>
         </div>
         <DialogClose class="fav-close" aria-label="关闭">
@@ -193,9 +231,20 @@ async function handleSave(): Promise<void> {
         </DialogClose>
       </header>
 
+      <RadioGroup v-model:value="scope" class="fav-scope" aria-label="常用设备范围" :disabled="saving">
+        <label v-for="item in [{ id: 'shared', name: '家庭共享' }, { id: 'local', name: '仅本机' }]" :key="item.id">
+          <Radio :value="item.id"><RadioIndicator /></Radio>
+          {{ item.name }}
+        </label>
+      </RadioGroup>
+
       <div class="fav-body">
-        <section v-if="orderedSelectedDevices.length" class="fav-order-section" aria-label="常用设备排序">
-          <h3 class="fav-room-title">已选设备</h3>
+        <div v-if="!restoring" class="fav-search" role="search" aria-label="常用设备">
+          <Input type="search" v-model="search" aria-label="按设备或房间查找" placeholder="按设备或房间查找" />
+          <button v-if="query" type="button" class="ghost-btn" @click="search = ''">清除</button>
+        </div>
+        <section v-if="!query && orderedSelectedDevices.length" class="fav-order-section" aria-label="常用设备排序">
+          <h3 class="fav-room-title">{{ restoring ? '家庭共享' : '已选设备' }} · {{ orderedSelectedDevices.length }} 台</h3>
           <ul class="order-list">
             <li
               v-for="(dev, idx) in orderedSelectedDevices"
@@ -203,13 +252,13 @@ async function handleSave(): Promise<void> {
               class="order-row"
               :data-dragging="dragIndex === idx || undefined"
               :data-drag-over="dragOverIndex === idx || undefined"
-              :draggable="!saving"
+              :draggable="!saving && !restoring"
               @dragstart="onDragStart(idx, $event)"
               @dragover.prevent="onDragOver(idx)"
               @drop.prevent="onDrop(idx)"
               @dragend="onDragEnd"
             >
-              <span class="drag-handle" aria-hidden="true">
+              <span v-if="!restoring" class="drag-handle" aria-hidden="true">
                 <MdiIcon :path="mdiDragVertical" :size="18" />
               </span>
               <span class="fav-icon is-active" aria-hidden="true">
@@ -218,8 +267,10 @@ async function handleSave(): Promise<void> {
                   :size="17"
                 />
               </span>
-              <span class="fav-name">{{ dev.name }}</span>
-              <div class="order-tools">
+              <span class="fav-name">{{ dev.name }}
+                <small>{{ roomsStore.roomById(dev.room)?.name ?? '未分配' }}</small>
+              </span>
+              <div v-if="!restoring" class="order-tools">
                 <button
                   type="button"
                   class="order-btn"
@@ -252,10 +303,11 @@ async function handleSave(): Promise<void> {
           </ul>
         </section>
 
-        <p v-if="!groupedDevices.length" class="fav-empty">暂无可选择的设备</p>
+        <p v-if="restoring && !orderedSelectedDevices.length" class="fav-empty">家人还没有添加常用设备。</p>
+        <p v-else-if="!groupedDevices.length" class="fav-empty" role="status">{{ query ? '没找到匹配的设备，试试房间名。' : '暂无可选择的设备' }}</p>
 
         <section
-          v-for="group in groupedDevices"
+          v-for="group in restoring ? [] : groupedDevices"
           :key="group.roomId"
           class="fav-room-group"
         >
@@ -290,7 +342,7 @@ async function handleSave(): Promise<void> {
           取消
         </button>
         <button type="button" class="primary-btn" :disabled="saving" @click="handleSave">
-          <span>{{ saving ? '保存中…' : '保存' }}</span>
+          <span>{{ saving ? '保存中…' : restoring ? '恢复家庭共享' : personal ? '保存到本机' : '保存到家庭共享' }}</span>
         </button>
       </footer>
     </DialogContent>
@@ -361,8 +413,8 @@ async function handleSave(): Promise<void> {
 .fav-close {
   display: inline-grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   border: none;
   border-radius: 50%;
   background: var(--color-bg-subtle);
@@ -370,10 +422,77 @@ async function handleSave(): Promise<void> {
   flex-shrink: 0;
 }
 
+.fav-scope {
+  display: flex;
+  background: var(--color-bg-subtle);
+  border-radius: var(--radius-md);
+  padding: 4px;
+}
+
+.fav-scope label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-height: var(--touch-min);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+
+.fav-scope label:has([data-checked]) {
+  background: var(--color-surface);
+  font-weight: 600;
+}
+
+.fav-scope :deep([data-slot="radio"]) {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--color-ink-muted);
+  background: transparent;
+}
+
+.fav-scope :deep([data-slot="radio-indicator"]) {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-accent-text);
+}
+
+.fav-search {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.fav-search input {
+  min-width: 0;
+  flex: 1;
+  min-height: var(--touch-min);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+  padding-inline: var(--space-3);
+  font-size: 1rem;
+}
+.fav-search input::placeholder { color: var(--color-ink-muted); opacity: 1; }
+
+.fav-name small {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-ink-muted);
+}
+
 .fav-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -438,13 +557,17 @@ async function handleSave(): Promise<void> {
 .order-btn {
   display: inline-grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--touch-min);
+  height: var(--touch-min);
   padding: 0;
   border-radius: 8px;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-ink-muted);
+}
+
+@media (max-width: 420px) {
+  .order-row .fav-icon, .drag-handle { display: none; }
 }
 
 .order-btn:hover:not(:disabled) {

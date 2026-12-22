@@ -10,11 +10,13 @@ import type {
   KioskReading,
   KioskScreensaverConfig,
   LightDevice,
+  MediaPlayerDevice,
   ScheduleTarget,
   SensorDevice,
   VehicleDevice,
   WeeklySchedule,
 } from '@/api/types';
+import { mediaStatus, mediaVolume } from './media';
 import { kelvinToRgb, mixRgb } from './colorTemp';
 import {
   effectiveDisplayType,
@@ -610,6 +612,16 @@ export function formatKioskTilePresentation(
 
   if (offline) {
     return { pill: '离线', subtitle: '设备离线', progressPct: null, canQuickToggle };
+  }
+  if (device.type === 'media_player') {
+    const player = device as MediaPlayerDevice;
+    const volume = mediaVolume(player);
+    return {
+      pill: pending ? '同步中' : mediaStatus(player),
+      subtitle: pending ? '等待设备回报' : volume === null ? '查看详情' : '音量 ' + volume + '%',
+      progressPct: pending ? null : volume,
+      canQuickToggle: false,
+    };
   }
   if (pending) {
     return {

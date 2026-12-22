@@ -1,6 +1,6 @@
 # 家庭中控功能开发计划
 
-2026-12-21 · 适用 2～3 人共用的家庭。**F1～F6 共 19 项已通过隔离验收，首版范围冻结。** [总验收记录](#首版隔离总验收)已更新。NAS 尚未上线，下一步是[升级计划](UPGRADE_PLAN.md)中 5 项家庭现场验收。
+2026-12-22 · **首版已在真机部署，用户反馈初用正常。** F1～F6 共 19 项已通过[首版隔离验收](#首版隔离总验收)。按用户选择，[P3、P4、P5](#家庭功能第二批) 已通过隔离验收，尚未部署。[真机试用](#真机试用计划)与开发分开记录，[升级计划](UPGRADE_PLAN.md)里的 5 项现场检查按实际结果分别勾选。
 
 首版围绕四个日常问题展开。家里还有什么开着？点这个场景会影响哪个房间？今晚能不能临时改一次？没按预期执行时去哪里看？
 
@@ -125,12 +125,92 @@
 - 「睡觉」涉及 3 个房间的 11 路灯。1 路离线，模拟 HA 收到其余 10 路各一次关灯指令。卧室风扇和电脑插座未收到指令。
 - 使用 `scripts/backup.py` 创建归档，解压到另一目录后启动。使用者、共用墙板、未完成记录、倒计时和跳过日期均保留。恢复时无重复动作，22:00 只关一次风扇，次日跳过的任务未执行。
 
-**上线前边界**　四个临时镜像标签已清理，复测时使用新构建的镜像名。未部署、未接入真实家庭设备。下一步先核对 NAS 挂载和数据清单，再验证每日备份、异地副本与密钥保管，之后实测两部手机各自取消配对、镜像回退和家人独立操作。五项仍在[升级计划](UPGRADE_PLAN.md)中保留为未勾选。更新时请刷新手机和墙板，旧页面可能省略版本校验。语音唤醒默认关闭，需要时再现场复核麦克风权限、误唤醒、距离和耗电。
+**2026-12-21 隔离验收范围**　当日测试未接入真实家庭设备。四个临时镜像标签已清理，复测时使用新构建的镜像名。语音唤醒默认关闭，需要时再现场复核麦克风权限、误唤醒、距离和耗电。
+
+## 真机试用计划
+
+按 [PLAN.md 第 9 节](PLAN.md#9-分阶段实施计划-roadmap) 的安排，建议试用一周，覆盖工作日和周末。保留现有架构。先在手机和墙板上刷新一次页面，旧页面可能省略多人编辑时的版本校验。之后照常使用，遇到问题再记录。
+
+| 时间 | 要做的事 | 怎么判断通过 |
+| --- | --- | --- |
+| 第 1 天 | 按[部署指南](DEPLOY.md#9-备份与恢复)核对运行版本、挂载和数据数量，给当前前后端镜像留标签。确认每日归档、14 天保留策略、NAS 外副本，以及密钥和外部 HA 的单独备份。 | 核对最新归档的生成日期。在隔离环境的空目录还原，保持设备驱动断开，核对界面改过的场景、定时和配对。生产数据保持原样。 |
+| 第 1～7 天 | 让另一位家人独立开灯、执行「睡觉」、查一次自动开灯的来源、暂停并恢复一条可安全暂停的任务。用一部手机的独立浏览器会话建立临时配对，在另一部管理员手机上取消该配对。 | 家人无需口头指导即可完成四件事。临时会话立即失效，无法重连，其他手机和墙板仍能用。正常配对的手机锁屏再打开后状态自行同步。 |
+| 一周后 | 回看「动态」和首页待处理项，核对实际定时至少一个完整周期。只记录异常发生时间、终端、预期、实际结果和是否需手动恢复。 | 没有误操作、重复发令、漏执行却显示成功或必须手动刷新的问题。若有，先修复并复测对应流程。操作太绕时先调整名称、共享常用顺序或场景范围。 |
+| 下次计划更新时 | 按[更新与回滚](DEPLOY.md#10-更新与回滚)验证兼容版本回退，避免为了本周试用特意中断服务。 | 回退后能取得最新设备状态，手机和墙板同步，已取消的配对仍然无效。仅留存标签时保持回退项未勾选。 |
+
+### 优先开发建议 · 每日备份缺失提醒
+
+现有「设置 → 一键检查」显示最近校验结果。[备份脚本](scripts/backup.py)生成新归档和手动校验旧归档都会更新校验时间。即使每日任务已停，重新校验旧文件也可能显示今天通过。
+
+- 分开记录「最近成功生成备份」和「最近校验」。旧记录缺少生成时间时显示未知，单独运行 `--verify` 不推进生成时间。
+- 对采用每日备份的家庭，建议超过 36 小时没有新归档时在管理员端显示一条提醒。备份失败立即显示，保留上次成功时间。新归档生成并校验通过后自动清除相应提醒。普通家人和共用墙板不显示维护信息。
+- 用临时库和模拟时钟验证正常生成、任务停止、手动校验旧档、失败后恢复、旧记录兼容和权限隔离。沿用现有诊断接口，无需新增常驻服务。
+
+## 家庭功能第二批
+
+仅在开发环境实现和验证。保留当前真机配置，家庭成员主动保存后相关设置才生效。P1 家庭试用、P2 备份提醒和 P6 用电趋势单独安排。
+
+- [x] P3 · 本机常用设备和首页编辑
+- [x] P4 · 电视、音箱播放与音量
+- [x] P5 · 持续无人 10 分钟关灯、滤芯剩余 10% 及以下提醒，默认值由用户确认，均可调整
+
+**与原计划的兼容性**　保留 [PLAN.md](PLAN.md) 第 5.2 节的媒体切换动作，新增独立的播放、暂停动作，避免两部手机同时暂停时把节目重新播起来。传感器增加可选的人体存在状态和滤芯余量信息。普通规则沿用原有的计时逻辑。只有无人关灯模板要求人员离开后读数持续有效，断线或重启会取消这次计时，防止家人回来后被误关灯。
+
+### P3 · 本机常用设备
+
+2026-12-22 · 首页沿用家庭共享顺序，编辑时可选「仅本机」。按房间或设备名搜索、排序、清空、恢复家庭共享均可在同一个窗口完成。仅本机只保存别名和顺序，改名、移动及分组随实时状态变化。退出或更换配对清除偏好。房间页和墙板布局保持原样。
+
+**隔离验证**　在 `frontend/` 运行 `timeout 140 npm test -- homeFavorites homeDevices deviceGroups`，13 项通过。首次测试的浏览器存储模拟未生效，修正后验证保存失败会保留编辑窗口。用 `timeout 160 npm run typecheck` 通过类型检查。用 `timeout 170 npm run test:e2e -- personal-favorites.spec.ts feature-home.spec.ts --repeat-each 2 --output <临时目录>` 验证两部模拟手机、键盘、设备搜索、刷新和恢复共享，4 次通过，均为 0 失败。选择本机排序和恢复共享期间对家庭常用接口的写入次数为 0。未在家人手机上测试。
+
+**共享编辑复测**　家庭共享列表的增删和排序合并为一次请求，中控核对上一次看到的顺序。家人已保存新版时，旧草稿会收到冲突提示。旧排序接口仍可用。后端 `timeout 160 .venv/bin/python -m pytest -o faulthandler_timeout=60 -q --tb=short tests/test_shared_favorites.py tests/test_device_groups.py tests/test_device_room.py` 39 项通过，覆盖两人同时修改、保存失败回滚、清空及重启恢复。最终写入使用一条 SQLite 语句，避免其他操作分段提交修改。
+
+### P4 · 电视和音箱
+
+2026-12-22 · 首页和设备卡片按设备能力提供播放或暂停。详情页显示曲目、音量滑杆及微调。只支持调音且未报告当前音量时，可输入目标值。后端按 [HA 媒体实体能力](https://contributors.home-assistant.io/core/entities/media-player/) 校验动作，沿用连续指令只留最新目标的队列，兼容旧的播放切换动作。离线时隐藏控制，受保护插座的行为不变。
+
+**隔离验证**　在 `backend/` 运行 `timeout 300 .venv/bin/python -m pytest -o faulthandler_timeout=60 -q --tb=short tests/test_media_controls.py tests/test_performance_regressions.py tests/test_assistant_voice.py tests/test_api.py tests/test_scenes_crud.py`，137 项通过。前端运行 `timeout 140 npm test -- media deviceTiles devices.store kiosk homeDevices scenes.activity`，69 项通过，`timeout 160 npm run typecheck` 通过。用 `timeout 170 npm run test:e2e -- media.spec.ts personal-favorites.spec.ts drawer.spec.ts --output <临时目录>` 验证手机与桌面交互，5 项通过，均为 0 失败。覆盖重复暂停、只读、离线、音量边界与失败回退。未连接真实电视或音箱。
+
+### P5 · 无人关灯与滤芯提醒
+
+2026-12-22 · 在「自动化 → 常用模板」选择设备，核对范围后确认保存。两个模板默认都不启用。无需 AI、云端服务或常驻打开的手机。
+
+- **无人关灯**　用已有场景引擎接收人体存在传感器的“有人 → 无人”变化。默认等待 10 分钟，可改为 1～1440 整分钟。灯需手动勾选，限同一房间的真实灯光设备。只检测移动的传感器、普通开关和电脑插座不参与。传感器读数失效、有人返回、中控重启、HA 重连时取消本轮，等下次离开重新计时。执行前核对传感器、灯与房间，目标变化时不会把旧计时套到新灯上。每个传感器只允许一个此类模板，可在场景页修改或暂停。
+- **滤芯提醒**　默认在剩余量 **≤ 10%** 时显示在首页「待处理」，可改为 0～100 整数。以未取整的有效百分比判断，余量回升后自动消失。阈值按设备和实体存入中控 SQLite，通过现有实时连接共享。家人同时编辑会提示重新核对。传感器离线时仍可关闭提醒。仅在应用内显示，不推送或控制净化器。
+
+**隔离验证**　后端运行 `timeout 270 .venv/bin/python -m pytest -o faulthandler_timeout=60 -q --tb=short tests/test_household_templates.py tests/test_scene_auto.py tests/test_scenes_crud.py tests/test_performance_regressions.py tests/test_api.py`，166 项通过。前端修正传感器类型判断后，`timeout 140 npm test -- householdTemplates household scene.auto automations.tokens` 17 项通过，`timeout 160 npm run typecheck` 通过。用 `timeout 155 npm run test:e2e -- household-templates.spec.ts --output <临时目录>` 验证模板草稿、取消、确认、修改及关闭，2 项通过，均为 0 失败。用模拟时钟和双客户端核对 599 秒有人返回、断线跨过到期时间、移房间、10.4% 与 10% 的边界及并发编辑。未连接家庭现场传感器、灯和净化器。
+
+**备份与多端复测**　`timeout 150 .venv/bin/python -m pytest -o faulthandler_timeout=60 -q --tb=short tests/test_household_templates.py tests/test_family_roundtrip.py` 16 项通过，0 失败。用仓库的家庭房间布局、虚拟实体及临时数据库，验证备份恢复后两项设置仍在，旧计时没有补发，下一次离开只关闭选中的灯。使用旧版场景编辑器改时间也会保留房间保护。
+
+### 第二批隔离验收 · 2026-12-22
+
+基于 `567bd20` 工作区，用模拟 HA、独立数据库、临时测试镜像和两部模拟手机验证。前端副本与本轮源码逐文件比对一致，浏览器截图保存在临时目录。下列用例与各阶段复测有重叠。
+
+| 检查 | 执行方式 | 结果 |
+| --- | --- | --- |
+| 生成类型 | 在 `backend/` 运行 `timeout 40 .venv/bin/python -m app.tools.gen_types --ts-out <临时目录>/generated.ts`，再运行 `timeout 80 .venv/bin/python -m pytest -o faulthandler_timeout=60 -q --tb=short tests/test_automations_backlog.py -k "generated or shipped_aliases"` | 首次全量回归 1 项失败，缺少二元传感器的 `occupied` 字段。更新生成文件后 4 项通过，0 失败。 |
+| 后端全量回归 | 在 `backend/` 运行 `timeout 1050 .venv/bin/python -m pytest -o faulthandler_timeout=60 -q --tb=short -rs` | 1,282 项通过，0 失败。默认跳过的 15 项已通过下方两组隔离集成测试单独验证。 |
+| 新功能后端 | 在 `backend/` 运行 `timeout 150 .venv/bin/python -m pytest -o faulthandler_timeout=60 -q --tb=short tests/test_shared_favorites.py tests/test_household_templates.py tests/test_media_controls.py -x` | 30 项通过，0 失败。 |
+| HA 演示集成 | 在仓库根目录运行 `timeout 560 python3 scripts/test_ha_demo.py --test-image hub-p345-tdqjlakm:integration` | 14 项通过，0 失败。按[后端说明](backend/README.md#test-against-an-isolated-home-assistant-demo)构建测试镜像，使用断网 HA 2025.1.4 演示容器。 |
+| 充电桩协议 | 在断网只读测试容器内设置 `FEYREE_E2E=1` 并运行 `python -m pytest -p no:cacheprovider -q -o faulthandler_timeout=60 --tb=short tests/test_feyree.py -k test_e2e_real_charger_in_mock_mode_start_and_stop`，容器超时 160 秒 | 1 项通过，0 失败。只用 MOCK_MODE，未连接充电桩。 |
+| 前端单测 | 在 `frontend/` 运行 `timeout 280 npm test -- --maxWorkers=3 --minWorkers=1` | 32 个文件，194 项通过，0 失败。 |
+| 浏览器全量回归 | 在前端副本运行 `timeout 900 npm run test:e2e -- --output <临时目录>` | 70 项通过，0 失败。 |
+| 三项功能交互 | 在前端副本运行 `timeout 225 npm run test:e2e -- personal-favorites.spec.ts media.spec.ts household-templates.spec.ts --repeat-each 2 --output <临时目录>` | 两轮共 10 次通过，0 失败。覆盖两部手机编辑家庭列表和旧草稿冲突。 |
+| 生产构建与界面 | 在前端副本运行 `timeout 430 npm run test:release -- --output <临时目录>` | 类型检查和生产构建完成，预缓存 116 项。2 项通过，0 失败。13 页 × 深浅主题 × 两种桌面宽度，自动检查未报告违规。 |
+| 持续运行和三端同步 | 在同一生产构建运行 `timeout 450 node node_modules/@playwright/test/cli.js test -c playwright.soak.config.ts --output <临时目录>` | 3 项通过，0 失败。模拟时钟跳转 24 次，136 秒切换 115 轮，桌面与墙板各收到 5 次心跳回复。三端经过 5 轮并发和断网恢复后状态一致。 |
+| 容器恢复 | 在仓库根目录运行 `timeout 160 python3 scripts/test_proxy_recovery.py --backend-image hub-p345-tdqjlakm:checked --web-image hub-p345-tdqjlakm:web` | 演练通过。模拟替换后端地址后代理约 2.6 秒自行恢复，重新取得 11 个虚拟设备的快照。 |
+| 版本回退与再升级 | 在 `backend/` 运行临时程序 `timeout 80 .venv/bin/python <临时目录>/previous/rollback.py`，用同一临时库依次加载本轮后端、`567bd20` 和本轮后端 | 1 次通过，0 失败。在第 590 秒暂停无人关灯，三个阶段各模拟离开 12 分钟，均未发令。重新升级后保留家庭常用、滤芯阈值和房间限制，恢复场景后从下次离开计满 600 秒才关灯。 |
+
+**生产版双手机联测**　用临时测试程序 `PYTHONPATH=.:tests timeout 120 .venv/bin/python <临时目录>/integrated.py`，接入生产版 Vue、FastAPI、WebSocket 和家庭布局的虚拟设备，1 次通过。仅本机添加电视后，另一部手机列表不变。两项模板保存时共发出 0 条设备指令。10.4% 时无提醒，10% 时另一部手机出现提醒，回升到 80% 时消失。连续无人 599 秒未发令，第 600 秒只关闭选中的屏幕灯。随后暂停电视并把音量从 25% 调至 24%，另一部手机读数一致。
+
+**验收边界**　参考 Modern Web Guidance 核对触控、表单和键盘操作。自动检查仍有需人工判断的对比度和控件名称，真实读屏体验未运行。未测试真实设备的能力上报、家庭网络和传感器实际覆盖情况。没有部署，也没有在家中启用模板。五个临时测试镜像标签已清理，复测时需换成本地新构建的标签。
+
+### 第二批真机试用 · 尚未进行
+
+按[更新与回滚](DEPLOY.md#10-更新与回滚)一起更新前后端，刷新手机和墙板。建议先在一部手机选择「仅本机」，确认另一部手机的常用列表保持不变。再用一台已在播放的设备验证暂停和音量同步。启用模板前先核对静坐时传感器是否仍显示有人，以及滤芯百分比是否表示剩余量。首次可只选一盏不影响通行的灯试用。若要回退到不支持无人关灯模板的版本，先暂停这些场景的自动触发。
 
 ## 后续候选
 
 以下是首版以外的建议，不影响本轮完成判断。
 
-- **游戏室影音**。电视和音箱按设备支持的能力提供播放、暂停和音量。摄像头若有明确需求，再单独设计查看权限和按需快照，共用墙板不自动显示画面。
-- **常用自动化模板**。从“游戏室持续无人后关灯”和“滤芯余量偏低时提醒”开始，创建为待确认草稿，保留手动修改入口。
+- **摄像头**。若有明确需求，再单独设计查看权限和按需快照，共用墙板不自动显示画面。
 - **用电趋势**。按已有独立电表展示日、周用电变化，标明缺失时段和读数重置。未接总电表时不推算全屋用电。

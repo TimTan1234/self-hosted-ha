@@ -30,6 +30,7 @@ class BinarySensorDeviceView(DeviceView):
     type: Literal['binary_sensor']
     active: bool
     device_class: Any
+    occupied: Any
 
 
 class ClimateDeviceView(DeviceView):

@@ -4,9 +4,12 @@ import { Input } from '@ui-sdk/vue/input';
 import { Button } from '@ui-sdk/vue/button';
 import { mdiMagnify, mdiPower } from '@mdi/js';
 import MdiIcon from '@/components/MdiIcon.vue';
+import PlaybackButton from './PlaybackButton.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { formatDisplayAs, resolveDeviceIcon } from '@/utils/deviceMeta';
+import type { MediaPlayerDevice } from '@/api/types';
+import { mediaStatus } from '@/utils/media';
 import { directPower, type HomeDeviceRow } from '@/utils/homeDevices';
 
 const props = defineProps<{ rows: HomeDeviceRow[] }>();
@@ -18,6 +21,12 @@ const query = ref('');
 const heading = ref<HTMLElement>();
 const roomName = (room: string) => rooms.roomById(room)?.name || '未分配';
 const labels = { on: '开启', off: '关闭', unknown: '待确认', read: '查看详情' };
+function status(row: HomeDeviceRow) {
+  if (row.device.type === 'media_player' && row.state !== 'unknown') {
+    return mediaStatus(row.device as MediaPlayerDevice);
+  }
+  return labels[row.state];
+}
 const groups = computed(() => {
   const search = query.value.trim().toLocaleLowerCase();
   const rows = props.rows.filter(({ device: d, visual, children }) => !search ||
@@ -74,7 +83,7 @@ async function power(row: HomeDeviceRow) {
                 @click="emit('open', row.device.alias)">
                 <MdiIcon :path="resolveDeviceIcon(row.device)" :size="21" />
                 <span>{{ row.device.name }}
-                  <small>{{ labels[row.state] }}{{ row.device.protect_power ? ' · 断电保护' : '' }}</small>
+                  <small>{{ status(row) }}{{ row.device.protect_power ? ' · 断电保护' : '' }}</small>
                   <small v-if="row.children.length">{{ row.children.map(c => c.name).join('、') }}</small>
                 </span>
               </button>
@@ -83,6 +92,8 @@ async function power(row: HomeDeviceRow) {
                 @click="power(row)">
                 <MdiIcon :path="mdiPower" :size="21" />
               </Button>
+              <PlaybackButton v-else-if="row.device.type === 'media_player' && row.state !== 'unknown'"
+                :device="row.device as MediaPlayerDevice" compact />
             </li>
           </ul>
         </div>

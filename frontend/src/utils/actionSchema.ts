@@ -32,6 +32,7 @@ export const SCENE_ICON_OPTIONS: ReadonlyArray<{ value: string | null; label: st
   { value: 'mdi:movie', label: '观影' },
   { value: 'mdi:weather-night', label: '夜间' },
   { value: 'mdi:lightbulb', label: '照明' },
+  { value: 'mdi:lightbulb-off', label: '关灯' },
   { value: 'mdi:flash', label: '快捷' },
   { value: 'mdi:thermostat', label: '空调' },
   { value: 'mdi:curtains', label: '窗帘' },
@@ -100,6 +101,10 @@ export function actionLabel(action: string, deviceType?: string): string {
       return '设置充电限时';
     case 'set_target_soc':
       return '设置目标电量';
+    case 'play':
+      return '播放';
+    case 'pause':
+      return '暂停';
     case 'play_pause':
       return '播放 / 暂停';
     case 'set_volume':
