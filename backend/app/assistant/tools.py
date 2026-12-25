@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -210,7 +211,7 @@ class AssistantTools:
             return {"error": f"unknown tool '{name}'"}
         try:
             res = await fn(**args)
-        except TypeError as exc:
+        except (TypeError, ValueError) as exc:
             res = {"error": f"bad arguments for {name}: {exc}"}
         except (InvalidInput, Conflict, NotFound) as exc:
             res = {"error": getattr(exc, "detail", None) or str(exc.args[0] if exc.args else exc)}
@@ -266,7 +267,10 @@ class AssistantTools:
         cfg = self.svc.mapper.get(alias)
         if cfg is None:
             return {"error": f"unknown device '{alias}'"}
-        hours = max(1.0, min(float(hours), MAX_HISTORY_H))
+        hours_val = float(hours)
+        if not math.isfinite(hours_val):
+            raise ValueError("hours must be finite")
+        hours = max(1.0, min(hours_val, MAX_HISTORY_H))
         end = datetime.now(timezone.utc)
         try:
             result = await self.svc.client.send_command({
@@ -290,7 +294,12 @@ class AssistantTools:
 
     async def t_get_activity(self, hours: float = 24, alias: str | None = None, kind: str | None = None,
                              source: str | None = None, limit: int = 50) -> dict[str, Any]:
-        hours = max(1.0, min(float(hours), MAX_HISTORY_H))
+        hours_val = float(hours)
+        if not math.isfinite(hours_val):
+            raise ValueError("hours must be finite")
+        hours = max(1.0, min(hours_val, MAX_HISTORY_H))
+        if isinstance(limit, float) and not math.isfinite(limit):
+            raise ValueError("limit must be finite")
         rows = await self.pending.store.activity_since(
             datetime.now().timestamp() - hours * 3600, alias=alias, kind=kind, source=source, limit=max(1, min(int(limit), 100)),
             where=" AND kind != 'assistant'")  # no chat excerpts; no raw messages or error strings either

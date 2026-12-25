@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 QUEUE_SIZE = 512
+SEND_TIMEOUT_S = 10.0
+MAX_INFLIGHT_ACTIONS = 32
 
 
 class WSHub:
@@ -137,8 +139,8 @@ async def _sender(ws: WebSocket, q: asyncio.Queue[dict[str, Any]]) -> None:
     try:
         while True:
             msg = await q.get()
-            await ws.send_text(json.dumps(msg, ensure_ascii=False))
-    except (WebSocketDisconnect, RuntimeError):
+            await asyncio.wait_for(ws.send_text(json.dumps(msg, ensure_ascii=False)), SEND_TIMEOUT_S)
+    except (WebSocketDisconnect, RuntimeError, TimeoutError):
         return
 
 
@@ -174,33 +176,54 @@ async def ws_endpoint(ws: WebSocket) -> None:
             out = {"type": "action_result", "request_id": rid, "ok": False, "error": "internal", "message": str(exc)}
         hub.send_to(q, out)
 
+    async def _receiver() -> None:
+        try:
+            while True:
+                text = await ws.receive_text()
+                try:
+                    msg = json.loads(text)
+                    if not isinstance(msg, dict):
+                        raise ValueError
+                except ValueError:
+                    hub.send_to(q, {"type": "error", "error": "invalid_message"})
+                    continue
+                mtype = msg.get("type")
+                if mtype == "action":
+                    if len(tasks) >= MAX_INFLIGHT_ACTIONS:
+                        hub.send_to(q, {
+                            "type": "action_result",
+                            "request_id": msg.get("request_id"),
+                            "ok": False,
+                            "error": "rate_limited",
+                            "message": "操作过于频繁，请稍后再试",
+                        })
+                        continue
+                    task = asyncio.create_task(run_action(msg))
+                    tasks.add(task)
+                    task.add_done_callback(tasks.discard)
+                elif mtype == "ping":
+                    hub.send_to(q, {"type": "pong"})
+                else:
+                    hub.send_to(q, {"type": "error", "error": "unknown_message_type", "request_id": msg.get("request_id")})
+        except WebSocketDisconnect:
+            return
+
+    receiver = asyncio.create_task(_receiver())
     try:
-        while True:
-            text = await ws.receive_text()
-            try:
-                msg = json.loads(text)
-                if not isinstance(msg, dict):
-                    raise ValueError
-            except ValueError:
-                hub.send_to(q, {"type": "error", "error": "invalid_message"})
-                continue
-            mtype = msg.get("type")
-            if mtype == "action":
-                task = asyncio.create_task(run_action(msg))
-                tasks.add(task)
-                task.add_done_callback(tasks.discard)
-            elif mtype == "ping":
-                hub.send_to(q, {"type": "pong"})
-            else:
-                hub.send_to(q, {"type": "error", "error": "unknown_message_type", "request_id": msg.get("request_id")})
-    except WebSocketDisconnect:
-        pass
+        done, pending = await asyncio.wait({receiver, sender}, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        for task in done:
+            if not task.cancelled():
+                task.result()
     finally:
         hub.remove(q)
+        receiver.cancel()
         sender.cancel()
         for t in tasks:
             t.cancel()
-        await asyncio.gather(sender, *tasks, return_exceptions=True)
+        await asyncio.gather(receiver, sender, *tasks, return_exceptions=True)
         if ws.client_state == WebSocketState.CONNECTED:
             with contextlib.suppress(Exception):
                 await ws.close()

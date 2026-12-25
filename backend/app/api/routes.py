@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -417,11 +418,15 @@ def downsample(entries: list[dict[str, Any]], max_points: int = 240) -> list[dic
         points.append((float(t), s))
     numeric: list[tuple[float, float]] = []
     for t, s in points:
+        if s is None or (isinstance(s, str) and s.strip().lower() in {"", "unavailable", "unknown", "none"}):
+            continue
         try:
-            numeric.append((t, float(s)))
+            val = float(s)
         except (TypeError, ValueError):
             numeric = []
             break
+        if math.isfinite(val):
+            numeric.append((t, val))
     if numeric:
         if len(numeric) <= max_points:
             return [{"t": t, "v": v} for t, v in numeric]

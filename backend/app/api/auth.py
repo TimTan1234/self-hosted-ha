@@ -124,14 +124,10 @@ class Authenticator:
             return principal
         if token and self._db is not None:
             digest = token_digest(token)
-            match = None
-            for token_id, known in await self._db.active_device_token_hashes():
-                if hmac.compare_digest(known, digest):
-                    match = token_id
-            if match is not None:
-                used = await self._db.use_device_token(match)
-                if used is not None:
-                    return Principal(used[0], used[1], f"dev:{match}")
+            found = await self._db.lookup_and_touch_device_token(digest)
+            if found is not None:
+                token_id, name, person = found
+                return Principal(name, person, f"dev:{token_id}")
             return None
         if not token and self._trusted_proxies and conn.client is not None:
             try:

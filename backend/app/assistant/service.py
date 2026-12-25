@@ -10,6 +10,7 @@ import logging
 import re
 import secrets
 import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -112,10 +113,15 @@ class AssistantService:
         self.public_base = self._valid_public_url(self.settings.hub_public_url)
         self._audio_dir: Path | None = self.settings.assistant_audio_dir
         self._scheduler: Any = None
-        self._refreshing = False
+        self._refresh_lock = asyncio.Lock()
+        self._audio_cleanup_lock = threading.Lock()
         self.suggestions_last_refresh: dict[str, Any] | None = None  # diagnostics of the last refresh (memory only)
         self.live = LiveManager(self)
         self.wakeword = WakewordService(self)
+
+    @property
+    def _refreshing(self) -> bool:
+        return self._refresh_lock.locked()
 
     # ---- lifecycle -----------------------------------------------------------------
     @staticmethod
@@ -406,21 +412,34 @@ class AssistantService:
         return p if p.is_file() else None
 
     def _cleanup_audio(self) -> None:
-        files = sorted((p for p in self.audio_dir.glob("*.wav")), key=lambda p: p.stat().st_mtime)
-        cutoff = time.time() - AUDIO_KEEP_S
-        for p in files[:]:
-            if p.stat().st_mtime < cutoff:
-                p.unlink(missing_ok=True)
-                files.remove(p)
-        for p in files[: max(0, len(files) - AUDIO_KEEP_FILES)]:
-            p.unlink(missing_ok=True)
-        files = files[max(0, len(files) - AUDIO_KEEP_FILES):]
-        total = sum(p.stat().st_size for p in files if p.exists())
-        for p in files:  # oldest first, keep the newest file even if it alone is over the cap
-            if total <= AUDIO_MAX_BYTES or p is files[-1]:
-                break
-            total -= p.stat().st_size
-            p.unlink(missing_ok=True)
+        with self._audio_cleanup_lock:
+            entries: list[tuple[Path, float, int]] = []
+            for p in self.audio_dir.glob("*.wav"):
+                try:
+                    st = p.stat()
+                except FileNotFoundError:
+                    continue
+                entries.append((p, st.st_mtime, st.st_size))
+            entries.sort(key=lambda item: item[1])
+            cutoff = time.time() - AUDIO_KEEP_S
+            kept: list[tuple[Path, float, int]] = []
+            for p, mtime, size in entries:
+                if mtime < cutoff:
+                    with contextlib.suppress(FileNotFoundError):
+                        p.unlink(missing_ok=True)
+                else:
+                    kept.append((p, mtime, size))
+            for p, _, _ in kept[: max(0, len(kept) - AUDIO_KEEP_FILES)]:
+                with contextlib.suppress(FileNotFoundError):
+                    p.unlink(missing_ok=True)
+            kept = kept[max(0, len(kept) - AUDIO_KEEP_FILES):]
+            total = sum(size for _, _, size in kept)
+            for p, _, size in kept:  # oldest first, keep the newest file even if it alone is over the cap
+                if total <= AUDIO_MAX_BYTES or p is kept[-1][0]:
+                    break
+                total -= size
+                with contextlib.suppress(FileNotFoundError):
+                    p.unlink(missing_ok=True)
 
     async def synthesize(self, text: str) -> str:
         """Returns the signed (relative) audio url."""
@@ -510,12 +529,11 @@ class AssistantService:
 
     async def refresh_suggestions(self) -> list[dict[str, Any]]:
         client = self.require_enabled()
-        if self._refreshing:
+        if self._refresh_lock.locked():
             raise AssistantError("assistant_busy", "suggestions are already being refreshed", 409)
-        if await self.usage_today() >= self.settings.assistant_daily_request_limit:
-            raise AssistantError("assistant_quota", "daily assistant request limit reached", 429)
-        self._refreshing = True
-        try:
+        async with self._refresh_lock:
+            if await self.usage_today() >= self.settings.assistant_daily_request_limit:
+                raise AssistantError("assistant_quota", "daily assistant request limit reached", 429)
             stats = await self.snapshot_stats()
             s = self.svc
             context = {
@@ -592,8 +610,6 @@ class AssistantService:
                 "at": self._now_iso(), "returned": len(raw), "valid": len(items), "dropped": max(0, len(first_dropped) - repaired),
                 "repaired": repaired, "reasons": reasons}
             await self.store.replace_suggestions(items)
-        finally:
-            self._refreshing = False
         self.svc.bus.publish("assistant_suggestions", {"count": len(items)})
         return await self.list_suggestions()
 

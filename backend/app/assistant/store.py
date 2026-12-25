@@ -46,14 +46,11 @@ def cut_bytes(text: str, limit: int = MAX_TURN_BYTES) -> str:
 class AssistantStore:
     def __init__(self, db: Database) -> None:
         self.db = db
-        self._wl = asyncio.Lock()  # writes of one transaction never interleave with other assistant writes
 
     async def _run(self, sql: str, args: tuple[Any, ...] = ()) -> int:
-        """Execute + commit; returns the number of changed rows (the claim primitive of the atomic updates below)."""
-        async with self._wl:
-            c = self.db._c()
+        """Execute + commit under the shared DB transaction lock; returns the number of changed rows."""
+        async with self.db.transaction() as c:
             cur = await c.execute(sql, args)
-            await c.commit()
             return cur.rowcount
 
     async def _all(self, sql: str, args: tuple[Any, ...] = ()) -> list[Any]:
@@ -61,7 +58,7 @@ class AssistantStore:
             return list(await cur.fetchall())
 
     async def init(self) -> None:
-        async with self._wl:
+        async with self.db._write_lock:
             c = self.db._c()
             await c.executescript(SCHEMA)
             cols = {r[1] for r in await c.execute_fetchall("PRAGMA table_info(assistant_pending)")}
@@ -155,43 +152,30 @@ class AssistantStore:
         returns the granted amount, 0 when fewer than ``minimum`` seconds are left in the day. The grant is recorded by
         session id so ``settle_live_seconds`` can refund it even if the caller never saw the result."""
         sid = session_id or uuid.uuid4().hex
-        async with self._wl:
-            c = self.db._c()
-            try:
-                await c.execute("INSERT INTO assistant_live_usage (day, seconds) VALUES (?, 0) ON CONFLICT(day) DO NOTHING", (day,))
-                async with c.execute("SELECT seconds FROM assistant_live_usage WHERE day = ?", (day,)) as cur:
-                    used = int((await cur.fetchone())["seconds"])
-                left = limit - used
-                granted = min(want, left)
-                if left < minimum or granted <= 0:
-                    await c.commit()
-                    return 0
-                await c.execute("UPDATE assistant_live_usage SET seconds = seconds + ? WHERE day = ?", (granted, day))
-                await c.execute("INSERT INTO assistant_live_reservations (session_id, day, seconds, created_at) VALUES (?,?,?,?)",
-                                (sid, day, granted, time.time()))
-                await c.commit()
-                return granted
-            except BaseException:
-                await asyncio.shield(c.rollback())
-                raise
+        async with self.db.transaction() as c:
+            await c.execute("INSERT INTO assistant_live_usage (day, seconds) VALUES (?, 0) ON CONFLICT(day) DO NOTHING", (day,))
+            async with c.execute("SELECT seconds FROM assistant_live_usage WHERE day = ?", (day,)) as cur:
+                used = int((await cur.fetchone())["seconds"])
+            left = limit - used
+            granted = min(want, left)
+            if left < minimum or granted <= 0:
+                return 0
+            await c.execute("UPDATE assistant_live_usage SET seconds = seconds + ? WHERE day = ?", (granted, day))
+            await c.execute("INSERT INTO assistant_live_reservations (session_id, day, seconds, created_at) VALUES (?,?,?,?)",
+                            (sid, day, granted, time.time()))
+            return granted
 
     async def settle_live_seconds(self, session_id: str, used: int) -> None:
         """Refund the unused part of a session's reservation and forget it. Idempotent; unknown ids are a no-op."""
-        async with self._wl:
-            c = self.db._c()
-            try:
-                async with c.execute("SELECT day, seconds FROM assistant_live_reservations WHERE session_id = ?", (session_id,)) as cur:
-                    row = await cur.fetchone()
-                if row is None:
-                    return
-                refund = max(0, int(row["seconds"]) - max(0, used))
-                await c.execute("DELETE FROM assistant_live_reservations WHERE session_id = ?", (session_id,))
-                if refund:
-                    await c.execute("UPDATE assistant_live_usage SET seconds = MAX(0, seconds - ?) WHERE day = ?", (refund, row["day"]))
-                await c.commit()
-            except BaseException:
-                await asyncio.shield(c.rollback())
-                raise
+        async with self.db.transaction() as c:
+            async with c.execute("SELECT day, seconds FROM assistant_live_reservations WHERE session_id = ?", (session_id,)) as cur:
+                row = await cur.fetchone()
+            if row is None:
+                return
+            refund = max(0, int(row["seconds"]) - max(0, used))
+            await c.execute("DELETE FROM assistant_live_reservations WHERE session_id = ?", (session_id,))
+            if refund:
+                await c.execute("UPDATE assistant_live_usage SET seconds = MAX(0, seconds - ?) WHERE day = ?", (refund, row["day"]))
 
     async def refund_live_seconds(self, day: str, seconds: int) -> None:
         if seconds > 0:
@@ -202,32 +186,26 @@ class AssistantStore:
         writers never overwrite each other's turns; False when the conversation belongs to another user. ``replace`` is what the
         same writer appended earlier: its last occurrence is replaced in place (a progress note becoming the final answer)."""
         now = time.time()
-        async with self._wl:
-            c = self.db._c()
-            try:
-                async with c.execute("SELECT user, turns FROM assistant_conversations WHERE id = ?", (cid,)) as cur:
-                    row = await cur.fetchone()
-                if row is not None and row["user"] != user:
-                    return False
-                cut = [{**t, "text": cut_bytes(str(t.get("text", "")))} for t in turns]
-                old = json.loads(row["turns"]) if row is not None else []
-                if replace:
-                    gone = [{**t, "text": cut_bytes(str(t.get("text", "")))} for t in replace]
-                    for i in range(len(old) - len(gone), -1, -1):
-                        if old[i:i + len(gone)] == gone:
-                            old[i:i + len(gone)] = cut
-                            cut = []
-                            break
-                merged = old + cut
-                await c.execute(
-                    "INSERT INTO assistant_conversations (id, user, turns, created_at, updated_at) VALUES (?,?,?,?,?)"
-                    " ON CONFLICT(id) DO UPDATE SET turns = excluded.turns, updated_at = excluded.updated_at",
-                    (cid, user, json.dumps(merged[-MAX_TURNS:], ensure_ascii=False), now, now))
-                await c.commit()
-                return True
-            except BaseException:
-                await asyncio.shield(c.rollback())
-                raise
+        async with self.db.transaction() as c:
+            async with c.execute("SELECT user, turns FROM assistant_conversations WHERE id = ?", (cid,)) as cur:
+                row = await cur.fetchone()
+            if row is not None and row["user"] != user:
+                return False
+            cut = [{**t, "text": cut_bytes(str(t.get("text", "")))} for t in turns]
+            old = json.loads(row["turns"]) if row is not None else []
+            if replace:
+                gone = [{**t, "text": cut_bytes(str(t.get("text", "")))} for t in replace]
+                for i in range(len(old) - len(gone), -1, -1):
+                    if old[i:i + len(gone)] == gone:
+                        old[i:i + len(gone)] = cut
+                        cut = []
+                        break
+            merged = old + cut
+            await c.execute(
+                "INSERT INTO assistant_conversations (id, user, turns, created_at, updated_at) VALUES (?,?,?,?,?)"
+                " ON CONFLICT(id) DO UPDATE SET turns = excluded.turns, updated_at = excluded.updated_at",
+                (cid, user, json.dumps(merged[-MAX_TURNS:], ensure_ascii=False), now, now))
+            return True
 
     async def get_live_seconds(self, day: str) -> int:
         rows = await self._all("SELECT seconds FROM assistant_live_usage WHERE day = ?", (day,))
@@ -236,19 +214,13 @@ class AssistantStore:
     # ---- suggestions ---------------------------------------------------------------
     async def replace_suggestions(self, items: list[dict[str, Any]]) -> None:
         """Replace the ``new`` rows in one transaction; ``accepting`` / accepted / dismissed rows are never touched."""
-        async with self._wl:
-            c = self.db._c()
-            try:
-                await c.execute("DELETE FROM assistant_suggestions WHERE status = 'new'")
-                for s in items:
-                    await c.execute(
-                        "INSERT INTO assistant_suggestions (id, created_at, kind, title, reason, payload, status) VALUES (?,?,?,?,?,?,'new')",
-                        (s["id"], s["created_at"], s["kind"], s["title"], s["reason"], json.dumps(s["payload"], ensure_ascii=False)),
-                    )
-                await c.commit()
-            except BaseException:
-                await c.rollback()
-                raise
+        async with self.db.transaction() as c:
+            await c.execute("DELETE FROM assistant_suggestions WHERE status = 'new'")
+            for s in items:
+                await c.execute(
+                    "INSERT INTO assistant_suggestions (id, created_at, kind, title, reason, payload, status) VALUES (?,?,?,?,?,?,'new')",
+                    (s["id"], s["created_at"], s["kind"], s["title"], s["reason"], json.dumps(s["payload"], ensure_ascii=False)),
+                )
 
     async def list_suggestions(self, status: str = "new") -> list[dict[str, Any]]:
         rows = await self._all("SELECT * FROM assistant_suggestions WHERE status = ? ORDER BY created_at, rowid", (status,))

@@ -260,6 +260,7 @@ class HAClient:
             open_timeout=self.connect_timeout,
             max_size=None,
             ping_interval=None,  # HA uses application level ping/pong
+            proxy=None,
         )
         self._ws = ws
         self._next_id = 0
@@ -422,7 +423,10 @@ class HAClient:
         if self._entity_ids:
             payload["entity_ids"] = self._entity_ids
             self._sent = set(self._entity_ids)
-        await self._request(payload, max(self.call_timeout, self.connect_timeout), on_event=on_event)
+        msg = await self._request(payload, max(self.call_timeout, self.connect_timeout), on_event=on_event)
+        if not msg.get("success", True):
+            err = msg.get("error") or {}
+            raise HACommandError(err.get("code"), err.get("message"))
 
     async def watch_entities(self, entity_ids: Iterable[str]) -> None:
         """Add entities to the subscription: the next (re)connect includes them, a live connection gets an extra
@@ -675,7 +679,7 @@ class HAClient:
     # ------------------------------------------------------------------ REST helpers
     def _http_client(self) -> httpx.AsyncClient:
         if self._http is None:
-            self._http = httpx.AsyncClient(headers={"Authorization": f"Bearer {self._token}"})
+            self._http = httpx.AsyncClient(headers={"Authorization": f"Bearer {self._token}"}, trust_env=False)
         return self._http
 
     async def fetch_camera(self, entity_id: str, timeout: float = 10.0) -> tuple[bytes, str]:

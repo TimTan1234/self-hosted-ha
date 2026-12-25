@@ -149,7 +149,7 @@ class FeyreeDriver:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else None
         async with connect(
             self.ws_url, additional_headers=headers, open_timeout=self.connect_timeout,
-            ping_interval=20, ping_timeout=10, max_size=None,
+            ping_interval=20, ping_timeout=10, max_size=None, proxy=None,
         ) as ws:
             deadline = time.monotonic() + SNAPSHOT_TIMEOUT_S
             while True:
@@ -253,7 +253,7 @@ class FeyreeDriver:
 
     async def _request(self, method: str, path: str, body: Any) -> Any:
         if self._http is None:
-            self._http = httpx.AsyncClient(base_url=self.base_url, timeout=self.call_timeout)
+            self._http = httpx.AsyncClient(base_url=self.base_url, timeout=self.call_timeout, trust_env=False)
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         try:
             resp = await self._http.request(method, path, json=body, headers=headers)
