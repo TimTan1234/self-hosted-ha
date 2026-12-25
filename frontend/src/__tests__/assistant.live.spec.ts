@@ -498,8 +498,8 @@ describe('§13.14 Gemini Live PCM DSP, playback queue, transcripts & wake rules'
       playEndCue: false,
       suggestFallback: false,
     });
-    expect(formatLiveWarning('max_duration', 30)).toContain('30 秒');
-    expect(formatLiveWarning('quota', 25)).toContain('今日实时语音额度');
+    expect(formatLiveWarning('max_duration', 30)).toBe('还能说 30 秒');
+    expect(formatLiveWarning('quota', 25)).toBe('今天的语音额度还剩 25 秒');
     expect(formatLiveError('rate_limited')).toContain('每秒最多发送一条');
 
     const store = useAssistantStore();

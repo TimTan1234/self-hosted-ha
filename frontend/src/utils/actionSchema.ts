@@ -33,7 +33,6 @@ export const SCENE_ICON_OPTIONS: ReadonlyArray<{ value: string | null; label: st
   { value: 'mdi:weather-night', label: '夜间' },
   { value: 'mdi:lightbulb', label: '照明' },
   { value: 'mdi:lightbulb-off', label: '关灯' },
-  { value: 'mdi:flash', label: '快捷' },
   { value: 'mdi:thermostat', label: '空调' },
   { value: 'mdi:curtains', label: '窗帘' },
   { value: 'mdi:fan', label: '风扇' },
@@ -60,7 +59,7 @@ export function controllableDevicesForActions(devices: Device[]): Device[] {
 export function actionLabel(action: string, deviceType?: string): string {
   switch (action) {
     case 'turn_on':
-      return '开启';
+      return '打开';
     case 'turn_off':
       return '关闭';
     case 'toggle':
@@ -70,7 +69,7 @@ export function actionLabel(action: string, deviceType?: string): string {
     case 'set_color_temp':
       return '设置色温';
     case 'set_mode':
-      return '切换运行模式';
+      return '切换模式';
     case 'set_target_temp':
       return '设置目标温度';
     case 'set_target_temp_range':
@@ -251,13 +250,13 @@ export function validateActionDraft(
     return `${labelPrefix}选择了不存在的设备`;
   }
   if (device.protect_power && (action === 'turn_off' || action === 'toggle')) {
-    return `${labelPrefix}：「${device.name}」受断电保护，请在设备页手动确认关闭`;
+    return `${labelPrefix}：“${device.name}”受断电保护，请在设备页手动确认关闭`;
   }
   if (isForbiddenSceneAction(device.type, action)) {
     return `${labelPrefix}：出于安全考虑，充电桩的启停和延时预约不能放入场景或定时`;
   }
   if (!device.actions.includes(action)) {
-    return `${labelPrefix}：设备「${device.name}」不支持动作「${actionLabel(action, device.type)}」`;
+    return `${labelPrefix}：设备“${device.name}”不支持动作“${actionLabel(action, device.type)}”`;
   }
 
   switch (action) {
@@ -497,4 +496,28 @@ export function formatScheduleTarget(
   const dev = devicesByAlias[target.device];
   const devName = dev?.name ?? target.device;
   return `${devName} → ${formatActionChinese(target.action, target.params ?? {}, dev?.type)}`;
+}
+
+export function scheduleSummary(target: ScheduleTarget, devices: Record<string, Device>, scenes: Record<string, Scene>, alias?: string): string {
+  if ('scene' in target) return scenes[target.scene]?.name ?? target.scene;
+  const device = devices[target.device];
+  const action = formatActionChinese(target.action, target.params, device?.type)
+    .replace(/^开启(?: · 亮度)?/, '打开');
+  return target.device === alias ? action : (device?.name ?? target.device) + ' ' + action;
+}
+
+export function automaticScheduleName(target: ScheduleTarget, devices: Record<string, Device>, scenes: Record<string, Scene>) {
+  const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
+  const clip = (text: string, limit: number) => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
+  if ('scene' in target) return clip(normalize(scheduleSummary(target, devices, scenes)), 40);
+  const action = normalize(scheduleSummary(target, devices, scenes, target.device));
+  const name = normalize(devices[target.device]?.name ?? target.device);
+  // The form validates the final length in UTF-16 units.
+  const room = 39 - action.length;
+  if (room <= 0) return clip(action, 40);
+  const chars = [...name];
+  const prefix = chars.length > 20 || name.length > room
+    ? clip(chars.slice(0, 19).join(''), room - 1) + '…'
+    : name;
+  return prefix + ' ' + action;
 }

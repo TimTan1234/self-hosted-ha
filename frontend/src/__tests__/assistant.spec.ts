@@ -120,11 +120,11 @@ describe('§13.13 AI assistant utilities, voice MIME selection & store state mac
       }),
     ).toEqual({
       ok: false,
-      reason: '当前浏览器不支持麦克风录音，请改用文字输入',
+      reason: '这个浏览器不能录音，请打字。',
     });
 
-    expect(classifyMicError({ name: 'NotAllowedError' })).toContain('权限被拒绝');
-    expect(classifyMicError({ name: 'NotFoundError' })).toContain('未检测到可用麦克风');
+    expect(classifyMicError({ name: 'NotAllowedError' })).toContain('没有麦克风权限，请在浏览器设置里允许。');
+    expect(classifyMicError({ name: 'NotFoundError' })).toContain('没有找到麦克风。');
     expect(classifyMicError({ name: 'NotReadableError' })).toContain('占用');
   });
 
@@ -159,10 +159,14 @@ describe('§13.13 AI assistant utilities, voice MIME selection & store state mac
         { alias: 'bedroom.bed_light', action: 'turn_on', params: {}, ok: true },
         devices,
       ),
-    ).toBe('已打开 床头灯');
+    ).toBe('床头灯 开启');
+    const alias = 'bedroom.bed_light';
+    expect(formatActionDoneLabel({ alias, action: 'turn_off', ok: true }, devices)).toBe('床头灯 关闭');
+    expect(formatActionDoneLabel({ alias, action: 'set_brightness', params: { brightness: 60 }, ok: true }, devices)).toBe('床头灯 亮度 60%');
+    expect(formatActionDoneLabel({ alias, ok: false, message: 'timeout' }, devices)).toBe('床头灯，等待响应超时，请核对设备状态');
     expect(
       formatActionDoneLabel({ scene: 'home', name: '回家', ok: true }, devices),
-    ).toBe('已运行场景 回家');
+    ).toBe('场景 回家');
   });
 
   it('keeps AssistantPendingCard greyed out when expired locally or via 410, and syncs via WS', async () => {
@@ -191,7 +195,7 @@ describe('§13.13 AI assistant utilities, voice MIME selection & store state mac
       props: { pending: item },
     });
 
-    expect(w.text()).toContain('剩余 20 秒');
+    expect(w.text()).toContain('还有 20 秒');
     expect(w.find('button.confirm-btn').exists()).toBe(true);
 
     // Advance past expiry -> TTL countdown hits 0 and transitions to greyed expired state
@@ -224,7 +228,7 @@ describe('§13.13 AI assistant utilities, voice MIME selection & store state mac
     expect(store.pendingErrors['p-410']).toContain('已过期');
 
     expect(getPendingRemainingMs(new Date(t0 + 10_000).toISOString(), t0)).toBe(10_000);
-    expect(formatRemainingTtl(65_000)).toBe('剩余 1 分 05 秒');
+    expect(formatRemainingTtl(65_000)).toBe('还有 1 分钟');
 
     store.reset();
     w.unmount();
@@ -334,7 +338,10 @@ describe('§13.13 AI assistant utilities, voice MIME selection & store state mac
     store.suggestions = [];
 
     const w = mount(AssistantSuggestionsSection);
-    expect(w.text()).toContain('暂无新推荐');
+    expect(w.text()).toBe('');
+    vi.spyOn(store, 'refreshSuggestions').mockResolvedValue([]);
+    w.vm.analyze();
+    expect(store.refreshSuggestions).toHaveBeenCalledTimes(1);
 
     // 1) not_enough_data
     store.status = {
@@ -349,8 +356,8 @@ describe('§13.13 AI assistant utilities, voice MIME selection & store state mac
       },
     };
     await flushPromises();
-    expect(w.text()).toContain('操作记录还不够多，多用几天 hub 控制设备后再试');
-    expect(w.text()).toContain('上次分析：');
+    expect(w.text()).toContain('操作记录还不够多，多用几天后再试');
+    expect(w.find('[aria-label=关闭分析结果]').exists()).toBe(true);
 
     // 2) returned > 0 && valid === 0
     store.status = {

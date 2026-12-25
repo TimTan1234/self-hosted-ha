@@ -1,0 +1,46 @@
+[
+  {
+    "name": "Citroen PICASSO 3D model",
+    "use": "车库里的默认车型",
+    "author": "ziedarchi",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://sketchfab.com/3d-models/2fbf653e4e6c438b95a290928137cf9d",
+    "changes": "去掉了车标、车牌、行李架和天线，拉长了车厢，重新归类材质并改成深蓝色，简化为单一网格。"
+  },
+  {
+    "name": "Amazon Berkeley Objects",
+    "use": "客厅的沙发、扶手椅、茶几、落地灯和吊灯",
+    "author": "Amazon.com",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+    "changes": "取编号 B073772DH1、B07B4M6CN1、B07B4MRLRJ、B07VLHKN8B、B082DNZZD5，去掉贴图和原材质，简化后与房间合并。"
+  },
+  {
+    "name": "Potted Plant 02",
+    "use": "客厅的盆栽",
+    "author": "Poly Haven",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "source": "https://polyhaven.com/a/potted_plant_02",
+    "changes": "去掉贴图，简化后与房间合并。"
+  },
+  {
+    "name": "three.js",
+    "use": "3D 画面",
+    "author": "three.js authors",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/mrdoob/three.js/blob/r188/LICENSE",
+    "source": "https://threejs.org"
+  },
+  {
+    "name": "Inter",
+    "use": "大号数字",
+    "author": "The Inter Project Authors",
+    "license": "SIL Open Font License 1.1",
+    "licenseUrl": "https://openfontlicense.org/open-font-license-official-text/",
+    "source": "https://github.com/rsms/inter",
+    "changes": "只保留数字和少量符号，改名为 Home Digits。"
+  }
+]

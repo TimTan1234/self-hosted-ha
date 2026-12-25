@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SensorDevice } from '@/api/types';
-import { readingKind, readValue } from '@/utils/insights';
+import { defaultReading, readingRooms, readingKind, readValue } from '@/utils/insights';
 
 function sensor(patch: Partial<SensorDevice>): SensorDevice {
   return {
@@ -11,6 +11,20 @@ function sensor(patch: Partial<SensorDevice>): SensorDevice {
 }
 
 describe('environment and energy sources', () => {
+  it('groups meters with sensors, ignores raw attributes and defaults to temperature then history', () => {
+    const list = [
+      sensor({ alias: 'raw', name: 'Seq-Safe' }),
+      sensor({ alias: 'study.power', device_class: 'power' }),
+      sensor({ alias: 'study.temperature' }),
+      sensor({ alias: 'garage.charger_status', room: 'garage' }),
+      sensor({ alias: 'garage.charger_session_energy', room: 'garage' }),
+    ];
+    const groups = readingRooms(Object.fromEntries(list.map(d => [d.alias, d])), () => false);
+    expect(groups.get('study')).toHaveLength(2);
+    expect(defaultReading(groups.get('study')!)?.kind).toBe('temperature');
+    expect(defaultReading(groups.get('garage')!)?.kind).toBe('session');
+  });
+
   it('keeps the equipment temperature out of room summaries', () => {
     expect(readingKind(sensor({ alias: 'other.nas_temperature', device_class: 'temperature' }))).toBeUndefined();
     expect(readingKind(sensor({ alias: 'study.temperature' }))).toBe('temperature');
@@ -41,6 +55,6 @@ describe('environment and energy sources', () => {
     for (const value of [null, '', ' ', 'unknown', 'unavailable', NaN, Infinity]) {
       expect(readValue(sensor({ value }), 'power', false)).toBe('—');
     }
-    expect(readValue(sensor({ value: 120 }), 'power', true)).toBe('待确认');
+    expect(readValue(sensor({ value: 120 }), 'power', true)).toBe('—');
   });
 });

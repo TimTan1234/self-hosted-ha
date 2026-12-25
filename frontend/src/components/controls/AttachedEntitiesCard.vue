@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { mdiChevronRight } from '@mdi/js';
-import { ApiHttpError, getDeviceEntities } from '@/api/http';
+import { mdiChevronRight, mdiGauge, mdiWrenchOutline } from '@mdi/js';
+import { tileIcon } from '../tiles/tileState';
+import { sensorIcon } from '@/utils/deviceMeta';
+import { getDeviceEntities } from '@/api/http';
 import type { AttachedEntity, Device } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useDevicesStore } from '@/stores/devices';
@@ -10,9 +12,7 @@ import {
   formatAttachedEntityValue,
   formatHubChildValue,
   getChildDevices,
-  isDiagnosticOrConfig,
-  isUnavailableEntity,
-  stripDeviceNamePrefix,
+  isClearFault, isMainReading, commonPrefix, readingName,
 } from '@/utils/deviceGroups';
 
 const POLL_MS = 15_000;
@@ -27,7 +27,7 @@ const devicesStore = useDevicesStore();
 
 const entities = ref<AttachedEntity[]>([]);
 const fetchFailed = ref(false);
-const hasLoaded = ref(false);
+const expanded = ref(false);
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let abortController: AbortController | null = null;
@@ -44,25 +44,15 @@ const dedupedEntities = computed(() =>
   entities.value.filter((e) => !e.alias || !hubChildAliasSet.value.has(e.alias)),
 );
 
-const availableNormal = computed(() =>
-  dedupedEntities.value.filter((e) => !isUnavailableEntity(e) && !isDiagnosticOrConfig(e)),
-);
+const main = computed(() => dedupedEntities.value.filter(isMainReading));
+const diagnostics = computed(() => dedupedEntities.value.filter(e => !isMainReading(e)));
+const prefix = computed(() => commonPrefix(entities.value.map(e => e.name)));
+const childPrefix = computed(() => commonPrefix(hubChildren.value.map(d => d.name)));
 
-const availableDiagnostic = computed(() =>
-  dedupedEntities.value.filter((e) => !isUnavailableEntity(e) && isDiagnosticOrConfig(e)),
-);
-
-const unavailableEntities = computed(() =>
-  dedupedEntities.value.filter((e) => isUnavailableEntity(e)),
-);
-
-const totalCount = computed(() => hubChildren.value.length + dedupedEntities.value.length);
-
-const shouldRender = computed(() => totalCount.value > 0 || fetchFailed.value);
-
-function displayName(rawName: string): string {
-  return stripDeviceNamePrefix(rawName, props.device.name);
-}
+const groups = computed(() => [main.value, diagnostics.value].map((rows, index) => ({
+  rows, children: hubChildren.value.filter(child => (child.name.includes(' * ') || ('value' in child && isClearFault(child.name, child.value))) === !!index),
+})));
+const deviceName = computed(() => props.device.default_name || props.device.name);
 
 function openAlias(alias: string): void {
   void router.push({ name: 'device', params: { alias }, query: route.query });
@@ -77,17 +67,10 @@ async function loadEntities(): Promise<void> {
     if (controller.signal.aborted) return;
     entities.value = Array.isArray(res.entities) ? res.entities : [];
     fetchFailed.value = false;
-    hasLoaded.value = true;
   } catch (err) {
     if (controller.signal.aborted) return;
-    if (err instanceof ApiHttpError && err.status === 502) {
-      fetchFailed.value = true;
-    } else if (err instanceof Error && err.name === 'AbortError') {
-      return;
-    } else {
-      fetchFailed.value = true;
-    }
-    hasLoaded.value = true;
+    if (err instanceof Error && err.name === 'AbortError') return;
+    fetchFailed.value = true;
   }
 }
 
@@ -123,7 +106,7 @@ watch(
   () => {
     entities.value = [];
     fetchFailed.value = false;
-    hasLoaded.value = false;
+    expanded.value = false;
     void loadEntities();
     startPolling();
   },
@@ -147,221 +130,30 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section v-if="shouldRender" class="attached-card" aria-label="更多数据">
-    <header class="attached-head">
-      <h2 class="attached-title tabular-nums">更多数据（{{ totalCount }}）</h2>
-      <span v-if="fetchFailed" class="attached-error">暂时无法读取</span>
-    </header>
-
-    <ul v-if="hubChildren.length" class="attached-list" aria-label="附属设备">
-      <li v-for="child in hubChildren" :key="child.alias" class="attached-item">
-        <button
-          type="button"
-          class="attached-row is-clickable"
-          @click="openAlias(child.alias)"
-        >
-          <span class="row-name">{{ displayName(child.name) }}</span>
-          <span class="row-right">
-            <span class="row-value tabular-nums">{{ formatHubChildValue(child) }}</span>
-            <MdiIcon :path="mdiChevronRight" :size="16" class="row-chevron" />
-          </span>
+  <section v-if="hubChildren.length || dedupedEntities.length || fetchFailed" class="attached-card list-group" aria-label="附属数据">
+    <p v-if="fetchFailed" class="list-row list-error"><MdiIcon :path="mdiGauge" />附属数据读取失败</p>
+    <template v-for="(group, index) in groups" :key="index">
+      <button v-if="index && (group.children.length + group.rows.length)" class="list-row" :aria-expanded="expanded" @click="expanded = !expanded">
+        <MdiIcon :path="mdiWrenchOutline" />诊断
+        <span class="list-end"><MdiIcon :path="mdiChevronRight" /></span>
+      </button>
+      <template v-if="!index || expanded">
+        <button v-for="child in group.children" :key="child.alias" class="list-row" @click="openAlias(child.alias)">
+          <MdiIcon :path="tileIcon(child)" />
+          <span class="list-name">{{ readingName(child.name, 'device_class' in child ? child.device_class : null, childPrefix, deviceName) }}</span>
+          <span class="list-end"><span>{{ formatHubChildValue(child) }}</span><MdiIcon :path="mdiChevronRight" /></span>
         </button>
-      </li>
-    </ul>
-
-    <ul v-if="availableNormal.length" class="attached-list" aria-label="附属实体">
-      <li v-for="ent in availableNormal" :key="ent.entity_id" class="attached-item">
-        <button
-          v-if="ent.alias"
-          type="button"
-          class="attached-row is-clickable"
-          @click="openAlias(ent.alias)"
-        >
-          <span class="row-name">{{ displayName(ent.name) }}</span>
-          <span class="row-right">
-            <span class="row-value tabular-nums">{{ formatAttachedEntityValue(ent) }}</span>
-            <MdiIcon :path="mdiChevronRight" :size="16" class="row-chevron" />
-          </span>
-        </button>
-        <div v-else class="attached-row">
-          <span class="row-name">{{ displayName(ent.name) }}</span>
-          <span class="row-value tabular-nums">{{ formatAttachedEntityValue(ent) }}</span>
-        </div>
-      </li>
-    </ul>
-
-    <details v-if="availableDiagnostic.length" class="attached-details">
-      <summary class="attached-summary tabular-nums">
-        设备设置与诊断（{{ availableDiagnostic.length }}）
-      </summary>
-      <ul class="attached-list">
-        <li v-for="ent in availableDiagnostic" :key="ent.entity_id" class="attached-item">
-          <button
-            v-if="ent.alias"
-            type="button"
-            class="attached-row is-clickable"
-            @click="openAlias(ent.alias)"
-          >
-            <span class="row-name">{{ displayName(ent.name) }}</span>
-            <span class="row-right">
-              <span class="row-value tabular-nums">{{ formatAttachedEntityValue(ent) }}</span>
-              <MdiIcon :path="mdiChevronRight" :size="16" class="row-chevron" />
-            </span>
-          </button>
-          <div v-else class="attached-row">
-            <span class="row-name">{{ displayName(ent.name) }}</span>
-            <span class="row-value tabular-nums">{{ formatAttachedEntityValue(ent) }}</span>
-          </div>
-        </li>
-      </ul>
-    </details>
-
-    <details v-if="unavailableEntities.length" class="attached-details">
-      <summary class="attached-summary tabular-nums">
-        显示全部（{{ unavailableEntities.length }}）
-      </summary>
-      <ul class="attached-list">
-        <li v-for="ent in unavailableEntities" :key="ent.entity_id" class="attached-item">
-          <button
-            v-if="ent.alias"
-            type="button"
-            class="attached-row is-clickable is-muted"
-            @click="openAlias(ent.alias)"
-          >
-            <span class="row-name">{{ displayName(ent.name) }}</span>
-            <span class="row-right">
-              <span class="row-value tabular-nums">{{ formatAttachedEntityValue(ent) }}</span>
-              <MdiIcon :path="mdiChevronRight" :size="16" class="row-chevron" />
-            </span>
-          </button>
-          <div v-else class="attached-row is-muted">
-            <span class="row-name">{{ displayName(ent.name) }}</span>
-            <span class="row-value tabular-nums">{{ formatAttachedEntityValue(ent) }}</span>
-          </div>
-        </li>
-      </ul>
-    </details>
+        <component :is="ent.alias ? 'button' : 'div'" v-for="ent in group.rows" :key="ent.entity_id"
+          class="list-row" @click="ent.alias && openAlias(ent.alias)">
+          <MdiIcon :path="sensorIcon(ent.device_class)" />
+          <span class="list-name">{{ readingName(ent.name, ent.device_class, prefix, deviceName) }}</span>
+          <span class="list-end"><span>{{ formatAttachedEntityValue(ent) }}</span><MdiIcon v-if="ent.alias" :path="mdiChevronRight" /></span>
+        </component>
+      </template>
+    </template>
   </section>
 </template>
 
 <style scoped>
-.attached-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-}
-
-.attached-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.attached-title {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-ink);
-}
-
-.attached-error {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.attached-list {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  overflow: hidden;
-}
-
-.attached-item + .attached-item {
-  border-top: 1px solid var(--color-border);
-}
-
-.attached-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 44px;
-  padding: 10px 12px;
-  border: none;
-  background: transparent;
-  color: var(--color-ink);
-  font-size: var(--text-sm);
-  text-align: left;
-}
-
-.attached-row.is-clickable {
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-out);
-}
-
-.attached-row.is-clickable:hover {
-  background: var(--color-bg-subtle);
-}
-
-.attached-row.is-muted {
-  color: var(--color-ink-subtle);
-}
-
-.row-name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--color-ink-muted);
-}
-
-.attached-row.is-clickable .row-name {
-  color: var(--color-ink);
-  font-weight: 500;
-}
-
-.row-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.row-value {
-  font-weight: 600;
-  color: var(--color-ink);
-  white-space: nowrap;
-}
-
-.attached-row.is-muted .row-value {
-  color: var(--color-ink-subtle);
-  font-weight: 500;
-}
-
-.row-chevron {
-  color: var(--color-ink-subtle);
-  flex-shrink: 0;
-}
-
-.attached-details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.attached-summary {
-  display: flex;
-  align-items: center;
-  min-height: var(--touch-min);
-  cursor: pointer;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--color-ink-muted);
-}
+.list-end { max-width: 48%; }
 </style>

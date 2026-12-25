@@ -3,7 +3,7 @@ import {
   AlertDialog, AlertDialogBackdrop, AlertDialogContent, AlertDialogTitle,
   AlertDialogDescription, AlertDialogClose,
 } from '@ui-sdk/vue/alert-dialog';
-defineProps<{ title: string; description: string; confirmLabel: string; positive?: boolean }>();
+defineProps<{ title: string; description: string; confirmLabel: string; positive?: boolean; agentConfirm?: string; disabled?: boolean }>();
 const emit = defineEmits<{ answer: [approved: boolean] }>();
 
 function onChange(open: boolean, details: { returnValue?: string }) {
@@ -14,29 +14,34 @@ function onChange(open: boolean, details: { returnValue?: string }) {
 <template>
   <AlertDialog :open="true" @open-change="onChange">
     <AlertDialogBackdrop class="veil" />
-    <AlertDialogContent class="review-dialog">
+    <AlertDialogContent class="review-dialog" :class="{ expanded: !!$slots.default }">
       <AlertDialogTitle>{{ title }}</AlertDialogTitle>
       <AlertDialogDescription>{{ description }}</AlertDialogDescription>
+      <slot />
       <footer>
         <AlertDialogClose autofocus>取消</AlertDialogClose>
-        <AlertDialogClose value="confirm" :class="{ positive }" :data-agent-confirm="title + ' ' + description">{{ confirmLabel }}</AlertDialogClose>
+        <AlertDialogClose value="confirm" :class="{ positive }" :disabled="disabled" :data-agent-confirm="agentConfirm ?? title + ' ' + description">{{ confirmLabel }}</AlertDialogClose>
       </footer>
     </AlertDialogContent>
   </AlertDialog>
 </template>
 
 <style scoped>
-.veil { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; border: 0; background: #080f17aa; z-index: 1500; }
+.veil { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; border: 0; background: var(--color-overlay); z-index: 1500; }
 .review-dialog {
   position: fixed; z-index: 1501; margin: 0; border: 0; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
-  width: min(420px, 92vw); padding: 24px; border-radius: 22px;
+  width: min(360px, 92vw); padding: 24px; border-radius: 30px;
   background: var(--color-surface-elevated); color: var(--color-ink);
   display: grid; gap: 16px; max-height: 90dvh; overflow: auto; overflow-wrap: anywhere;
 }
-h2 { font-size: 1.25rem; }
-p { line-height: 1.6; }
+.expanded { width: min(420px, 100vw - 32px); gap: 14px; grid-template-rows: auto auto minmax(0, 1fr) auto; overflow: hidden; }
+.expanded p { color: var(--color-ink-muted); }
+.expanded footer { margin-top: 6px; }
+.expanded button.positive { background: var(--color-ink); }
+h2 { font-size: 20px; }
+p { font-size: var(--text-base); line-height: 1.5; }
 footer { display: flex; gap: 12px; }
-button { flex: 1; min-height: 48px; border-radius: 12px; background: var(--color-bg); }
-button:last-child { background: var(--color-danger-soft); color: var(--color-danger); }
+button { flex: 1; height: 52px; border: 0; border-radius: 26px; color: var(--color-ink); background: var(--color-bg); }
+button:last-child { background: var(--color-danger); color: var(--color-accent-ink); }
 button.positive { background: var(--color-accent); color: var(--color-accent-ink); }
 </style>

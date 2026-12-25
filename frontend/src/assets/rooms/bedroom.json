@@ -1,0 +1,9 @@
+{
+  "room": "bedroom",
+  "size": [3.8, 2.6, 3.4],
+  "wall": {"azimuth": 36, "elevation": 32},
+  "phone": {"azimuth": 36, "elevation": 38},
+  "devices": [
+    {"alias": "bedroom.bed_light", "at": [3.16, 0.84, 0.22], "layers": {"lamp": 1.5}}
+  ]
+}

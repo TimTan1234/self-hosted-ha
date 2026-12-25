@@ -24,12 +24,14 @@ import type { DisplayAs, LightDevice, SwitchDevice } from '@/api/types';
 import DeviceMetaBar from '@/components/controls/DeviceMetaBar.vue';
 import LightDetailPanel from '@/components/details/LightDetailPanel.vue';
 import SwitchDetailPanel from '@/components/details/SwitchDetailPanel.vue';
-import LightTile from '@/components/tiles/LightTile.vue';
+import DeviceTile from '@/components/tiles/DeviceTile.vue';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
 import { isAirPurifierDevice, resolveDeviceIcon } from '@/utils/deviceMeta';
+import AppShell from '@/components/AppShell.vue';
+import { router as appRouter } from '@/router';
 import HomeView from '@/views/HomeView.vue';
 import RoomView from '@/views/RoomView.vue';
 
@@ -115,6 +117,88 @@ describe('v3.7 §13.9 per-device room & §13.10 display_as overrides', () => {
     vi.restoreAllMocks();
   });
 
+  it.each(['/device/living_room.ceiling_light', '/discovery'])('hides only mobile navigation on %s', async path => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: appRouter.options.routes.map(route => ({ path: route.path, meta: route.meta, component: HomeView })),
+    });
+    await router.push(path);
+    const shell = mount(AppShell, { global: { plugins: [router] } });
+    expect(shell.classes()).toContain('hide-mobile-tabbar');
+    expect(shell.find('.bottom-tabbar').exists()).toBe(true);
+    shell.unmount();
+  });
+
+  it('separates PM2.5 from the room measurement in the accessible name', async () => {
+    useRoomsStore().setRooms([{ id: 'bedroom', name: '卧室', icon: null }]);
+    useConnectionStore().setWsStatus('connected');
+    useConnectionStore().setHaConnected(true);
+    useConnectionStore().markLiveSnapshot();
+    const alias = 'bedroom.pm25';
+    useDevicesStore().applySnapshot({
+      [alias]: { alias, room: 'bedroom', name: 'PM2.5', type: 'sensor', device_class: 'pm25',
+        value: 8, unit: 'μg/m³', available: true, options: {}, actions: [], favorite: false,
+        icon: null, last_changed: null, pending: false },
+    });
+    const router = makeTestRouter();
+    await router.isReady();
+    const view = mount(RoomView, { global: { plugins: [router] } });
+    expect(view.get('.room-metrics button').text()).toBe('PM2.5 8');
+    expect(view.get('.room-metrics button').attributes('aria-label')).toBe('PM2.5 8 μg/m³，打开详情');
+    view.unmount();
+  });
+
+  it('其他读数只在设备单独不可用时显示离线', async () => {
+    useRoomsStore().setRooms([{ id: 'bedroom', name: '卧室', icon: null }]);
+    const connection = useConnectionStore();
+    connection.setWsStatus('connected');
+    const devices = useDevicesStore();
+    const sensor = { alias: 'bedroom.lux', room: 'bedroom', name: '照度', type: 'sensor' as const,
+      device_class: 'illuminance', value: null, unit: 'lx', available: true, options: {}, actions: [],
+      favorite: false, icon: null, last_changed: null, pending: false };
+    devices.applySnapshot({ [sensor.alias]: sensor });
+    const router = makeTestRouter();
+    await router.isReady();
+    const view = mount(RoomView, { global: { plugins: [router] } });
+    const reading = () => view.get('.readings button span:last-child').text();
+    expect(reading()).toBe('—');
+    devices.applyDeviceUpdate(sensor.alias, { ...sensor, available: false, pending: true });
+    await flushPromises();
+    expect(reading()).toBe('—');
+    devices.applyDeviceUpdate(sensor.alias, { ...sensor, available: false });
+    await flushPromises();
+    expect(reading()).toBe('离线');
+    connection.setHaConnected(false);
+    await flushPromises();
+    expect(reading()).toBe('—');
+    connection.setHaConnected(true);
+    connection.setWsStatus('disconnected');
+    await flushPromises();
+    expect(reading()).toBe('—');
+    view.unmount();
+  });
+
+  it('adds rooms to both text layers only for duplicate favorites', async () => {
+    useRoomsStore().setRooms([
+      { id: 'gaming_room', name: '游戏室', icon: null },
+      { id: 'bedroom', name: '卧室', icon: null },
+    ]);
+    const first = makeMoesLight({ favorite: true, name: '灯' });
+    const second = makeMoesLight({ favorite: true, name: '灯', room: 'bedroom', alias: 'bedroom.light' });
+    const unique = makeSwitch({ favorite: true });
+    const hidden = makeSwitch({ alias: 'bedroom.switch', name: unique.name, room: 'bedroom' });
+    useDevicesStore().applySnapshot({ [first.alias]: first, [second.alias]: second, [unique.alias]: unique, [hidden.alias]: hidden });
+    const router = makeTestRouter('/');
+    await router.isReady();
+    const view = mount(HomeView, { global: { plugins: [router], provide: { editFavorites: vi.fn() } } });
+    for (const layer of ['.tile-name', '.fill-name']) {
+      expect(view.get(`[data-alias="${first.alias}"] ${layer}`).text()).toBe('灯 游戏室');
+      expect(view.get(`[data-alias="${second.alias}"] ${layer}`).text()).toBe('灯 卧室');
+      expect(view.get(`[data-alias="${unique.alias}"] ${layer}`).text()).toBe(unique.name);
+    }
+    view.unmount();
+  });
+
   it('groups rooms by device.room (never alias) across RoomView, HomeView, and WS device_update', async () => {
     const roomsStore = useRoomsStore();
     const devicesStore = useDevicesStore();
@@ -150,12 +234,11 @@ describe('v3.7 §13.9 per-device room & §13.10 display_as overrides', () => {
     // HomeView room summary counts active device under device.room (bedroom), not gaming_room
     const homeRouter = makeTestRouter('/');
     await homeRouter.isReady();
-    const homeView = mount(HomeView, { global: { plugins: [homeRouter] } });
-    const roomCards = homeView.findAll('.room-card');
-    const bedroomCard = roomCards.find((c) => c.text().includes('卧室'));
-    const gamingCard = roomCards.find((c) => c.text().includes('游戏室'));
-    expect(bedroomCard?.text()).toContain('1 盏灯亮着');
-    expect(gamingCard?.text()).toContain('共 0 台设备');
+    const homeView = mount(HomeView, { global: { provide: { editFavorites: vi.fn() }, plugins: [homeRouter] } });
+    await homeView.get('.lights-trigger').trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('.sheet h3')?.textContent).toContain('卧室'));
+    expect(document.querySelector('.sheet')?.textContent).not.toContain('游戏室');
+    expect(homeView.get('.lights-trigger').attributes('aria-label')).toContain('1 台设备正在运行');
 
     // WS device_update moving it back to gaming_room updates both views live
     devicesStore.applyDeviceUpdate(movedDevice.alias, {
@@ -166,6 +249,8 @@ describe('v3.7 §13.9 per-device room & §13.10 display_as overrides', () => {
     await flushPromises();
     expect(bedroomView.text()).not.toContain('落地扇灯控');
     expect(gamingView.text()).toContain('落地扇灯控');
+    expect(document.querySelector('.sheet h3')?.textContent).toContain('游戏室');
+    homeView.unmount();
   });
 
   it('DeviceMetaBar calls room & display endpoints, renders restore buttons, and reverts on 422', async () => {
@@ -314,23 +399,21 @@ describe('v3.7 §13.9 per-device room & §13.10 display_as overrides', () => {
     });
     devicesStore.applySnapshot({ [moesFanLight.alias]: moesFanLight });
 
-    const tile = mount(LightTile, { props: { device: moesFanLight } });
+    const tile = mount(DeviceTile, { props: { device: moesFanLight } });
     expect(tile.get('article.tile').attributes('data-type')).toBe('fan');
-    expect(tile.get('article.tile').attributes('style')).toBeUndefined();
+    expect(tile.get('article.tile').attributes('data-lamp')).toBeUndefined();
     expect(tile.get('.tile-icon path').attributes('d')).toBe(mdiFan);
 
     const panel = mount(LightDetailPanel, {
       props: { device: moesFanLight, offline: false },
     });
-    expect(panel.find('.hw-stage-fan').exists()).toBe(true);
-    expect(panel.find('.hw-stage-light').exists()).toBe(false);
-    expect(panel.find('button.hw-model-btn').exists()).toBe(false);
-    expect(panel.text()).not.toContain('风速档位');
-    expect(panel.text()).not.toContain('亮度调节');
-    await panel.get('button.primary-toggle').trigger('click');
-    expect(sender).toHaveBeenCalledWith(moesFanLight.alias, 'toggle', {});
+    expect(panel.get('.big-switch path').attributes('d')).toBe(mdiFan);
+    expect(panel.get('.big-switch path').attributes('d')).not.toBe(mdiCeilingLight);
+    expect(panel.find('input[aria-label=风速档位]').exists()).toBe(false);
+    expect(panel.find('input[aria-label=亮度调节]').exists()).toBe(false);
+    await panel.get('.big-switch').trigger('click');
+    expect(sender).toHaveBeenCalledWith(moesFanLight.alias, 'turn_off', {});
 
-    // 2. Dimmable light displayed as fan keeps capability brightness slider, hides light fixture selector
     const dimFanLight = makeMoesLight({
       alias: 'bedroom.dim_fan_light',
       name: '调光风扇开关',
@@ -341,12 +424,11 @@ describe('v3.7 §13.9 per-device room & §13.10 display_as overrides', () => {
     const dimPanel = mount(LightDetailPanel, {
       props: { device: dimFanLight, offline: false },
     });
-    expect(dimPanel.find('.hw-stage-fan').exists()).toBe(true);
-    expect(dimPanel.find('button.hw-model-btn').exists()).toBe(false);
-    expect(dimPanel.text()).toContain('亮度调节');
-    expect(dimPanel.text()).not.toContain('风速档位');
+    expect(dimPanel.get('.value-icon path').attributes('d')).toBe(mdiFan);
+    expect(dimPanel.get('input[aria-label="亮度调节"]').attributes('aria-valuetext')).toBe('60%');
+    expect(dimPanel.find('[aria-label="风速档位"]').exists()).toBe(false);
+    expect(dimPanel.find('input[aria-label=风速档位]').exists()).toBe(false);
 
-    // 3. Switch displayed as light gets LightStage + fixture selector and only switch toggle (no brightness)
     const switchAsLight = makeSwitch({
       alias: 'study.switch_light',
       name: '灯具开关',
@@ -356,12 +438,10 @@ describe('v3.7 §13.9 per-device room & §13.10 display_as overrides', () => {
     const swLightPanel = mount(SwitchDetailPanel, {
       props: { device: switchAsLight, offline: false },
     });
-    expect(swLightPanel.find('.hw-stage-light').exists()).toBe(true);
-    expect(swLightPanel.find('button.hw-model-btn').exists()).toBe(true);
-    expect(swLightPanel.text()).toContain('开启灯光');
-    expect(swLightPanel.text()).not.toContain('亮度调节');
+    expect(swLightPanel.get('.big-switch path').attributes('d')).toBe(mdiCeilingLightOutline);
+    expect(swLightPanel.get('[role=switch]').attributes('aria-checked')).toBe('false');
+    expect(swLightPanel.find('input[aria-label=亮度调节]').exists()).toBe(false);
 
-    // 4. Switch displayed as heater gets Appliance Stage with data-display-as="heater"
     const switchAsHeater = makeSwitch({
       alias: 'bath.heater',
       name: '暖风机开关',
@@ -371,8 +451,8 @@ describe('v3.7 §13.9 per-device room & §13.10 display_as overrides', () => {
     const swHeaterPanel = mount(SwitchDetailPanel, {
       props: { device: switchAsHeater, offline: false },
     });
-    expect(swHeaterPanel.find('.hw-stage-appliance[data-display-as="heater"]').exists()).toBe(true);
-    expect(swHeaterPanel.text()).toContain('取暖器 · 加热中');
-    expect(swHeaterPanel.text()).toContain('关闭取暖器');
+    expect(swHeaterPanel.get('.big-switch path').attributes('d')).toBe(mdiRadiator);
+    expect(swHeaterPanel.text()).toContain('开');
+    expect(swHeaterPanel.get('[role=switch]').attributes('aria-checked')).toBe('true');
   });
 });

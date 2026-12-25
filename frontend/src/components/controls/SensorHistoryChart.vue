@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { extendHistory, holdHistory, readingNumber } from '@/utils/insights';
+import type uPlot from 'uplot';
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { getDeviceHistory } from '@/api/http';
 import { useUiStore } from '@/stores/ui';
@@ -10,40 +12,66 @@ const props = withDefaults(
     precision?: number;
     revision?: number;
     spacious?: boolean;
+    detail?: boolean;
+    disabled?: boolean;
+    offline?: boolean;
   }>(),
   {
     unit: null,
-    precision: 1,
   },
 );
 
+const emit = defineEmits<{ sample: [point: { value: string; time: string } | null] }>();
 const ui = useUiStore();
 const hours = ref(24);
 const selected = ref<number | null>(null);
-const format = (n: number) => n.toFixed(props.precision) + (props.unit ?? '');
+const numberText = (n: number) => readingNumber(n, props.precision, props.unit);
+const format = (n: number) => numberText(n) + (props.unit ?? '');
 const time = (t: number) => new Date(t * 1000).toLocaleTimeString('zh-CN', {
   hour: '2-digit', minute: '2-digit', hour12: false,
 });
 const hostEl = ref<HTMLElement | null>(null);
 const status = ref<'loading' | 'ready' | 'empty' | 'error'>('loading');
-const errorMsg = ref('');
 
-let plotInstance: { destroy(): void; setSize(size: { width: number; height: number }): void } | null =
-  null;
+let plotInstance: uPlot | null = null;
+let pointer: number | null = null;
+function inspect(event: PointerEvent) {
+  if (!props.detail || props.disabled || !plotInstance) return;
+  const host = event.currentTarget as HTMLElement;
+  if (event.type === 'pointerdown' && pointer == null) {
+    pointer = event.pointerId;
+    host.setPointerCapture(pointer);
+  }
+  if (pointer !== event.pointerId) return;
+  const left = event.clientX - plotInstance.over.getBoundingClientRect().left;
+  const idx = plotInstance.posToIdx(left);
+  const point = cachedPoints[idx];
+  if (point) {
+    plotInstance.setCursor({ left: plotInstance.valToPos(point.t, 'x'), top: plotInstance.valToPos(point.v, 'y') });
+    emit('sample', { value: numberText(point.v), time: time(point.t) });
+  }
+}
+function release() {
+  if (pointer == null) return;
+  pointer = null;
+  plotInstance?.setCursor({ left: -10, top: -10 });
+  emit('sample', null);
+}
+watch(() => props.disabled, disabled => {
+  if (disabled) release();
+  else void renderChart();
+});
 let resizeObserver: ResizeObserver | null = null;
 let loadToken = 0;
 let mediaQuery: MediaQueryList | null = null;
 let cachedPoints: Array<{ t: number; v: number }> = [];
 
-const chartHeight = (width: number) => props.spacious && width >= 700 ? 245 : 170;
+const chartHeight = (width: number) => props.spacious && width >= 800 ? 340 : props.detail ? 230 : 170;
 const sampleTime = (t: number) => new Date(t * 1000).toLocaleString('zh-CN', {
   month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
 });
 
-function readCssColor(name: string, fallback: string): string {
-  if (typeof window === 'undefined' || typeof document === 'undefined' || !document.body) {
-    return fallback;
-  }
+function readCssColor(name: string): string {
   const probe = document.createElement('span');
   probe.style.position = 'absolute';
   probe.style.visibility = 'hidden';
@@ -52,10 +80,11 @@ function readCssColor(name: string, fallback: string): string {
   document.body.appendChild(probe);
   const resolved = getComputedStyle(probe).color.trim();
   probe.remove();
-  return resolved && !resolved.includes('light-dark') ? resolved : fallback;
+  return resolved;
 }
 
 function destroyChart(): void {
+  release();
   if (resizeObserver) {
     resizeObserver.disconnect();
     resizeObserver = null;
@@ -81,10 +110,37 @@ async function mountUplot(numeric: Array<{ t: number; v: number }>, token: numbe
   const xs = numeric.map((p) => p.t);
   const ys = numeric.map((p) => p.v);
 
-  const accent = readCssColor('--color-accent', '#E85D2A');
-  const inkMuted = readCssColor('--color-ink-muted', '#B8AEA1');
-  const grid = readCssColor('--color-border', '#38322C');
-  const fill = readCssColor('--color-accent-soft', 'rgba(232, 93, 42, 0.16)');
+  const accent = readCssColor('--color-ink');
+  const shade = readCssColor('--color-accent-soft');
+  const inkMuted = readCssColor('--color-ink-muted');
+  const extrema = [...new Set([ys.indexOf(Math.max(...ys)), ys.indexOf(Math.min(...ys))])];
+  function labels(u: uPlot) {
+    const ctx = u.ctx;
+    const ratio = ctx.canvas.width / u.width;
+    ctx.save();
+    ctx.scale(ratio, ratio);
+    ctx.font = '500 15px ' + getComputedStyle(u.root).getPropertyValue('--font-digits');
+    ctx.fillStyle = accent;
+    ctx.textAlign = 'center';
+    extrema.forEach((idx, i) => {
+      const value = ys[idx]!;
+      const text = numberText(value) + (props.unit === '°C' || props.unit === '°' ? '°' : '');
+      const margin = ctx.measureText(text).width / 2 + 2;
+      const x = u.bbox.left / ratio + u.valToPos(xs[idx]!, 'x');
+      const y = u.bbox.top / ratio + u.valToPos(value, 'y');
+      ctx.beginPath();
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText(text, Math.max(margin, Math.min(u.width - margin, x)), y + (i ? 20 : -10));
+    });
+    ctx.fillStyle = inkMuted;
+    for (let i = 0; i < 5; i++) {
+      const t = xs[0]! + (xs[xs.length - 1]! - xs[0]!) * i / 4;
+      ctx.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center';
+      ctx.fillText(time(t), u.width * i / 4, u.height - 4);
+    }
+    ctx.restore();
+  }
 
   const width = Math.max(260, hostEl.value.clientWidth || 320);
 
@@ -92,33 +148,24 @@ async function mountUplot(numeric: Array<{ t: number; v: number }>, token: numbe
     {
       width,
       height: chartHeight(width),
-      cursor: { drag: { x: false, y: false }, y: false, lock: false },
-      hooks: { setCursor: [u => { selected.value = u.cursor.idx ?? null; }] },
+      padding: [25, 4, 46, 4],
+      cursor: { drag: { x: false, y: false }, y: false, lock: false, bind: props.detail ? { mousemove: () => null, mouseleave: () => null } : {} },
+      hooks: { draw: [labels], setCursor: [u => { selected.value = u.cursor.idx ?? null; }] },
       legend: { show: false },
       scales: { x: { time: true } },
-      axes: [
-        {
-          values: (_u, vals) => vals.map(time),
-          stroke: inkMuted,
-          grid: { stroke: grid, width: 1 },
-          ticks: { stroke: grid, width: 1 },
-          font: '11px sans-serif',
-        },
-        {
-          stroke: inkMuted,
-          grid: { stroke: grid, width: 1 },
-          ticks: { stroke: grid, width: 1 },
-          font: '11px sans-serif',
-          size: Math.max(64, ...ys.map(y => format(y).length * 8 + 14)),
-          values: (_u, vals) => vals.map(format),
-        },
-      ],
+      axes: [{ show: false }, { show: false }],
       series: [
         {},
         {
           stroke: accent,
+          points: { show: false },
           width: 2,
-          fill,
+          fill: u => {
+            const gradient = u.ctx.createLinearGradient(0, 0, 0, u.ctx.canvas.height);
+            gradient.addColorStop(0, shade);
+            gradient.addColorStop(1, 'transparent');
+            return gradient;
+          },
         },
       ],
     },
@@ -138,11 +185,11 @@ async function mountUplot(numeric: Array<{ t: number; v: number }>, token: numbe
 }
 
 async function renderChart(): Promise<void> {
+  if (props.disabled) return;
   const token = ++loadToken;
   destroyChart();
   cachedPoints = [];
   selected.value = null;
-  errorMsg.value = '';
   status.value = 'loading';
 
   try {
@@ -158,16 +205,16 @@ async function renderChart(): Promise<void> {
     }
     const numeric = Array.from(points, ([t, v]) => ({ t, v })).sort((a, b) => a.t - b.t);
 
+    extendHistory(numeric, !props.disabled && !props.offline);
     if (numeric.length < 2) {
       status.value = 'empty';
       return;
     }
 
-    cachedPoints = numeric;
-    await mountUplot(numeric, token);
+    cachedPoints = holdHistory(numeric, props.unit, hours.value * 3600);
+    await mountUplot(cachedPoints, token);
   } catch {
     if (token !== loadToken) return;
-    errorMsg.value = '加载历史趋势失败，请稍后重试';
     status.value = 'error';
   }
 }
@@ -178,7 +225,7 @@ function redrawWithTheme(): void {
 }
 
 watch(
-  [() => props.alias, hours, () => props.revision],
+  [() => props.alias, hours, () => props.offline, () => props.revision],
   () => {
     void renderChart();
   },
@@ -205,21 +252,21 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="history-box" :aria-label="hours + ' 小时变化趋势'">
+  <section class="history-box" :class="{ detail }" :aria-label="hours + ' 小时变化趋势'">
     <header class="history-head">
-      <h2>{{ hours }} 小时趋势</h2>
+      <h2 v-if="!detail">{{ hours }} 小时趋势</h2>
       <div class="ranges" role="group" aria-label="历史范围">
         <button v-for="h in [1, 6, 24]" :key="h" type="button" :aria-pressed="hours === h"
-          @click="hours = h">{{ h }} 小时</button>
+          :disabled="disabled" @click="hours = h">{{ h }} 小时</button>
       </div>
     </header>
-    <p v-if="status === 'loading'" class="history-state">正在加载 {{ hours }} 小时历史趋势…</p>
+    <p v-if="status === 'loading'" class="history-state"><span v-if="!disabled" :class="{ 'sr-only': detail }">正在加载 {{ hours }} 小时历史趋势…</span></p>
     <p v-else-if="status === 'empty'" class="history-state">暂无历史数据</p>
     <div v-else-if="status === 'error'" class="history-state">
-      <p>{{ errorMsg }}</p>
-      <button type="button" class="retry-btn" @click="renderChart">重新加载</button>
+      <p>历史数据加载失败</p>
+      <button type="button" class="retry-btn" :disabled="disabled" @click="renderChart">重试</button>
     </div>
-    <div v-if="status === 'ready'" class="stats tabular-nums">
+    <div v-if="status === 'ready'" class="stats tabular-nums sr-only">
       <span>采样最低<strong>{{ format(Math.min(...cachedPoints.map(p => p.v))) }}</strong></span>
       <span>采样最高<strong>{{ format(Math.max(...cachedPoints.map(p => p.v))) }}</strong></span>
       <span v-if="selected != null && cachedPoints[selected]">
@@ -227,7 +274,7 @@ onUnmounted(() => {
       </span>
       <span v-else>最近采样 <time v-if="spacious">{{ sampleTime(cachedPoints[cachedPoints.length - 1].t) }}</time><strong>{{ format(cachedPoints[cachedPoints.length - 1].v) }}</strong></span>
     </div>
-    <div ref="hostEl" class="chart-host" :hidden="status !== 'ready'" />
+    <div ref="hostEl" class="chart-host" data-drawer-no-drag @pointerdown="inspect" @pointermove="inspect" @pointerup="release" @pointercancel="release" @lostpointercapture="release" :hidden="status !== 'ready'" />
   </section>
 </template>
 
@@ -255,17 +302,7 @@ onUnmounted(() => {
 .ranges button { color: var(--color-ink-muted); background: transparent; border: 0; cursor: pointer; border-radius: 12px; padding: 9px 14px; font-size: var(--text-sm); }
 .ranges button[aria-pressed=true] { background: var(--color-accent-soft); color: var(--color-accent-text); }
 .ranges button:hover { color: var(--color-ink); }
-.stats strong { display: block; margin-top: 4px; font-size: 20px; color: var(--color-ink); }
-.stats span:last-child strong { color: var(--color-accent-text); }
 .chart-host :deep(.u-cursor-x) { border-right-color: var(--color-ink-muted); }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding: 16px 0;
-  text-align: center;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
 
 .history-state {
   min-height: 150px;
@@ -302,10 +339,14 @@ onUnmounted(() => {
 @media (max-width: 639px) {
   .history-head { display: grid; justify-content: stretch; gap: 8px; }
   .ranges button { flex: 1; min-height: 44px; padding: 6px; white-space: nowrap; }
-  .stats { grid-template-columns: repeat(3,minmax(0,1fr)); padding: 10px 0; overflow-wrap: anywhere; }
-  .stats strong { font-size: clamp(15px,4.5vw,20px); }
-  .stats time { display: block; }
-  .stats span { display: flex; flex-direction: column; justify-content: space-between; }
 }
 
+.history-box.detail { padding: 0; border: 0; background: none; margin-top: 34px; width: 100%; display: flex; flex-direction: column; }
+.detail .chart-host { touch-action: none; }
+.detail .history-state { min-height: 230px; }
+.detail .history-head { display: flex; order: 1; justify-content: center; }
+[data-offline] .history-box.detail { opacity: .45; }
+.detail .ranges { margin-top: 26px; display: flex; gap: 0; padding: 4px; border-radius: 30px; background: var(--glass-chip); box-shadow: inset 0 0 0 1px var(--glass-ring); }
+.detail .ranges button { min-width: 84px; height: var(--touch-min); padding: 0; border: 0; border-radius: 26px; background: none; color: var(--color-ink-muted); font-size: var(--detail-size, var(--text-base)); font-weight: 500; }
+.detail .ranges button[aria-pressed='true'] { background: var(--color-surface-active); color: var(--color-ink); box-shadow: var(--shadow-tile); }
 </style>

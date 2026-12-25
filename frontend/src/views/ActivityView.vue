@@ -1,49 +1,38 @@
 <script setup lang="ts">
-import { useActivitySource } from '@/composables/useActivitySource';
+import { sceneFailures, sceneSuffix } from '@/utils/activity';
 import LoadingRows from '@/components/LoadingRows.vue';
 import { computed, onMounted, ref } from 'vue';
-import { mdiRefresh, mdiAlertCircleOutline, mdiLightningBoltOutline, mdiCogSyncOutline, mdiGestureTap, mdiCreation } from '@mdi/js';
 import type { ActivityItem } from '@/api/types';
-import { failureDetail, failureLabel } from '@/utils/actionResult';
-import ConnectionPill from '@/components/ConnectionPill.vue';
-import MdiIcon from '@/components/MdiIcon.vue';
-import { useMinBusy } from '@/composables/useMinBusy';
-import { formatRelativeTime } from '@/composables/useRelativeTime';
-import { useActivityStore } from '@/stores/activity';
+import { failureDetail } from '@/utils/actionResult';
+import { HISTORY_LIMIT, useActivityStore } from '@/stores/activity';
 import { useAutomationsStore } from '@/stores/automations';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
-import { useSchedulesStore } from '@/stores/schedules';
 import { formatActionChinese, formatDisplayAs } from '@/utils/deviceMeta';
 
 const activityStore = useActivityStore();
-const refreshBusy = useMinBusy(() => activityStore.loading);
 const automationsStore = useAutomationsStore();
 const devicesStore = useDevicesStore();
 const roomsStore = useRoomsStore();
 const scenesStore = useScenesStore();
-const schedulesStore = useSchedulesStore();
 
-const filters = ['全部', '自动化与定时', '失败'] as const;
+const filters = ['全部', '自动', '失败'] as const;
 const filter = ref<typeof filters[number]>('全部');
 function automated(item: ActivityItem) {
-  return item.kind === 'scene_auto' || item.kind === 'schedule' || item.kind === 'countdown' || /^(auto|rule|schedule|countdown):/.test(item.source);
+  return item.kind === 'scene_auto' || item.kind === 'automation' || item.kind === 'schedule' || item.kind === 'countdown' || /^(auto|rule|schedule|countdown):/.test(item.source);
 }
-function entryIcon(item: ActivityItem) {
-  if (!item.ok) return mdiAlertCircleOutline;
-  if (automated(item)) return mdiCogSyncOutline;
-  if (item.source.startsWith('ai:')) return mdiCreation;
-  if (item.kind === 'scene' || item.source.startsWith('scene:')) return mdiLightningBoltOutline;
-  return mdiGestureTap;
+function source(item: ActivityItem) {
+  if (/^(schedule|countdown):/.test(item.source) || item.kind === 'schedule') return '定时';
+  if (item.source.startsWith('ai:') || item.kind === 'assistant') return '管家';
+  if (automated(item)) return '自动';
+  if (item.source.startsWith('scene:')) return '场景';
+  return item.source.startsWith('user:') ? item.source.slice(5) : '其他来源';
 }
 const groups = computed(() => activityStore.groupedByDate.map(group => ({
   ...group, items: group.items.filter(item => filter.value === '全部' ||
-    (filter.value === '失败' ? !item.ok : automated(item))),
+    (filter.value === '失败' ? !item.ok : automated(item))).map(item => ({ item, title: targetTitle(item) })),
 })).filter(group => group.items.length));
-const failed = computed(() => activityStore.items.filter(item => !item.ok).length);
-
-const formatSource = useActivitySource();
 
 const COUNTDOWN_LABELS: Record<string, string> = {
   set: '设置倒计时', extend: '延长倒计时', cancel: '取消倒计时', acknowledge: '已核对倒计时',
@@ -57,8 +46,8 @@ const SCENE_EDIT_LABELS: Record<string, string> = {
 };
 
 const KIOSK_EDIT_LABELS: Record<string, string> = {
-  update: '壁挂终端布局保存',
-  reset: '壁挂终端恢复默认',
+  update: '墙屏布局保存',
+  reset: '墙屏恢复默认',
   wallpaper_add: '上传壁纸',
   wallpaper_delete: '删除壁纸',
 };
@@ -66,68 +55,63 @@ const KIOSK_EDIT_LABELS: Record<string, string> = {
 // The name recorded with the entry survives a later rename or delete.
 function sceneTitle(item: ActivityItem, id: string): string {
   if (typeof item.params?.name === 'string') return item.params.name;
-  return scenesStore.scenes.find((s) => s.id === id)?.name ?? id;
+  return scenesStore.scenes.find((s) => s.id === id)?.name ?? item.message?.match(/^scene '(.+)' run/)?.[1] ?? id;
 }
 
-function targetTitle(item: ActivityItem): string {
-  if (item.kind === 'scene') {
-    const scName = sceneTitle(item, item.action);
-    return `执行场景 · ${scName}`;
-  }
-  if (item.kind === 'scene_auto') {
-    const scName = sceneTitle(item, item.action);
-    const trig = typeof item.params?.trigger === 'string' ? item.params.trigger : '';
-    return trig ? `自动执行场景 · ${scName}（${trig}）` : `自动执行场景 · ${scName}`;
+function targetTitle(item: ActivityItem): [string, string?] {
+  if (item.kind === 'scene' || item.kind === 'scene_auto') {
+    const fail = sceneFailures(item, devicesStore.byAlias);
+    return [sceneTitle(item, item.action) + sceneSuffix(item, fail?.count)];
   }
   if (item.kind === 'kiosk_edit') {
     const label = KIOSK_EDIT_LABELS[item.action] ?? item.action;
     const roomId = typeof item.params?.room === 'string' ? item.params.room : '';
     const roomName = roomId ? (roomsStore.roomById(roomId)?.name ?? roomId) : '';
-    return roomName ? `${label} · ${roomName}` : label;
+    return [roomName ? `${label} ${roomName}` : label];
   }
   if (item.kind === 'automation') {
     const ruleName = item.source.startsWith('rule:') ? item.source.slice(5) : item.action;
-    return `自动化 · ${automationsStore.displayName(ruleName)}`;
+    return [`自动化 ${automationsStore.displayName(ruleName)}`];
   }
   if (item.kind === 'scene_edit') {
     const label = SCENE_EDIT_LABELS[item.action] ?? item.action;
     const scId = typeof item.params?.scene === 'string' ? item.params.scene : '';
     const scName = scId ? sceneTitle(item, scId) : '';
-    return scName ? `${label} · ${scName}` : label;
+    return [scName ? `${label} ${scName}` : label];
   }
   const dev = item.alias ? devicesStore.byAlias[item.alias] : undefined;
-  const devName = dev?.name ?? item.alias ?? '设备';
+  const devName = dev?.name ?? (item.alias && /[一-鿿]/.test(item.alias) ? item.alias : '未知设备');
   if (item.kind === 'countdown') {
-    return devName + ' · ' + (COUNTDOWN_LABELS[item.action] ?? '倒计时');
+    return [devName, COUNTDOWN_LABELS[item.action] ?? '倒计时'];
   }
   if (item.kind === 'rename') {
     const newName = typeof item.params?.name === 'string' ? item.params.name : '';
-    return `${devName} · ${newName ? `重命名为「${newName}」` : '恢复默认名称'}`;
+    return [devName, newName ? `重命名为“${newName}”` : '恢复默认名称'];
   }
   if (item.kind === 'move_room') {
     const roomId = typeof item.params?.room === 'string' ? item.params.room : '';
     const roomName = roomId ? (roomsStore.roomById(roomId)?.name ?? roomId) : '';
-    return `${devName} · ${roomName ? `移至房间「${roomName}」` : '调整房间'}`;
+    return [devName, roomName ? `移至房间“${roomName}”` : '调整房间'];
   }
   if (item.kind === 'display') {
     const displayAs = typeof item.params?.display_as === 'string' ? item.params.display_as : '';
-    return `${devName} · ${displayAs ? `显示为「${formatDisplayAs(displayAs)}」` : '恢复默认显示类型'}`;
+    return [devName, displayAs ? `显示为“${formatDisplayAs(displayAs)}”` : '恢复默认显示类型'];
   }
   if (item.kind === 'device_add') {
-    return `${devName} · 添加新设备`;
+    return [devName, '添加新设备'];
   }
   if (item.kind === 'device_remove') {
-    return `${devName} · 从系统移除`;
+    return [devName, '从系统移除'];
   }
   if (item.kind === 'assistant') {
-    return item.message || 'AI 管家操作';
+    return [item.message?.replaceAll('待确认', '需确认') || '管家操作'];
   }
   if (item.kind === 'schedule' && item.action.startsWith('scene:')) {
     const scId = item.action.slice(6);
     const scName = scenesStore.scenes.find((s) => s.id === scId)?.name ?? scId;
-    return `定时执行场景 · ${scName}`;
+    return [`定时执行场景 ${scName}`];
   }
-  return `${devName} · ${formatActionChinese(item.action, item.params, dev?.type)}`;
+  return [devName, formatActionChinese(item.action, item.params, dev?.type)];
 }
 
 function formatClock(iso: string): string {
@@ -137,321 +121,65 @@ function formatClock(iso: string): string {
 }
 
 function formatError(item: ActivityItem): string {
+  if (item.kind === 'scene' || item.kind === 'scene_auto') return sceneFailures(item, devicesStore.byAlias)?.detail ?? '';
   // Schedule messages include the internal job name and phase in English.
   return failureDetail(item.error, devicesStore.byAlias, item.kind === 'schedule' && item.error ? null : item.message);
 }
 
 async function refresh(): Promise<void> {
   try {
-    await activityStore.fetchActivity(50);
+    await activityStore.fetchActivity(HISTORY_LIMIT);
   } catch {
     // Error message is stored in activityStore.error
   }
 }
 
 onMounted(() => {
-  if (!activityStore.loaded && !activityStore.loading) {
+  if (!activityStore.historyRequested && (!activityStore.loaded || activityStore.items.length >= 50)) {
     void refresh();
   }
   if (!automationsStore.loaded && !automationsStore.loading) {
     void automationsStore.fetchAutomations().catch(() => {});
   }
-  if (!schedulesStore.loaded && !schedulesStore.loading) {
-    void schedulesStore.fetchSchedules().catch(() => {});
-  }
 });
 </script>
 
 <template>
-  <section class="activity-page">
-    <header class="page-head">
-      <h1>家庭动态</h1>
-      <div class="head-right">
-        <ConnectionPill />
-        <button
-          type="button"
-          class="refresh-btn"
-          :disabled="refreshBusy"
-          :aria-busy="refreshBusy"
-          aria-label="刷新家庭动态"
-          @click="refresh"
-        >
-          <span class="refresh-icon" :data-busy="refreshBusy"><MdiIcon :path="mdiRefresh" :size="18" /></span>
-          <span>刷新</span>
-        </button>
-      </div>
-    </header>
-
-    <div v-if="activityStore.items.length" class="toolbar">
-      <div class="filters" role="group" aria-label="筛选家庭动态">
-        <button v-for="option in filters" :key="option" type="button" :aria-pressed="option === filter"
-          @click="filter = option">{{ option }}<span v-if="option === '失败' && failed">{{ failed }}</span></button>
-      </div>
-      <span>共 {{ activityStore.items.length }} 条记录</span>
+  <section class="activity-page control-page">
+    <header class="control-header"><h1>动态</h1></header>
+    <div v-if="activityStore.error" class="page-error" role="alert">{{ activityStore.error }}<button @click="refresh">重试</button></div>
+    <div class="segments" role="group" aria-label="筛选家庭动态">
+      <button v-for="option in filters" :key="option" :aria-pressed="option === filter" @click="filter = option">{{ option }}</button>
     </div>
-
-    <div v-if="activityStore.error" class="error-banner" role="alert">
-      <span>{{ activityStore.error }}</span>
-      <button
-        type="button"
-        class="retry-btn"
-        :disabled="activityStore.loading"
-        @click="refresh"
-      >
-        重试
-      </button>
-    </div>
-
-    <LoadingRows v-if="activityStore.loading && !activityStore.items.length" label="正在加载动态记录…" />
-
-    <p v-else-if="!activityStore.items.length && !activityStore.error" class="empty-note">暂无动态记录</p>
-
-    <p v-else-if="activityStore.items.length && !groups.length" class="empty-note" role="status">
-      {{ filter === '失败' ? '当前记录中没有失败的操作' : '当前记录中没有自动化或定时操作' }}
+    <LoadingRows v-if="activityStore.loading && !activityStore.items.length" label="正在加载动态…" />
+    <p v-else-if="!groups.length && !activityStore.error" class="page-empty">
+      {{ filter === '全部' ? '还没有动态' : filter === '失败' ? '没有失败的操作' : '没有自动执行的操作' }}
     </p>
-    <div v-else class="groups">
-      <section v-for="group in groups" :key="group.dateKey" class="group">
-        <h2 class="group-title">{{ group.label }}</h2>
-        <ul class="entry-list">
-          <li
-            v-for="item in group.items"
-            :key="item.id"
-            class="entry-item"
-            :data-failed="!item.ok || undefined"
-          >
-            <span class="activity-icon"><MdiIcon :path="entryIcon(item)" :size="20" /></span>
-            <div class="entry-main">
-              <p class="entry-target">{{ targetTitle(item) }}</p>
-              <p class="entry-meta tabular-nums">
-                <span>{{ formatClock(item.ts) }}</span>
-                <span>·</span>
-                <span>{{ formatSource(item.source) }}</span>
-                <span v-if="formatRelativeTime(item.ts)">· {{ formatRelativeTime(item.ts) }}</span>
-              </p>
-              <p v-if="!item.ok" class="entry-error">{{ formatError(item) }}</p>
-            </div>
-            <span class="entry-badge" :data-ok="item.ok || undefined">
-              {{ item.ok ? '成功' : failureLabel(item.error, item.message) }}
-            </span>
-          </li>
-        </ul>
-      </section>
-    </div>
+    <section v-for="group in groups" :key="group.dateKey">
+      <h2 class="page-label">{{ group.label }}</h2>
+      <ul class="entry-list page-group">
+        <li v-for="{ item, title: [name, action] } in group.items" :key="item.id" class="entry-item list-row" :data-failed="!item.ok || undefined">
+          <time :datetime="item.ts">{{ formatClock(item.ts) }}</time>
+          <div class="entry-main">
+            {{ name }} <span v-if="action" class="action">{{ action }}</span>
+            <p v-if="!item.ok && formatError(item)" class="list-error">{{ formatError(item) }}</p>
+          </div>
+          <span class="source" :title="source(item)">{{ source(item) }}<span v-if="item.source.startsWith('rule:')" class="sr-only">自动化：{{ automationsStore.displayName(item.source.slice(5)) }}</span></span>
+        </li>
+      </ul>
+    </section>
   </section>
 </template>
 
 <style scoped>
-.activity-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.page-head h1 {
-  font-size: var(--text-page-title);
-  font-weight: 600;
-}
-
-.head-right {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.head-right :deep(.conn-pill) {
-  min-height: var(--touch-min);
-}
-
-.refresh-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: var(--touch-min);
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  font-size: var(--text-sm);
-  line-height: 1.2;
-}
-
-.refresh-btn > span:last-child {
-  text-box: trim-both cap alphabetic;
-}
-
-.refresh-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.groups {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.group-title {
-  margin-bottom: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--color-ink-muted);
-}
-
-.toolbar, .filters, .filters button, .entry-item {
-  display: flex;
-  align-items: center;
-}
-.toolbar {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 12px;
-  color: var(--color-ink-muted);
-  font-size: var(--text-sm);
-}
-.filters {
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  padding: 4px;
-  border-radius: 24px;
-}
-.filters button {
-  padding: 8px 17px;
-  gap: 8px;
-  background: transparent;
-  border: 0;
-  border-radius: 21px;
-  min-height: var(--touch-min);
-}
-.filters button:hover { color: var(--color-ink); }
-.filters button[aria-pressed='true'] {
-  color: var(--color-ink);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-control);
-}
-.filters span {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  padding: 2px 7px;
-  border-radius: 12px;
-  font-size: 12px;
-}
-.entry-list {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-.entry-item {
-  gap: 16px;
-  padding: 16px 20px;
-}
-.entry-item + .entry-item { border-top: 1px solid var(--color-border); }
-.activity-icon {
-  border-radius: 14px;
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  color: var(--color-cool);
-  background: var(--color-cool-soft);
-}
-.entry-item[data-failed] .activity-icon {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-
-.entry-main {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.entry-target {
-  font-weight: 600;
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.entry-meta {
-  margin-top: 2px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-  overflow-wrap: anywhere;
-}
-
-.entry-error {
-  margin-top: 4px;
-  font-size: var(--text-xs);
-  color: var(--color-danger);
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.entry-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  white-space: nowrap;
-  flex-shrink: 0;
-  text-box: trim-both cap alphabetic;
-}
-
-.error-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-danger);
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  font-size: var(--text-sm);
-}
-
-.retry-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.empty-note {
-  color: var(--color-ink-muted);
-  font-size: var(--text-sm);
-}
-
-.entry-badge[data-ok] {
-  background: var(--color-ok-soft);
-  color: var(--color-ok);
-}
+.activity-page { max-width: 680px; margin-inline: auto; gap: 0; }
+.segments { margin-top: 24px; }
+.entry-list { margin: 0; list-style: none; }
+.entry-item { gap: 12px; padding-block: 8px; }
+.action { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.entry-main { flex: 1; min-width: 0; }
+.entry-main:not(:has(.action)) { text-wrap: balance; }
+.list-error, .source { font-size: 15px; }
+.source { max-width: 40%; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow-wrap: anywhere; color: var(--color-ink-muted); overflow: hidden; text-overflow: ellipsis; }
+time { flex: none; width: 52px; color: var(--color-ink-muted); font: 500 17px var(--font-digits); font-variant-numeric: tabular-nums; }
 </style>

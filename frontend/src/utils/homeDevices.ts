@@ -30,10 +30,3 @@ export function homeDeviceRows(devices: Record<string, Device>, reliable: (d: De
 }
 
 export type HomeDeviceRow = ReturnType<typeof homeDeviceRows>[number];
-export function directPower(row: HomeDeviceRow): 'turn_on' | 'turn_off' | 'toggle' | null {
-  const { device, state } = row;
-  if (!['light', 'switch', 'fan'].includes(device.type) || (state !== 'on' && state !== 'off')) return null;
-  const action = state === 'on' ? 'turn_off' : 'turn_on';
-  if (device.actions.includes(action)) return action;
-  return device.actions.includes('toggle') && !device.protect_power ? 'toggle' : null;
-}

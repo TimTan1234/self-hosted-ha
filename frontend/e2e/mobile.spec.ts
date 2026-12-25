@@ -4,18 +4,18 @@ import { homeSample } from './homeSample';
 test.use({ isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
 
 const screens = [
-  ['/login', '#login-heading'],
+  ['/login', '#login-token'],
   ['/', '.lights-trigger'],
   ['/room/gaming_room', '.room-metrics'],
   ['/insights', '.uplot canvas'],
   ['/scenes', '.scenes-page'],
-  ['/automations', '.rule-card'],
+  ['/automations', '.rule-row'],
   ['/activity', '.activity-page'],
   ['/settings', '.settings-page'],
   ['/discovery', '.discovery-page'],
-  ['/device/gaming_room.light_strip', '.hero-card'],
-  ['/device/gaming_room.fan', '.hero-card'],
-  ['/device/living_room.purifier', '.readings'],
+  ['/device/gaming_room.light_strip', '.detail-controls'],
+  ['/device/gaming_room.fan', '.detail-controls'],
+  ['/device/living_room.purifier', '.detail-note'],
   ['/?kiosk=1&room=gaming_room', '.kiosk-tile'],
 ];
 
@@ -25,6 +25,7 @@ for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.addInitScript(t => localStorage.setItem('ha_theme', t), theme);
     const snapshot = homeSample();
+    snapshot.scenes.push({ ...snapshot.scenes[0], id: 'extra', name: '夜间' });
     const now = Date.now() / 1000;
     await page.routeWebSocket('**/ws**', ws => {
       ws.send(JSON.stringify(snapshot));
@@ -47,7 +48,7 @@ for (const theme of ['light', 'dark']) {
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const overflow = await page.evaluate(() => {
           // Local scrollers for scenes and room tabs intentionally extend past the viewport.
-          const targets = 'html, .env-metric, .env-metric-label, .env-metric-value, .room-metrics, .trend header, .history-head, .ranges, .tile-top-row, .reading-cell, .bottom-tabbar, .tab-link';
+          const targets = 'html, .home-header, .home-header h1, .humidity, .room-metrics, .insights .control-header, .history-head, .ranges, .tile-text, .reading-cell, .bottom-tabbar, .tab-link';
           return [...document.querySelectorAll(targets)]
             .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
             .map(el => el.className || el.tagName);
@@ -56,7 +57,7 @@ for (const theme of ['light', 'dark']) {
       }
       await page.screenshot({ path: info.outputPath((path.split('/').pop() || 'home').replace(/[^\w.-]/g, '_') + '.png') });
       if (path === '/' || path.startsWith('/room/')) {
-        const tabs = page.locator('.room-filter-track, .room-tabs');
+        const tabs = page.locator(path === '/' ? '.scene-strip' : '.room-tabs');
         await expect(tabs).toHaveCSS('scrollbar-width', 'none');
         await expect(tabs).toHaveCSS('overflow-x', 'auto');
         expect(await tabs.evaluate(el => {
@@ -69,23 +70,25 @@ for (const theme of ['light', 'dark']) {
       }
       if (path === '/') {
         await page.locator('.lights-trigger').tap();
-        await expect(page.locator('#home-light-list')).toBeVisible();
-        await page.locator('.lights-trigger').tap();
-        await page.locator('.section-edit-btn').tap();
-        await expect(page.locator('.fav-dialog')).toBeInViewport({ ratio: 0.99 });
-        await expect(page.locator('.fav-dialog')).toBeVisible();
+        await expect(page.getByRole('dialog', { name: '正在运行' })).toBeVisible();
+        await page.getByRole('dialog', { name: '正在运行' }).getByRole('button', { name: '关闭', exact: true }).tap();
+        await page.locator('.mobile-more summary').tap();
+        await page.getByRole('button', { name: '常用设备', exact: true }).tap();
+        await expect(page.getByRole('dialog', { name: '常用设备' })).toBeInViewport({ ratio: 0.99 });
+        await expect(page.getByRole('dialog', { name: '常用设备' })).toBeVisible();
       }
       if (path.startsWith('/room/')) {
         await page.setViewportSize({ width: 320, height: 568 });
         await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-        const pill = page.locator('.room-header [data-conn="offline"]');
+        const pill = page.locator('.recovery');
         await expect(pill).toBeVisible();
-        const title = await page.locator('.room-header h1').boundingBox();
-        expect((await pill.boundingBox())!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
+        const title = await page.locator('.room-tabs').boundingBox();
+        const banner = (await pill.boundingBox())!;
+        expect(title!.y).toBeGreaterThanOrEqual(banner.y + banner.height);
       }
       if (path === '/insights') {
         await page.locator('.ranges button').first().tap();
-        await expect(page.locator('.history-head h2')).toHaveText('1 小时趋势');
+        await expect(page.getByRole('region', { name: '1 小时变化趋势' })).toBeVisible();
       }
     }
   });

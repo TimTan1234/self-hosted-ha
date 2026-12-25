@@ -1,4 +1,4 @@
-import type { InjectionKey, ComputedRef } from 'vue';
+import { labels, readingNumber } from './insights';
 import type {
   AttachedEntity,
   BinarySensorDevice,
@@ -11,9 +11,6 @@ import type {
 } from '@/api/types';
 import { formatBinarySensorState, formatEventType, formatSensorValue } from './deviceMeta';
 
-export const TILE_CHILD_SUMMARY_KEY: InjectionKey<ComputedRef<string[]>> = Symbol(
-  'tile-child-summary',
-);
 
 const UNAVAILABLE_STATES = new Set(['unavailable', 'unknown', 'none', '']);
 const SWITCH_LIKE_DOMAINS = new Set(['switch', 'binary_sensor', 'input_boolean']);
@@ -109,15 +106,63 @@ export function isUnavailableEntity(entity: Pick<AttachedEntity, 'state'>): bool
   return UNAVAILABLE_STATES.has(normalized);
 }
 
-export function isDiagnosticOrConfig(entity: Pick<AttachedEntity, 'entity_category'>): boolean {
-  return entity.entity_category === 'diagnostic' || entity.entity_category === 'config';
+export function isClearFault(name: string, value: unknown) {
+  return /(?:Device Fault|故障)\s*$/i.test(name) && Number(value ?? 0) === 0;
+}
+
+export function isMainReading(entity: Pick<AttachedEntity, 'domain' | 'entity_category' | 'state' | 'name'>) {
+  return ['sensor', 'binary_sensor'].includes(entity.domain) && !entity.entity_category &&
+    !isUnavailableEntity(entity) && !isClearFault(entity.name, entity.state) && !entity.name.includes(' * ');
+}
+
+export function commonPrefix(names: string[]) {
+  if (names.length < 2) return '';
+  let prefix = names[0]!;
+  for (const name of names) {
+    while (!name.startsWith(prefix)) prefix = prefix.slice(0, -1);
+  }
+  return prefix.slice(0, prefix.lastIndexOf(' ') + 1);
+}
+
+const suffixes = [
+  ['Filter Life Level', '滤芯余量'], ['Filter Used Time', '滤芯已用'],
+  ['Has Someone Duration', '有人时长'], ['No One Duration', '无人时长'],
+  ['Delay Remain Time', '剩余时间'], ['Presence Status', '有人'],
+  ['Submersion State', '水浸'], ['Device Fault', '故障'], ['Status', '状态'],
+  ['Double Click', '双击'], ['Long Press', '长按'], ['PM2.5', 'PM2.5'],
+] as const;
+
+export function readingName(name: string, kind: string | null | undefined, prefix: string, deviceName = '') {
+  const lower = name.trimEnd().toLowerCase();
+  for (const [suffix, label] of suffixes) {
+    if (lower.endsWith(suffix.toLowerCase())) return label;
+  }
+  if (kind && Object.hasOwn(labels, kind)) return labels[kind as keyof typeof labels];
+  const short = name.startsWith(prefix) ? name.slice(prefix.length).trim() : name;
+  const words = name.split(/\s+/);
+  for (const word of deviceName.split(/\s+/)) {
+    if (words[0] !== word) break;
+    words.shift();
+  }
+  const rest = words.join(' ');
+  return ((rest.length < short.length ? rest : short) || name).replace(/^(\S+)\s+\1(?=\s|$)/i, '$1');
+}
+
+export function formatReadingTime(iso: string) {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return '时间未知';
+  return date.toLocaleString('zh-CN', {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
 }
 
 export function formatAttachedEntityValue(
   entity: Pick<AttachedEntity, 'domain' | 'state' | 'unit'>,
 ): string {
   if (isUnavailableEntity(entity)) return '—';
-  const raw = entity.state.trim();
+  const state = entity.state.trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(state)) return formatReadingTime(state);
+  const raw = Number.isFinite(Number(state)) ? readingNumber(Number(state), undefined, entity.unit?.trim()) : state;
   const lower = raw.toLowerCase();
   if (SWITCH_LIKE_DOMAINS.has(entity.domain)) {
     if (lower === 'on' || lower === 'true') return '开';
@@ -126,6 +171,7 @@ export function formatAttachedEntityValue(
   if (entity.unit) {
     const unit = entity.unit.trim();
     if (!unit) return raw;
+    if (unit === '°C') return raw + '°';
     const compact = unit.startsWith('%') || unit.startsWith('°');
     return compact ? `${raw}${unit}` : `${raw} ${unit}`;
   }
@@ -135,7 +181,11 @@ export function formatAttachedEntityValue(
 export function formatHubChildValue(device: Device): string {
   if (!device.available) return '—';
   if (device.type === 'sensor') {
-    return formatSensorValue(device as SensorDevice);
+    const sensor = device as SensorDevice;
+    if (sensor.value != null && String(sensor.value).trim() && Number.isFinite(Number(sensor.value))) {
+      return formatAttachedEntityValue({ domain: 'sensor', state: String(sensor.value), unit: sensor.unit });
+    }
+    return formatSensorValue(sensor);
   }
   if (device.type === 'binary_sensor') {
     return formatBinarySensorState(device as BinarySensorDevice);

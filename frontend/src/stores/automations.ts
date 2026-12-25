@@ -62,10 +62,6 @@ export const useAutomationsStore = defineStore('automations', () => {
     try {
       const updated = enabled ? await enableAutomation(name) : await disableAutomation(name);
       upsertRule(updated);
-      ui.pushToast(
-        `${displayName(name)} 已${enabled ? '启用' : '禁用'}`,
-        'success',
-      );
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : '更新自动化状态失败';

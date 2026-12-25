@@ -9,6 +9,7 @@ import {
   getScenes,
   runScene,
 } from '@/api/http';
+import { chineseDetail } from '@/api/types';
 import type { Scene, SceneRunResponse, SceneUpsertPayload } from '@/api/types';
 import { useConnectionStore } from './connection';
 import { useDevicesStore } from './devices';
@@ -30,20 +31,13 @@ export const useScenesStore = defineStore('scenes', () => {
   const runningId = computed(() => Object.keys(runningIds.value)[0] ?? null);
   const lastResults = ref<Record<string, SceneRunResponse>>({});
 
-  const feedback = ref<Record<string, { at: string; text: string; ok: boolean }>>({});
   const toastByScene = new Map<string, string>();
 
   function clearRun(id: string): void {
     const toast = toastByScene.get(id);
     if (toast) useUiStore().dismissToast(toast);
     toastByScene.delete(id);
-    delete feedback.value[id];
     delete lastResults.value[id];
-  }
-
-  function report(id: string, text: string, ok = false): void {
-    const at = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    feedback.value[id] = { at, text, ok };
   }
 
   function isRunning(sceneId: string): boolean {
@@ -101,7 +95,6 @@ export const useScenesStore = defineStore('scenes', () => {
     const before = scenes.value;
     const created = await apiCreateScene(body);
     if (scenes.value === before) upsertScene(created);
-    useUiStore().pushToast('场景已创建', 'success');
     return created;
   }
 
@@ -112,7 +105,6 @@ export const useScenesStore = defineStore('scenes', () => {
       clearRun(sceneId);
       upsertScene(updated);
     }
-    useUiStore().pushToast('场景已保存', 'success');
     return updated;
   }
 
@@ -122,9 +114,8 @@ export const useScenesStore = defineStore('scenes', () => {
         method: 'PUT', body: { enabled },
       });
       if (sceneById(scene.id) === scene) upsertScene(updated);
-      useUiStore().pushToast(`${updated.name}的自动触发已${enabled ? '恢复' : '暂停'}`, 'success');
     } catch (err) {
-      useUiStore().pushToast(err instanceof Error ? err.message : '自动触发更新失败', 'error');
+      useUiStore().pushToast(err instanceof Error ? err.message : '自动执行更新失败', 'error');
     }
   }
 
@@ -135,7 +126,6 @@ export const useScenesStore = defineStore('scenes', () => {
       clearRun(sceneId);
       scenes.value = scenes.value.filter((s) => s.id !== sceneId);
     }
-    useUiStore().pushToast('场景已删除', 'success');
   }
 
   async function reorderScenes(ids: string[]): Promise<Scene[]> {
@@ -208,9 +198,6 @@ export const useScenesStore = defineStore('scenes', () => {
     const current = () => JSON.stringify(sceneById(sceneId)?.actions) === actions;
     // Keep the direct receipt in the toast, and the hub's latest run on the card.
     const liveUpdated = () => sceneById(sceneId)?.last_run?.id !== scene.last_run?.id;
-    function receipt(text: string, ok = false) {
-      if (!liveUpdated()) report(sceneId, text, ok);
-    }
     function notify(...args: Parameters<typeof ui.pushToast>) {
       toastByScene.set(sceneId, ui.pushToast(...args));
     }
@@ -227,31 +214,26 @@ export const useScenesStore = defineStore('scenes', () => {
             : typeof raw?.detail === 'string'
               ? raw.detail
               : '服务响应异常';
-        receipt(detail);
         notify(`${sceneName} 执行失败：${detail}`, 'error');
         return null;
       }
       if (!liveUpdated()) lastResults.value[sceneId] = res;
       const failed = res.results.filter((r) => !r.ok || r.superseded);
       if (!failed.length && (!res.ok || res.results.length !== scene.actions.length)) {
-        receipt('执行结果不完整，请核对设备状态');
         notify(sceneName + ' 执行结果不完整，请核对设备状态', 'warning');
       } else if (failed.length) {
-        receipt(failed.length + ' 项未完成');
         const uncertain = failed.some(r => r.superseded || r.error === 'unconfirmed' || r.error === 'timeout');
-        notify(`${sceneName}：${failed.length} 项${uncertain ? '未确认完成' : '失败'}`, 'warning', {
+        notify(`${sceneName}：${failed.length} 项${uncertain ? '未确认完成' : '未完成'}`, 'warning', {
           items: failed,
         });
       } else {
-        receipt(res.results.length + ' 项指令已执行', true);
         notify(`${sceneName} 已执行`, 'success');
       }
       return res;
     } catch (err) {
       if (!current()) return null;
-      const message = err instanceof Error ? err.message : '场景执行失败';
-      receipt(message);
-      notify(`${sceneName} 执行失败：${message}`, 'error');
+      const message = (err instanceof Error && chineseDetail(err.message)) || '设备没有执行';
+      notify(`${sceneName}：${message}`, 'error');
       return null;
     } finally {
       const next = { ...runningIds.value };
@@ -268,7 +250,6 @@ export const useScenesStore = defineStore('scenes', () => {
     error.value = '';
     runningIds.value = {};
     lastResults.value = {};
-    feedback.value = {};
     toastByScene.clear();
   }
 
@@ -281,7 +262,6 @@ export const useScenesStore = defineStore('scenes', () => {
     runningIds,
     isRunning,
     lastResults,
-    feedback,
     sceneById,
     applyScenes,
     fetchScenes,

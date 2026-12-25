@@ -218,17 +218,24 @@ describe('§13.17 device grouping & attached entities', () => {
     await flushPromises();
 
     // 1 hub child + 3 deduped HA entities = 4
-    expect(wrapper.text()).toContain('更多数据（4）');
+    const toggle = wrapper.get('[aria-expanded="false"]');
+    expect(toggle.text()).toBe('诊断');
+    expect(toggle.find('.list-end svg').exists()).toBe(true);
+    expect(wrapper.findAll('.list-name')).toHaveLength(2);
+    expect(wrapper.text()).not.toContain('童锁');
+    expect(wrapper.text()).not.toContain('故障码');
+    await toggle.trigger('click');
+    expect(wrapper.findAll('.list-name')).toHaveLength(4);
     expect(wrapper.text()).toContain('PM2.5');
     expect(wrapper.text()).toContain('滤芯剩余');
     expect(wrapper.text()).toContain('82%');
-    expect(wrapper.text()).toContain('设备设置与诊断（1）');
-    expect(wrapper.text()).toContain('显示全部（1）');
+    expect(wrapper.text()).toContain('童锁开');
+    expect(wrapper.text()).toContain('故障码—');
     // Strictly read-only: no checkbox or toggle input
     expect(wrapper.findAll('input')).toHaveLength(0);
 
     // Clicking hub child navigates to its detail page
-    await wrapper.find('.attached-row.is-clickable').trigger('click');
+    await wrapper.find('button.list-row').trigger('click');
     expect(mockPush).toHaveBeenCalledWith({
       name: 'device',
       params: { alias: 'living.pm25' },
@@ -244,7 +251,7 @@ describe('§13.17 device grouping & attached entities', () => {
 
     const w502 = mount(AttachedEntitiesCard, { props: { device: purifier } });
     await flushPromises();
-    expect(w502.text()).toContain('暂时无法读取');
+    expect(w502.text()).toContain('附属数据读取失败');
     w502.unmount();
 
     vi.stubGlobal(

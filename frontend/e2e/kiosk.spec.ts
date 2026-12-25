@@ -44,7 +44,7 @@ async function cleanupWallpapers(request: APIRequestContext): Promise<void> {
   }
 }
 
-test('Kiosk v2: tap toggle, long-press detail, clean header, Wake Lock & wake-tap absorption', async ({
+test('Kiosk v2: tap toggle, body tap detail, clean header, Wake Lock & wake-tap absorption', async ({
   page,
   request,
 }) => {
@@ -94,7 +94,7 @@ test('Kiosk v2: tap toggle, long-press detail, clean header, Wake Lock & wake-ta
   );
 
   // Navigation chrome hidden, no 墙面终端 or 已连接 when healthy
-  await expect(page.locator('.side-rail')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
   await expect(page.locator('.bottom-tabbar')).toHaveCount(0);
   await expect(page.locator('.kiosk-v2')).toBeVisible();
   await expect(page.locator('.kiosk-v2')).not.toContainText('墙面终端');
@@ -111,7 +111,7 @@ test('Kiosk v2: tap toggle, long-press detail, clean header, Wake Lock & wake-ta
     .toBeGreaterThanOrEqual(1);
 
   // Ergonomics: edit button & tiles >= 52px / >= 120px tall
-  const editBox = await page.getByRole('button', { name: '编辑' }).boundingBox();
+  const editBox = await page.locator('.ambient-clock').boundingBox();
   expect(editBox?.height ?? 0).toBeGreaterThanOrEqual(52);
 
   const tileBtn = page.locator('.kiosk-tile', { hasText: target!.name });
@@ -119,7 +119,8 @@ test('Kiosk v2: tap toggle, long-press detail, clean header, Wake Lock & wake-ta
   const tileBox = await tileBtn.boundingBox();
   expect(tileBox?.height ?? 0).toBeGreaterThanOrEqual(120);
 
-  const initialOn = await tileBtn.getAttribute('data-on');
+  const power = tileBtn.locator('.tile-power-btn');
+  const initialOn = await power.getAttribute('aria-pressed');
   const expectedAfterTap = initialOn === 'true' ? 'false' : 'true';
   const tapX = tileBox!.x + tileBox!.width / 2;
   const tapY = tileBox!.y + tileBox!.height / 2;
@@ -134,25 +135,27 @@ test('Kiosk v2: tap toggle, long-press detail, clean header, Wake Lock & wake-ta
   const screensaver = page.locator('.kiosk-screensaver');
   await expect(screensaver).toBeVisible();
   await expect(screensaver.locator('.screensaver-clock')).toHaveText(/^\d{2}:\d{2}$/);
+  await expect(screensaver).not.toHaveClass(/saver-enter-active/);
+  expect(await screensaver.evaluate(el=>el.getAnimations({ subtree:true }).length)).toBe(0);
 
   // Wake tap over tile coordinates wakes screensaver WITHOUT toggling the device
   await page.mouse.click(tapX, tapY);
   await expect(screensaver).toHaveCount(0);
   await page.clock.fastForward(500);
-  await expect(tileBtn).toHaveAttribute('data-on', initialOn ?? 'false');
+  await expect(power).toHaveAttribute('aria-pressed', initialOn ?? 'false');
 
   // Single short tap toggles the device
-  await tileBtn.click();
-  await expect(tileBtn).toHaveAttribute('data-on', expectedAfterTap);
+  await power.click();
+  await expect(power).toHaveAttribute('aria-pressed', expectedAfterTap);
 
-  // Restore original state before long-press check
-  await tileBtn.click();
-  await expect(tileBtn).toHaveAttribute('data-on', initialOn ?? 'false');
+  // Restore original state before detail check
+  await power.click();
+  await expect(power).toHaveAttribute('aria-pressed', initialOn ?? 'false');
 
-  // Long-press on tile enters device detail without toggling
+  // Tap on tile body enters device detail without toggling
   await page.mouse.move(tapX, tapY);
   await page.mouse.down();
-  await page.clock.fastForward(560);
+
   await page.mouse.up();
   await page.waitForURL(new RegExp(`/device/${escapeRegExp(target!.alias)}`));
 });
@@ -182,7 +185,7 @@ test('Kiosk v2 edit mode: remove device, add cross-room device & reading, sync t
     await expect(pageB.locator('.kiosk-v2')).not.toContainText('床头灯');
 
     // Enter edit mode on Tablet A
-    await pageA.getByRole('button', { name: '编辑' }).click();
+    await pageA.locator('.ambient-clock').press('Enter');
     await expect(pageA.locator('.kiosk-editbar')).toBeVisible();
 
     // Remove 装饰灯
@@ -200,18 +203,18 @@ test('Kiosk v2 edit mode: remove device, add cross-room device & reading, sync t
     await pageA.getByRole('button', { name: '完成' }).click();
     await expect(pageA.locator('.kiosk-editbar')).toHaveCount(0);
 
-    await expect(pageB.locator('.kiosk-devices')).not.toContainText('装饰灯', { timeout: 2000 });
-    await expect(pageB.locator('.kiosk-devices')).toContainText('床头灯', { timeout: 2000 });
-    await expect(pageB.locator('.readings-grid')).toContainText('室外温度', { timeout: 2000 });
+    await expect(pageB.locator('.devices-grid')).not.toContainText('装饰灯', { timeout: 2000 });
+    await expect(pageB.locator('.devices-grid')).toContainText('床头灯', { timeout: 2000 });
+    await expect(pageB.getByRole('button', { name: /室外温度.*打开详情/ })).toBeVisible({ timeout: 2000 });
 
     // Restore default on Tablet A with confirmation -> Tablet B reverts
-    await pageA.getByRole('button', { name: '编辑' }).click();
+    await pageA.locator('.ambient-clock').press('Enter');
     await pageA.getByRole('button', { name: '恢复默认' }).click();
-    await expect(pageA.getByRole('dialog')).toContainText('恢复房间默认布局');
+    await expect(pageA.getByRole('alertdialog', { name: '恢复默认布局？' })).toContainText('这个房间所有墙屏的布局和屏保都会还原。');
     await pageA.getByRole('button', { name: '确认恢复' }).click();
 
-    await expect(pageB.locator('.kiosk-devices')).toContainText('装饰灯', { timeout: 2000 });
-    await expect(pageB.locator('.kiosk-devices')).not.toContainText('床头灯', { timeout: 2000 });
+    await expect(pageB.locator('.devices-grid')).toContainText('装饰灯', { timeout: 2000 });
+    await expect(pageB.locator('.devices-grid')).not.toContainText('床头灯', { timeout: 2000 });
   } finally {
     await request.delete(`${BACKEND_URL}/api/kiosk/living_room`, {
       headers: { Authorization: `Bearer ${DEV_TOKEN}` },
@@ -239,12 +242,12 @@ test('Kiosk v2 wallpaper upload, signed URL slideshow & night_dim warm clock', a
     await page.goto(`/?token=${DEV_TOKEN}&kiosk=1&room=living_room`);
     await expect(page.locator('.kiosk-v2')).toBeVisible();
 
-    await page.getByRole('button', { name: '编辑' }).click();
-    await page.getByRole('button', { name: '屏保与壁纸' }).click();
+    await page.locator('.ambient-clock').press('Enter');
+    await page.getByRole('button', { name: '屏保' }).click();
 
-    await page.getByRole('button', { name: '壁纸轮播' }).click();
-    await page.locator('#kiosk-idle-input').fill('30');
-    await page.locator('#kiosk-interval-input').fill('15');
+    await page.getByRole('button', { name: '照片' }).click();
+    await page.getByLabel('无人操作').selectOption('30');
+    await page.getByLabel('换一张').selectOption('15');
 
     // Upload 2 photos using the hidden file input
     await page.locator('input[type="file"]').setInputFiles([
@@ -252,12 +255,12 @@ test('Kiosk v2 wallpaper upload, signed URL slideshow & night_dim warm clock', a
       { name: 'ocean.png', mimeType: 'image/png', buffer: wp2 },
     ]);
 
-    await expect(page.locator('.wp-card')).toHaveCount(2, { timeout: 5000 });
-    const firstImgSrc = await page.locator('.wp-card img.wp-thumb').first().getAttribute('src');
+    await expect(page.locator('.photos img')).toHaveCount(2, { timeout: 5000 });
+    const firstImgSrc = await page.locator('.photos img').first().getAttribute('src');
     expect(firstImgSrc).toMatch(/^\/api\/wallpapers\/.+\?exp=\d+&sig=/);
     expect(firstImgSrc).not.toContain('token=');
 
-    await page.getByRole('button', { name: '完成设置' }).click();
+    await page.getByRole('button', { name: '关闭', exact:true }).click();
     await page.getByRole('button', { name: '完成' }).click();
     await expect(page.locator('.kiosk-editbar')).toHaveCount(0);
 
@@ -269,7 +272,7 @@ test('Kiosk v2 wallpaper upload, signed URL slideshow & night_dim warm clock', a
     const saver = page.locator('.kiosk-screensaver');
     await expect(saver).toBeVisible();
     await expect(saver).toHaveAttribute('data-mode', 'wallpaper');
-    await expect(saver.locator('.wallpaper-dot')).toHaveCount(2);
+    await expect(saver.locator('.wallpaper-stage')).toHaveAttribute('data-count','2');
     await expect(saver.locator('img[alt="sunset.png"]')).toBeVisible();
     const activeSrc1 = await saver.locator('img[alt="sunset.png"]').getAttribute('src');
     expect(activeSrc1).not.toContain('token=');

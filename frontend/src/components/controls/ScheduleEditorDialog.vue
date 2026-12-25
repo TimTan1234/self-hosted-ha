@@ -1,15 +1,8 @@
 <script setup lang="ts">
 import { useVersionedDraft } from '@/composables/useVersionedDraft';
-import { computed, ref } from 'vue';
-import { mdiClose } from '@mdi/js';
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/vue/dialog';
+import { computed, ref, watch } from 'vue';
+import Sheet from '../Sheet.vue';
+import SelectRow from './SelectRow.vue';
 import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
 import type {
   Scene,
@@ -18,7 +11,6 @@ import type {
   ScheduleTarget,
   WeeklySchedule,
 } from '@/api/types';
-import MdiIcon from '@/components/MdiIcon.vue';
 import DeviceActionPicker from '@/components/controls/DeviceActionPicker.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useScenesStore } from '@/stores/scenes';
@@ -26,13 +18,14 @@ import { useSchedulesStore } from '@/stores/schedules';
 import {
   controllableDevicesForActions,
   defaultActionForDevice,
-  isCrossMidnight,
+  isCrossMidnight, automaticScheduleName,
   validateScheduleDraft,
   WEEKDAYS,
 } from '@/utils/actionSchema';
 
 const props = withDefaults(
   defineProps<{
+    trigger?: HTMLElement;
     schedule?: WeeklySchedule | null;
     defaultDeviceAlias?: string;
   }>(),
@@ -42,6 +35,8 @@ const props = withDefaults(
   },
 );
 
+defineEmits<{ closed: [] }>();
+const form = ref<HTMLFormElement>();
 const open = defineModel<boolean>('open', { default: false });
 
 const devicesStore = useDevicesStore();
@@ -67,7 +62,6 @@ const errorMessage = ref('');
 const saving = ref(false);
 
 const isEdit = computed(() => Boolean(props.schedule));
-const trimmedNameLen = computed(() => name.value.trim().length);
 
 const availableDevices = computed(() =>
   controllableDevicesForActions(Object.values(devicesStore.byAlias)),
@@ -133,6 +127,26 @@ function hydrateTarget(
   };
 }
 
+function automaticName(target: ScheduleTarget) {
+  return automaticScheduleName(target, devicesStore.byAlias, scenesById.value);
+}
+const placeholder = computed(() => automaticName(buildTarget(thenKind.value, thenSceneId.value, thenDeviceAction.value)));
+watch(() => scenesStore.scenes[0]?.id, first => {
+  if (first) {
+    thenSceneId.value ||= first;
+    untilSceneId.value ||= first;
+  }
+});
+const presets = [
+  { name: '每天', days: [1, 2, 3, 4, 5, 6, 7] },
+  { name: '工作日', days: [1, 2, 3, 4, 5] },
+  { name: '周末', days: [6, 7] },
+];
+const initial = ref('');
+const draft = computed(() => JSON.stringify([name.value, enabled.value, days.value, atTime.value,
+  buildTarget(thenKind.value, thenSceneId.value, thenDeviceAction.value), hasUntil.value,
+  hasUntil.value && [untilAt.value, buildTarget(untilKind.value, untilSceneId.value, untilDeviceAction.value)]]));
+
 const { base, conflict, reloading, reload, handleConflict } = useVersionedDraft(
   open, () => props.schedule, schedulesStore.fetchSchedules, (sched) => {
     errorMessage.value = '';
@@ -141,7 +155,7 @@ const { base, conflict, reloading, reload, handleConflict } = useVersionedDraft(
     }
 
     if (sched) {
-      name.value = sched.name;
+      name.value = sched.name === automaticName(sched.then) ? '' : sched.name;
       enabled.value = sched.enabled;
       days.value = [...sched.days].sort((a, b) => a - b);
       atTime.value = sched.at;
@@ -165,13 +179,11 @@ const { base, conflict, reloading, reload, handleConflict } = useVersionedDraft(
         untilSceneId.value = scenesStore.scenes[0]?.id ?? '';
         untilDeviceAction.value = makeDeviceDraft(true);
       }
+      initial.value = draft.value;
       return;
     }
 
-    const defaultDev = props.defaultDeviceAlias
-      ? devicesStore.byAlias[props.defaultDeviceAlias]
-      : undefined;
-    name.value = defaultDev ? `${defaultDev.name}定时` : '';
+    name.value = '';
     enabled.value = true;
     days.value = [1, 2, 3, 4, 5, 6, 7];
     atTime.value = '08:00';
@@ -194,13 +206,6 @@ function toggleDay(day: number): void {
   } else {
     days.value = [...days.value, day].sort((a, b) => a - b);
   }
-}
-
-function setDayPreset(preset: 'all' | 'weekdays' | 'weekend'): void {
-  errorMessage.value = '';
-  if (preset === 'all') days.value = [1, 2, 3, 4, 5, 6, 7];
-  else if (preset === 'weekdays') days.value = [1, 2, 3, 4, 5];
-  else days.value = [6, 7];
 }
 
 function toggleUntil(checked: boolean): void {
@@ -239,6 +244,12 @@ function buildTarget(
 
 async function submitSchedule(): Promise<void> {
   if (saving.value || conflict.value || reloading.value) return;
+  if (sameAtError.value || !days.value.length) {
+    errorMessage.value = '';
+    form.value?.querySelector<HTMLElement>(sameAtError.value ? '#schedule-until-input' : '.days button')?.focus();
+    return;
+  }
+  const savedName = name.value.trim() || placeholder.value;
   const thenTarget = buildTarget(thenKind.value, thenSceneId.value, thenDeviceAction.value);
   const untilBlock = hasUntil.value
     ? {
@@ -249,7 +260,7 @@ async function submitSchedule(): Promise<void> {
 
   const validationErr = validateScheduleDraft(
     {
-      name: name.value,
+      name: savedName,
       days: days.value,
       at: atTime.value,
       then: thenTarget,
@@ -266,7 +277,7 @@ async function submitSchedule(): Promise<void> {
   saving.value = true;
   errorMessage.value = '';
   const payload = {
-    name: name.value.trim(),
+    name: savedName,
     enabled: enabled.value,
     days: [...days.value].sort((a, b) => a - b),
     at: atTime.value,
@@ -282,618 +293,116 @@ async function submitSchedule(): Promise<void> {
     }
     open.value = false;
   } catch (err) {
-    if (base.value && handleConflict(err)) return;
+    if (base.value && handleConflict(err)) {
+      form.value?.closest('.sheet-body')?.scrollTo?.(0, 0);
+      return;
+    }
     errorMessage.value = err instanceof Error ? err.message : '保存定时失败';
   } finally {
     saving.value = false;
   }
 }
+function chooseScene(phase: string, event: Event) {
+  const target = phase === 'then' ? thenSceneId : untilSceneId;
+  target.value = (event.target as HTMLSelectElement).value;
+}
 </script>
 
 <template>
-  <Dialog v-model:open="open" presentation="auto">
-    <DialogBackdrop class="sheet-backdrop" />
-    <DialogContent class="sheet-content" aria-labelledby="schedule-editor-title">
-      <header class="sheet-header">
-        <div>
-          <DialogTitle id="schedule-editor-title" class="sheet-title">
-            {{ isEdit ? '编辑每周定时' : '新建每周定时' }}
-          </DialogTitle>
-          <DialogDescription class="sheet-sub">
-            按中枢时区（Asia/Kuala_Lumpur）准时执行，停机期间错过的定时不补跑
-          </DialogDescription>
-        </div>
-        <DialogClose class="sheet-close" aria-label="关闭窗口">
-          <MdiIcon :path="mdiClose" :size="20" />
-        </DialogClose>
-      </header>
-
-      <form class="editor-form" novalidate @submit.prevent="submitSchedule">
-        <div class="field-group">
-          <div class="label-row">
-            <label for="schedule-name-input" class="field-label">定时名称</label>
-            <span class="char-count tabular-nums" :data-over="trimmedNameLen > 40 || undefined">
-              {{ trimmedNameLen }} / 40
-            </span>
-          </div>
-          <input
-            id="schedule-name-input"
-            v-model="name"
-            type="text"
-            class="field-input"
-            autofocus
-            required
-            autocomplete="off"
-            placeholder="例如：工作日早起开灯、夜间定时关机"
-            :disabled="saving"
-            @input="errorMessage = ''"
-          />
-        </div>
-
-        <div class="switch-box">
-          <label class="switch-label">
-            <span>启用该定时</span>
-            <Switch
-              :checked="enabled"
-              :disabled="saving"
-              aria-label="启用该定时"
-              class="sdk-switch"
-              @checked-change="enabled = $event"
-            >
-              <SwitchThumb class="sdk-switch-thumb" />
-            </Switch>
+  <Sheet v-model:open="open" :trigger="trigger" :title="isEdit ? '编辑定时' : '新建定时'" @closed="$emit('closed')">
+    <div v-if="conflict" class="list-error" role="alert">
+      {{ conflict }}
+      <button type="button" class="list-row" :disabled="reloading" @click="reload">放弃草稿并重新载入</button>
+    </div>
+    <form ref="form" id="schedule-form" aria-label="定时设置" novalidate @submit.prevent="submitSchedule">
+      <div>
+        <div class="times">
+          <label><small v-if="hasUntil">开始</small>
+            <input id="schedule-at-input" v-model="atTime" aria-label="开始时间" type="time" :disabled="saving" />
+          </label>
+          <label v-if="hasUntil"><small>{{ crossMidnight ? '次日结束' : '结束' }}</small>
+            <input id="schedule-until-input" v-model="untilAt" aria-label="结束时间" type="time" :aria-invalid="sameAtError" :disabled="saving" />
           </label>
         </div>
-
-        <fieldset class="days-fieldset">
-          <div class="days-head">
-            <legend class="field-label">重复星期</legend>
-            <div class="day-presets">
-              <button type="button" class="mini-pill" :disabled="saving" @click="setDayPreset('all')">
-                每天
-              </button>
-              <button
-                type="button"
-                class="mini-pill"
-                :disabled="saving"
-                @click="setDayPreset('weekdays')"
-              >
-                工作日
-              </button>
-              <button
-                type="button"
-                class="mini-pill"
-                :disabled="saving"
-                @click="setDayPreset('weekend')"
-              >
-                周末
-              </button>
-            </div>
-          </div>
-          <div class="weekday-grid" role="group" aria-label="选择星期">
-            <button
-              v-for="w in WEEKDAYS"
-              :key="w.day"
-              type="button"
-              class="day-btn"
-              :aria-pressed="days.includes(w.day)"
-              :aria-label="w.label"
-              :disabled="saving"
-              @click="toggleDay(w.day)"
-            >
-              {{ w.short }}
-            </button>
-          </div>
-        </fieldset>
-
-        <section class="phase-box" aria-label="开始执行设置">
-          <div class="time-row">
-            <label for="schedule-at-input" class="field-label">开始时间</label>
-            <input
-              id="schedule-at-input"
-              v-model="atTime"
-              type="time"
-              required
-              class="time-input tabular-nums"
-              :disabled="saving"
-              @input="errorMessage = ''"
-            />
-          </div>
-
-          <div class="target-type-row" role="group" aria-label="开始动作类型">
-            <button
-              type="button"
-              class="mode-btn"
-              :aria-pressed="thenKind === 'device'"
-              :disabled="saving"
-              @click="thenKind = 'device'"
-            >
-              设备动作
-            </button>
-            <button
-              type="button"
-              class="mode-btn"
-              :aria-pressed="thenKind === 'scene'"
-              :disabled="saving || !scenesStore.scenes.length"
-              @click="
-                thenKind = 'scene';
-                if (!thenSceneId && scenesStore.scenes[0]) thenSceneId = scenesStore.scenes[0].id;
-              "
-            >
-              执行场景
-            </button>
-          </div>
-
-          <DeviceActionPicker
-            v-if="thenKind === 'device'"
-            v-model="thenDeviceAction"
-            :devices="availableDevices"
-            id-prefix="sched-then"
-            :disabled="saving"
-          />
-
-          <div v-else class="field-group">
-            <label for="sched-then-scene" class="picker-label">目标场景</label>
-            <select
-              id="sched-then-scene"
-              v-model="thenSceneId"
-              class="field-input"
-              :disabled="saving"
-            >
-              <option v-for="sc in scenesStore.scenes" :key="sc.id" :value="sc.id">
-                {{ sc.name }}
-              </option>
-            </select>
-          </div>
-        </section>
-
-        <section class="phase-box" aria-label="结束时间与动作（可选）">
-          <label class="switch-label">
-            <span>设置结束时间与动作（区间定时）</span>
-            <Switch
-              :checked="hasUntil"
-              :disabled="saving"
-              aria-label="设置结束时间与动作"
-              class="sdk-switch"
-              @checked-change="toggleUntil($event)"
-            >
-              <SwitchThumb class="sdk-switch-thumb" />
-            </Switch>
-          </label>
-
-          <template v-if="hasUntil">
-            <div class="time-row">
-              <label for="schedule-until-input" class="field-label">结束时间</label>
-              <input
-                id="schedule-until-input"
-                v-model="untilAt"
-                type="time"
-                required
-                class="time-input tabular-nums"
-                :aria-invalid="sameAtError ? 'true' : 'false'"
-                :disabled="saving"
-                @input="errorMessage = ''"
-              />
-            </div>
-
-            <p v-if="sameAtError" class="inline-warn" role="alert">
-              结束时间不能与开始时间相同
-            </p>
-            <p v-else-if="crossMidnight" class="midnight-note">
-              跨午夜：将在次日 {{ untilAt }} 执行结束动作
-            </p>
-
-            <div class="target-type-row" role="group" aria-label="结束动作类型">
-              <button
-                type="button"
-                class="mode-btn"
-                :aria-pressed="untilKind === 'device'"
-                :disabled="saving"
-                @click="untilKind = 'device'"
-              >
-                设备动作
-              </button>
-              <button
-                type="button"
-                class="mode-btn"
-                :aria-pressed="untilKind === 'scene'"
-                :disabled="saving || !scenesStore.scenes.length"
-                @click="
-                  untilKind = 'scene';
-                  if (!untilSceneId && scenesStore.scenes[0]) untilSceneId = scenesStore.scenes[0].id;
-                "
-              >
-                执行场景
-              </button>
-            </div>
-
-            <DeviceActionPicker
-              v-if="untilKind === 'device'"
-              v-model="untilDeviceAction"
-              :devices="availableDevices"
-              id-prefix="sched-until"
-              :disabled="saving"
-            />
-
-            <div v-else class="field-group">
-              <label for="sched-until-scene" class="picker-label">结束场景</label>
-              <select
-                id="sched-until-scene"
-                v-model="untilSceneId"
-                class="field-input"
-                :disabled="saving"
-              >
-                <option v-for="sc in scenesStore.scenes" :key="sc.id" :value="sc.id">
-                  {{ sc.name }}
-                </option>
-              </select>
-            </div>
-          </template>
-        </section>
-
-        <div v-if="conflict" class="form-error" role="alert">
-          {{ conflict }}
-          <button type="button" class="ghost-btn" :disabled="reloading" @click="reload">
-            {{ reloading ? '载入中…' : '放弃草稿并重新载入' }}
-          </button>
+        <p v-if="sameAtError" class="list-error" role="alert">结束时间不能和开始时间相同</p>
+      </div>
+      <div class="segments">
+        <button v-for="preset in presets" :key="preset.name" type="button" :disabled="saving"
+          :aria-pressed="days.join() === preset.days.join()" @click="days = preset.days; errorMessage = ''">{{ preset.name }}</button>
+      </div>
+      <div>
+        <div class="days" role="group" aria-label="选择星期">
+          <button v-for="w in WEEKDAYS" :key="w.day" type="button" :aria-pressed="days.includes(w.day)"
+            :aria-label="w.label" :disabled="saving" @click="toggleDay(w.day)">{{ w.short }}</button>
         </div>
-        <div v-if="errorMessage" class="form-error" role="alert">
-          {{ errorMessage }}
-        </div>
-
-        <div class="footer-actions">
-          <button type="button" class="ghost-btn" :disabled="saving" @click="open = false">
-            取消
-          </button>
-          <button type="submit" class="save-btn" :disabled="saving || !!conflict || reloading">
-            {{ saving ? '保存中…' : isEdit ? '保存定时' : '创建定时' }}
-          </button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+        <p v-if="!days.length" class="list-error" role="alert">至少选一天</p>
+      </div>
+      <div v-for="phase in ['then','until']" :key="phase">
+        <label v-if="phase === 'until'" class="list-row">结束时间
+          <Switch class="sdk-switch" aria-label="设置结束时间与动作" :checked="hasUntil" :disabled="saving" @checked-change="toggleUntil"><SwitchThumb /></Switch>
+        </label>
+        <template v-if="phase === 'then' || hasUntil">
+          <div class="segments" role="group" :aria-label="phase === 'then' ? '开始动作类型' : '结束动作类型'">
+            <button v-for="kind in (['device','scene'] as const)" :key="kind" type="button"
+              :aria-pressed="(phase === 'then' ? thenKind : untilKind) === kind"
+              :disabled="saving || (kind === 'scene' && !scenesStore.scenes.length)"
+              @click="phase === 'then' ? thenKind = kind : untilKind = kind">{{ kind === 'scene' ? '场景' : '设备' }}</button>
+          </div>
+          <DeviceActionPicker v-if="(phase === 'then' ? thenKind : untilKind) === 'device'" :id-prefix="'sched-' + phase"
+            :model-value="phase === 'then' ? thenDeviceAction : untilDeviceAction" :devices="availableDevices" :disabled="saving"
+            @update:model-value="phase === 'then' ? thenDeviceAction = $event : untilDeviceAction = $event" />
+          <SelectRow v-else label="场景" :id="'sched-' + phase + '-scene'" :disabled="saving"
+            :value="phase === 'then' ? thenSceneId : untilSceneId"
+            @change="chooseScene(phase, $event)">
+            <option v-for="scene in scenesStore.scenes" :key="scene.id" :value="scene.id">{{ scene.name }}</option>
+          </SelectRow>
+        </template>
+      </div>
+      <label class="list-row">名称<input id="schedule-name-input" v-model="name" class="field" aria-label="名称" maxlength="40" :placeholder="placeholder" :disabled="saving" /></label>
+    </form>
+    <slot v-if="base" name="actions" :item="base" :disabled="saving || !!conflict || reloading || initial !== draft" />
+    <template #footer>
+      <p v-if="errorMessage" class="list-error" role="alert">{{ errorMessage }}</p>
+      <button type="submit" form="schedule-form" :disabled="saving || !!conflict || reloading">{{ saving ? '保存中…' : isEdit ? '保存' : '创建' }}</button>
+    </template>
+  </Sheet>
 </template>
 
 <style scoped>
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  background: var(--color-overlay);
+.times { display: flex; gap: 8px; }
+.times > label { flex: 1; min-width: 0; height: 76px; border-radius: 22px; background: var(--glass-chip); display: flex; align-items: center; justify-content: center; gap: 8px; font: 400 40px/1 var(--font-digits); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.times:has(> :nth-child(2)) > label { font-size: 30px; flex-direction: column; gap: 7px; }
+.times small { font: 500 15px/1 var(--font-sans); letter-spacing: 0; color: var(--ink-muted-float); }
+.days { display: flex; justify-content: space-between; }
+.days button { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--glass-chip); color: var(--color-ink); font-size: 17px; font-weight: 500; }
+.days button[aria-pressed='true'] { background: var(--color-ink); color: var(--color-accent-ink); }
+form { grid-template-columns: minmax(0, 1fr); display: grid; gap: 16px; }
+.times label { position: relative; }
+.times small { position: absolute; top: 8px; pointer-events: none; }
+.times small + input { padding-top: 22px; }
+.times input { height: 100%; appearance: none; min-width: 0; width: 100%; margin: 0; padding: 0; border: 0; background: none; font: inherit; text-align: center; color: inherit; outline: none; }
+.times input::-webkit-calendar-picker-indicator { display: none; }
+.times input::-webkit-date-and-time-value { text-align: center; }
+.times input::-webkit-datetime-edit { display: flex; justify-content: center; }
+@media (max-width: 375px) {
+  .times:has(> :nth-child(2)) > label { font-size: clamp(22px, 7.6vw, 28px); }
 }
-
-.sheet-content {
-  position: fixed;
-  z-index: 51;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(560px, calc(100vw - 24px));
-  max-height: 88dvh;
-  overflow-y: auto;
-  padding: 20px;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-elevated);
-  color: var(--color-ink);
-  box-shadow: var(--shadow-sheet);
+@media (max-width: 363px) {
+  .days { flex-wrap: wrap; gap: 4px 12px; justify-content: center; max-width: 220px; margin: auto; }
 }
-
-.sheet-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
+.times label:focus-within { outline: 2px solid currentColor; outline-offset: -2px; }
+.times input[aria-invalid=true] { color: var(--color-danger); }
+[data-kiosk=true] .times small { font-size: 20px; }
+[data-kiosk=true] .times small + input { padding-top: 28px; }
+@media (max-width: 959px) and (max-height: 860px) {
+  form { row-gap: 12px; }
 }
-
-.sheet-title {
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.sheet-sub {
-  margin-top: 2px;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.sheet-close {
-  display: grid;
-  place-items: center;
-  width: var(--touch-min);
-  height: var(--touch-min);
-  border: none;
-  border-radius: var(--radius-pill);
-  background: var(--color-bg-subtle);
-  flex-shrink: 0;
-}
-
-.editor-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.field-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.label-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.field-label {
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.picker-label {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-  font-weight: 500;
-}
-
-.char-count {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.char-count[data-over] {
-  color: var(--color-danger);
-  font-weight: 600;
-}
-
-.field-input,
-.time-input {
-  min-height: max(48px, var(--touch-min));
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-control);
-  background-color: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-base);
-  line-height: 1.25;
-}
-
-.field-input {
-  width: 100%;
-}
-
-select.field-input {
-  padding: 10px 36px 10px 12px;
-  line-height: 1.2;
-}
-
-.switch-box,
-.phase-box {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-}
-
-.switch-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--touch-min);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.switch-label :deep([data-slot='switch']) {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: var(--touch-min);
-  padding: 0 4px;
-  flex-shrink: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out);
-}
-
-.switch-label :deep([data-slot='switch'][data-checked]::before) {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
-.switch-label :deep([data-slot='switch-thumb']) {
-  display: block;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--color-ink);
-  transition:
-    background-color var(--duration-fast) var(--ease-out);
-}
-
-.switch-label :deep([data-slot='switch'][data-checked] [data-slot='switch-thumb']) {
-
-  background: var(--color-accent-ink);
-}
-
-.days-fieldset {
-  border: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.days-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.day-presets {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mini-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  font-size: var(--text-xs);
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.weekday-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.day-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.day-btn[aria-pressed='true'] {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-weight: 600;
-}
-
-.time-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.target-type-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.mode-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.mode-btn[aria-pressed='true'] {
-  background: var(--color-accent-soft);
-  border-color: var(--color-accent);
-  color: var(--color-accent-text);
-}
-
-.mode-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.midnight-note {
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--color-accent-soft);
-  color: var(--color-accent-text);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-
-.inline-warn {
-  font-size: var(--text-xs);
-  color: var(--color-danger);
-  font-weight: 600;
-}
-
-.form-error {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-danger);
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.footer-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.ghost-btn,
-.save-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: max(48px, var(--touch-min));
-  padding: 0 var(--space-5);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.ghost-btn {
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  color: var(--color-ink);
-}
-
-.save-btn {
-  border: none;
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-}
-
-.ghost-btn:disabled,
-.save-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .switch-label :deep([data-slot='switch-thumb']) {
-    transition: background-color var(--duration-fast) var(--ease-out);
-  }
-}
+.days button { padding: 0; }
+[data-kiosk=true] .days button { width: 52px; height: 52px; font-size: 20px; }
+#schedule-name-input { flex: 1; min-width: 0; text-align: right; }
+form :deep(.list-row) { min-height: 52px; }
+[data-kiosk=true] form :deep(.list-row) { min-height: 64px; }
+form > div > label.list-row { justify-content: space-between; }
+.list-row + .segments { margin-top: 6px; }
+.list-error { margin-block: 8px; }
 </style>

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { lampColor, lampContrast } from '@/components/tiles/tileState';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -32,7 +34,7 @@ import {
   draftToggleWallpaper,
   formatWallpaperUploadError,
   parseKiosk422Errors,
-  resolveKioskTileVisual,
+  defaultVehicleTiles,
   selectNextKioskSchedule,
   validateWallpaperFile,
 } from '@/utils/kiosk';
@@ -106,13 +108,33 @@ function makeCharger(): EVChargerDevice {
 
 describe('§13.12 Kiosk v2 utils, store, and components', () => {
   it('chooses contrasting status text even on saturated light colours', () => {
+    const tokens = readFileSync('src/styles/tokens.css', 'utf8');
+    expect(tokens).toContain('--lamp-ink: #14100a;');
+    expect(tokens).toContain('--lamp-highlight: #fff;');
     const lamp = makeLight();
     lamp.rgb = [255, 0, 0];
-    expect(resolveKioskTileVisual(lamp).pillInk).toBe('#000');
+    expect(lampContrast(lampColor(lamp)).ink).toBe('var(--lamp-ink)');
     lamp.rgb = [0, 0, 255];
-    expect(resolveKioskTileVisual(lamp).pillInk).toBe('#fff');
+    expect(lampContrast(lampColor(lamp)).ink).toBe('var(--lamp-highlight)');
     lamp.rgb = null;
-    expect(resolveKioskTileVisual(lamp).pillInk).toBe('#000');
+    expect(lampContrast(lampColor(lamp)).ink).toBe('var(--lamp-ink)');
+  });
+
+  it('uses the WCAG .19 threshold and reserves pale for near white', () => {
+    expect(lampContrast({ r: 120, g: 120, b: 120 }).ink).toBe('var(--lamp-highlight)');
+    expect(lampContrast({ r: 121, g: 121, b: 121 }).ink).toBe('var(--lamp-ink)');
+    expect(lampContrast({ r: 255, g: 255, b: 255 }).pale).toBe(true);
+  });
+
+  it('adds a missing vehicle beside the charger only for default layouts', () => {
+    const charger = makeCharger();
+    const car = { ...charger, type: 'vehicle' as const, alias: 'car' };
+    const list = [charger.alias, 'lamp'];
+    expect(defaultVehicleTiles(list, [charger, car], false)).toEqual([charger.alias, 'car', 'lamp']);
+    expect(defaultVehicleTiles(list, [charger, car], true)).toEqual([charger.alias, 'lamp']);
+    const full = [...Array.from({ length: 11 }, (_, i) => 'lamp' + i), charger.alias];
+    expect(defaultVehicleTiles(full, [charger, car], false)).toEqual([...full.slice(0, 10), charger.alias, 'car']);
+    expect(defaultVehicleTiles(['car'], [car], false)).toEqual(['car']);
   });
 
   beforeEach(() => {
@@ -293,7 +315,7 @@ describe('§13.12 Kiosk v2 utils, store, and components', () => {
     });
     expect(picked).not.toBeNull();
     expect(picked?.schedule.id).toBe('scene_earlier');
-    expect(picked?.text).toBe('23:00 自动运行「睡觉」');
+    expect(picked?.text).toBe('23:00 自动运行“睡觉”');
   });
 
   it('KioskOverlay plays wallpaper slideshow with signed urls, refreshes on 401/error, and obeys night_dim', async () => {
@@ -367,8 +389,8 @@ describe('§13.12 Kiosk v2 utils, store, and components', () => {
     expect(img).not.toBeNull();
     expect(img?.getAttribute('src')).toBe('/api/wallpapers/w1?exp=999&sig=sig1');
     expect(img?.getAttribute('src')).not.toContain('token=');
-    expect(document.body.querySelectorAll('.wallpaper-dot')).toHaveLength(2);
-    expect(document.body.querySelector('.wallpaper-corner')?.textContent).toContain('25.4°C');
+    expect(kioskStore.layoutForRoom('living_room')?.screensaver.wallpapers).toEqual(['w1', 'w2']);
+    expect(document.body.querySelector('.screensaver-stage')?.textContent).toContain('25.4°C');
 
     // Advances to slide 2 after 15s interval_s
     await vi.advanceTimersByTimeAsync(15_000);
@@ -407,10 +429,16 @@ describe('§13.12 Kiosk v2 utils, store, and components', () => {
     const light = makeLight();
     const charger = makeCharger();
     const temp = makeTemp();
+    const filter = { ...makeTemp('living_room.purifier_filter', 'living_room', 0), device_class: null, name: '滤芯剩余', unit: '%', filter_level: 0, options: {} };
+    const missing = { ...makeTemp('living_room.humidity'), device_class: 'humidity', name: '湿度', value: null };
+    const pm = { ...makeTemp('living_room.pm25', 'living_room', 8), name: 'PM2.5', device_class: 'pm25', unit: 'μg/m³' };
     devicesStore.applySnapshot({
       [light.alias]: light,
       [charger.alias]: charger,
       [temp.alias]: temp,
+      [pm.alias]: pm,
+      [filter.alias]: filter,
+      [missing.alias]: missing,
     });
     schedulesStore.applySchedules([
       {
@@ -431,7 +459,7 @@ describe('§13.12 Kiosk v2 utils, store, and components', () => {
       living_room: {
         room: 'living_room',
         tiles: [light.alias, charger.alias],
-        readings: [{ device: temp.alias, attr: null }],
+        readings: [temp, pm, filter, missing].map(device => ({ device: device.alias, attr: null })),
         scenes: [],
         screensaver: { mode: 'clock', wallpapers: [], interval_s: 60, night_dim: true, idle_s: 120 },
         customized: true,
@@ -460,16 +488,36 @@ describe('§13.12 Kiosk v2 utils, store, and components', () => {
     });
     await flushPromises();
 
+    expect(w.findAll('.reading-cell').map(cell => cell.text())).toEqual(['25.4°', 'PM2.5 8', '滤芯 0%']);
+    const reading = w.get('.reading-cell[aria-label^="PM2.5"]');
+    expect(reading.text()).toBe('PM2.5 8');
+    expect(reading.attributes('aria-label')).toBe('PM2.5 8 μg/m³，优，打开详情');
+
     // Top bar omits 墙面终端 and 已连接 when healthy
-    expect(w.text()).toContain('客厅');
+    expect(w.get('.kiosk-v2').attributes('aria-label')).toContain('客厅');
     expect(w.text()).not.toContain('墙面终端');
     expect(w.text()).not.toContain('已连接');
-    expect(w.text()).toContain('18:30 自动运行「傍晚开灯」');
+    expect(w.text()).toContain('18:30 傍晚开灯');
 
     // 本房间全关 turns off active light but NEVER turns off ev_charger
     await w.get('.scene-all-off').trigger('click');
     await flushPromises();
     expect(dispatched).toEqual([{ alias: light.alias, action: 'turn_off' }]);
-    w.unmount();
+    vi.useFakeTimers();
+    try {
+      const clock = w.get('.ambient-clock').element;
+      clock.dispatchEvent(new MouseEvent('pointerdown', { button: 0 }));
+      vi.advanceTimersByTime(650);
+      await w.vm.$nextTick();
+      expect(w.get('.kiosk-editbar').isVisible()).toBe(true);
+      expect(w.findAll('.is-edit-tile')).toHaveLength(2);
+      expect(w.get('[aria-label="移除读数 湿度"]').isVisible()).toBe(true);
+      const end = new Event('touchend', { cancelable: true });
+      clock.dispatchEvent(end);
+      expect(end.defaultPrevented).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      w.unmount();
+    }
   });
 });

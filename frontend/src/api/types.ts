@@ -887,7 +887,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   invalid_params: '操作无效',
   forbidden: '该操作不允许在场景或定时中执行',
   ha_unavailable: '智能家居中枢未连接',
-  ha_error: '设备执行失败',
+  ha_error: '设备没有执行',
   driver_unavailable: '充电桩服务未连接',
   driver_error: '充电桩执行失败',
   rate_limited: '充电桩正在保护继电器，请稍后再试',
@@ -895,14 +895,18 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   internal: '系统错误',
 };
 
+export function chineseDetail(detail?: string | null): string {
+  if (!detail || !/[一-鿿]/u.test(detail)) return '';
+  return detail.replace(/[a-zA-Z_][a-zA-Z0-9_.:/-]*/g, '').replace(/[（(]\s*[）)]/g, '')
+    .replace(/^[\s，,：:]+|[\s，,：:]+$/g, '');
+}
+
 export function formatErrorMessage(
   error: ErrorCode | string | null | undefined,
   detail?: string | null,
 ): string {
-  if (!error) return '系统错误';
-  const base = ERROR_MESSAGES[error as ErrorCode] ?? '操作失败';
-  if ((error === 'ha_error' || error === 'driver_error') && detail) {
-    return `${base}：${detail}`;
-  }
-  return base;
+  const base = error && Object.hasOwn(ERROR_MESSAGES, error) ? ERROR_MESSAGES[error as ErrorCode] :
+    chineseDetail(error) || '设备没有执行';
+  const extra = chineseDetail(detail);
+  return extra && extra !== base ? base + '，' + extra : base;
 }

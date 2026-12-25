@@ -10,8 +10,8 @@ onUnmounted(() => clearTimeout(expiry));
 
 <template>
   <ConfirmationDialog
-    :title="`关闭「${devices.powerReview?.name}」？`"
-    description="这会立即切断电源。请先确认连接的设备已经关机，其他家人也没有在使用。"
+    :title="`关闭“${devices.powerReview?.name}”？`"
+    description="插座会立即断电。请确认连接的设备已关机，家人也已停止使用。"
     confirm-label="确认断电"
     @answer="devices.answerPowerReview"
   />

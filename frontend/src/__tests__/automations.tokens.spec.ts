@@ -6,8 +6,11 @@ import { clearToken, setToken } from '@/api/auth';
 import type { ActivityItem, AutomationRule, DeviceTokenInfo } from '@/api/types';
 import DevicePairingSection from '@/components/settings/DevicePairingSection.vue';
 import { useActivitySource } from '@/composables/useActivitySource';
+import { useConnectionStore } from '@/stores/connection';
 import { useActivityStore } from '@/stores/activity';
 import { useAutomationsStore } from '@/stores/automations';
+import { useDevicesStore } from '@/stores/devices';
+import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
 import ActivityView from '@/views/ActivityView.vue';
 import AutomationsView from '@/views/AutomationsView.vue';
@@ -47,6 +50,8 @@ describe('automations, activity rule copy, and admin token pairing', () => {
   it('automationsStore applies WS automation event and AutomationsView enforces load_error & run confirm', async () => {
     setToken('dev-token');
     const store = useAutomationsStore();
+    useConnectionStore().setWsStatus('connected');
+    useConnectionStore().setHaConnected(true);
     const okRule = makeRule();
     const brokenRule = makeRule({
       name: 'broken_rule',
@@ -56,6 +61,7 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     });
 
     const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/me') return new Response(JSON.stringify({ admin: true }));
       if (url === '/api/automations' && (!init?.method || init.method === 'GET')) {
         return new Response(JSON.stringify([okRule, brokenRule]), { status: 200 });
       }
@@ -89,20 +95,25 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain('谷电自动开始充电');
-    expect(wrapper.text()).toContain('SyntaxError at line 10');
-
-    // Broken rule switch & run button must be disabled
-    const runButtons = wrapper.findAll('button.run-now-btn');
-    expect(runButtons[1]!.attributes('disabled')).toBeDefined();
-
-    // Clicking "立即运行" opens confirmation dialog first without calling /run yet
-    await runButtons[0]!.trigger('click');
+    expect(wrapper.text()).toContain('无法使用');
+    expect(wrapper.text()).not.toContain('SyntaxError at line 10');
+    const rows = wrapper.findAll('.rule-name');
+    await rows[0].trigger('click');
+    await flushPromises();
+    expect(document.body.textContent).toContain('SyntaxError at line 10');
+    expect(document.querySelector('.sheet .list-error')?.textContent).toBe('规则文件有错，没有载入SyntaxError at line 10');
+    const run = () => document.querySelector<HTMLButtonElement>('.sheet-footer button')!;
+    expect(run().disabled).toBe(true);
+    await rows[1].trigger('click');
+    await flushPromises();
+    run().click();
+    await flushPromises();
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/api/automations/ev_start_offpeak/run',
       expect.anything(),
     );
 
-    const confirmBtn = document.body.querySelector('button.primary-confirm-btn') as HTMLButtonElement | null;
+    const confirmBtn = document.body.querySelector('button[data-agent-confirm]') as HTMLButtonElement | null;
     expect(confirmBtn).toBeTruthy();
     confirmBtn!.click();
     await flushPromises();
@@ -185,6 +196,7 @@ describe('automations, activity rule copy, and admin token pairing', () => {
       context_id: null,
       latency_ms: 21,
     };
+    activityStore.loaded = true;
     activityStore.items = [item];
 
     const wrapper = mount(ActivityView);
@@ -203,7 +215,10 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     expect(label('unknown:internal')).toBe('其他来源');
   });
 
-  it.each([false, true])('shows actionable HA recovery guidance for admin=%s', async admin => {
+  it.each([
+    [false, 'unknown'], [true, 'unknown'], [true, 'passed'], [true, 'failed'],
+  ] as const)('shows HA recovery guidance for admin=%s and backup=%s', async (admin, status) => {
+    const stamp = '2026-12-02T01:00:00Z';
     setToken('test-token');
     const router = createRouter({
       history: createMemoryHistory(),
@@ -216,10 +231,11 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     await router.push('/settings');
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url === '/health') return Response.json({
-        status: 'degraded', ha_connected: false, ha_auth_failed: true, ha_last_error: 'admin detail',
+        status: 'degraded', ha_connected: false, ha_auth_failed: true, ha_last_error: 'HA auth failed',
         calls_total: 0, uptime_s: 1,
       });
       if (url === '/api/me') return Response.json({ admin, name: '终端', person: null });
+      if (url === '/api/diagnostics') return Response.json({ backup: { status, last_success_at: status === 'unknown' ? null : stamp } });
       if (url === '/api/tokens' && !admin) return Response.json({}, { status: 403 });
       if (url === '/api/metrics') return Response.json({ call_failure_rate: 0 });
       return Response.json([]);
@@ -227,12 +243,55 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     const wrapper = mount(SettingsView, { global: { plugins: [router] } });
     try {
       await flushPromises();
-      const text = wrapper.text();
+      await wrapper.findAll('button').find(b=>b.text()==='诊断')!.trigger('click');
+      await flushPromises();
+      const text = document.body.textContent!;
+      const backup = Array.from(document.querySelectorAll('.checks .list-row')).find(row => row.textContent?.startsWith('最近备份'))?.querySelector('.list-end');
+      if (admin) {
+        const time = new Date(stamp).toLocaleString('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+        expect(backup?.textContent).toBe(status === 'unknown' ? '没有记录' : status === 'passed' ? time : '失败 ' + time);
+        expect(backup?.classList.contains('list-error')).toBe(status === 'failed');
+      } else expect(backup).toBeUndefined();
       expect(text.includes('HA_TOKEN')).toBe(admin);
-      expect(text.includes('admin detail')).toBe(admin);
+      expect(text).not.toContain('HA auth failed');
+      expect(text).toContain('Home Assistant令牌失效');
+      expect(text.includes('Home Assistant 重连')).toBe(admin);
+      expect(text.includes('本机重连')).toBe(admin);
       expect(text).toContain(admin ? '重新创建后端容器' : '请先用实体开关');
     } finally {
       wrapper.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('诊断中的 3D 流畅度入口保留普通模式或墙屏模式', async () => {
+    setToken('test-token');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: ['/settings', '/', '/discovery'].map(path => ({ path, component: SettingsView })),
+    });
+    await router.push('/settings');
+    useRoomsStore().setRooms([{ id: 'living_room', name: '客厅', icon: null }]);
+    const alias = 'living_room.decor_lights';
+    useDevicesStore().applySnapshot({
+      [alias]: { alias, room: 'living_room', name: '装饰灯', type: 'switch', on: true, favorite: false,
+        icon: null, options: {}, actions: ['toggle'], available: true, last_changed: null, pending: false },
+    });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      Response.json(url === '/api/me' ? { admin: true } : url === '/health' ? { uptime_s: 1, calls_total: 0 } : [])));
+    const wrapper = mount(SettingsView, { global: { plugins: [router] } });
+    try {
+      await flushPromises();
+      await wrapper.findAll('button').find(b => b.text() === '诊断')!.trigger('click');
+      await flushPromises();
+      const link = () => document.querySelector('.checks details a')?.getAttribute('href');
+      expect(link()).toBe('/room/living_room?perf=1');
+      useUiStore().setKiosk(true, 'living_room');
+      await flushPromises();
+      expect(link()).toBe('/?kiosk=1&room=living_room&perf=1');
+    } finally {
+      wrapper.unmount();
+      useUiStore().setKiosk(false);
       vi.unstubAllGlobals();
     }
   });
@@ -282,12 +341,12 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     });
     await flushPromises();
 
-    expect(wrapper.text()).toContain('系统设置');
-    expect(wrapper.text()).toContain('夜间生理柔光时段');
+    expect(wrapper.text()).toContain('设置');
+    expect(wrapper.text()).toContain('夜间调暗');
     expect(wrapper.text()).not.toContain('后端待扩');
     expect(wrapper.text()).not.toContain('本地预览');
-    expect(wrapper.text()).not.toContain('设备配对与令牌管理');
-    expect(wrapper.text()).toContain('本机 · 手机 · 家人');
+    expect(wrapper.text()).not.toContain('已配对的设备');
+    expect(wrapper.text()).toContain('手机 · 家人');
     expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/\/api\/(tokens|metrics|discovery|power-conflicts)/)]),
     );
@@ -306,6 +365,7 @@ describe('automations, activity rule copy, and admin token pairing', () => {
       },
     ];
 
+    initial.push({ ...initial[0], id: 3, person: '小明', last_used_at: '2026-12-23T21:04:00' });
     let listCallCount = 0;
     const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === '/api/tokens' && init?.method === 'POST') {
@@ -333,31 +393,51 @@ describe('automations, activity rule copy, and admin token pairing', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const wrapper = mount(DevicePairingSection, {
-      props: { initialTokens: initial },
+      props: { open:true, error:false, initialTokens: initial },
     });
 
-    await wrapper.get('#pairing-device-name').setValue('新手机');
-    await wrapper.get('form.create-form').trigger('submit');
+    await flushPromises();
+    const click = async (selector: string) => { document.querySelector<HTMLButtonElement>(selector)!.click(); await flushPromises(); };
+    await click('[aria-label=新建配对]');
+    await click('.sheet [aria-label=返回]');
+    expect(document.activeElement).toBe(document.querySelector('[aria-label=新建配对]'));
+    await click('[aria-label=新建配对]');
+    const input = document.querySelector<HTMLInputElement>('#pairing-device-name')!;
+    input.value = '新手机';
+    input.dispatchEvent(new Event('input'));
+    await click('[form=issue]');
     await vi.waitFor(() => {
       const oneTimeEl = document.body.querySelector('[data-testid="one-time-token"]');
       expect(oneTimeEl?.textContent).toBe('secret-one-time-tok-999');
     });
-    expect(document.body.querySelector('svg.qr-svg path')?.getAttribute('d')).toBeTruthy();
+    expect(document.body.querySelector('svg.qr-frame path')?.getAttribute('d')).toBeTruthy();
 
+    expect(document.querySelector('.sheet [aria-label=返回], .sheet [aria-label=关闭]')).toBeNull();
+    expect(document.querySelector('.sheet-footer button')?.textContent).toBe('完成');
     // Closing clears secret from DOM
-    const closeBtn = document.body.querySelector('button.primary-close-btn') as HTMLButtonElement | null;
+    const closeBtn = document.body.querySelector('.sheet-footer button') as HTMLButtonElement | null;
     closeBtn!.click();
     await flushPromises();
     expect(document.body.querySelector('[data-testid="one-time-token"]')).toBeNull();
     expect(listCallCount).toBeGreaterThanOrEqual(1);
 
+    await click('#edit-person-3');
+    await click('#person button');
+    expect(document.querySelector('.review-dialog p')?.textContent).toBe('#3 小明，最近使用 12/23 21:04。停用后立即断开，不能恢复。');
+    await click('.review-dialog button');
+    await click('.sheet [aria-label=返回]');
+
     // Revoke two-step confirm contains explicit warning copy
-    await wrapper.get('button.revoke-btn').trigger('click');
+    await click('#edit-person-1');
+    await click('.sheet [aria-label=返回]');
+    expect(document.activeElement).toBe(document.querySelector('#edit-person-1'));
+    await click('#edit-person-1');
+    await click('#person button');
     await flushPromises();
-    expect(document.body.textContent).toContain('吊销后将立即断开该令牌的所有连接，其他设备不受影响。');
+    expect(document.body.textContent).toContain('#1 家庭共用，尚未使用。停用后立即断开，不能恢复。');
 
     const confirmRevoke = document.body.querySelector(
-      'button.danger-confirm-btn',
+      'button[data-agent-confirm]',
     ) as HTMLButtonElement | null;
     confirmRevoke!.click();
     await flushPromises();

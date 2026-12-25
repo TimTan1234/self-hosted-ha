@@ -11,6 +11,7 @@ import {
   mdiTree,
   mdiBattery,
   mdiCarElectricOutline,
+  mdiCctv,
   mdiCeilingLight,
   mdiCeilingLightOutline,
   mdiCurtains,
@@ -22,14 +23,12 @@ import {
   mdiEvStation,
   mdiExitRun,
   mdiFan,
-  mdiFloorLamp,
   mdiFloorLampOutline,
   mdiGarage,
   mdiGauge,
   mdiGestureTapButton,
   mdiHomeExportOutline,
   mdiHomeOutline,
-  mdiLamp,
   mdiLampOutline,
   mdiLedStripVariant,
   mdiLightbulbOffOutline,
@@ -70,7 +69,6 @@ import type {
   SwitchDevice,
   VehicleDevice,
 } from '@/api/types';
-import { resolveLightFixture, type LightFixture } from './lightFixture';
 
 export const COLOR_SWATCHES: Array<{ label: string; rgb: [number, number, number] }> = [
   { label: '暖陶橙', rgb: [232, 93, 42] },
@@ -179,23 +177,6 @@ export function resolveMdiName(icon: string | null | undefined): string | null {
   return MDI_NAME_MAP[key] ?? null;
 }
 
-export function resolveLightFixtureIcon(fixture: LightFixture, on: boolean): string {
-  switch (fixture) {
-    case 'monitor_bar':
-      return mdiDeskLamp;
-    case 'strip':
-      return mdiLedStripVariant;
-    case 'bedside':
-      return on ? mdiLamp : mdiLampOutline;
-    case 'floor':
-      return on ? mdiFloorLamp : mdiFloorLampOutline;
-    case 'pendant':
-    case 'ceiling':
-    default:
-      return on ? mdiCeilingLight : mdiCeilingLightOutline;
-  }
-}
-
 const AIR_PURIFIER_RE = /净化器|空净|air.?purifier|purifier|zhimi\.airp/i;
 
 export const DISPLAY_AS_OPTIONS: ReadonlyArray<{ id: DisplayAs; label: string }> = [
@@ -248,92 +229,6 @@ export function effectiveDisplayType(device: Pick<Device, 'type' | 'display_as'>
   return device.display_as || device.type;
 }
 
-const VISUAL_COPY: Record<
-  string,
-  {
-    noun: string;
-    onText: string;
-    offText: string;
-    turnOnLabel: string;
-    turnOffLabel: string;
-  }
-> = {
-  light: {
-    noun: '灯光',
-    onText: '已开启',
-    offText: '已关闭',
-    turnOnLabel: '开启灯光',
-    turnOffLabel: '关闭灯光',
-  },
-  fan: {
-    noun: '风扇',
-    onText: '运行中',
-    offText: '已关闭',
-    turnOnLabel: '开启风扇',
-    turnOffLabel: '关闭风扇',
-  },
-  plug: {
-    noun: '插座',
-    onText: '通电中',
-    offText: '已断电',
-    turnOnLabel: '开启插座',
-    turnOffLabel: '关闭插座',
-  },
-  switch: {
-    noun: '开关',
-    onText: '已开启',
-    offText: '已关闭',
-    turnOnLabel: '打开开关',
-    turnOffLabel: '关闭开关',
-  },
-  purifier: {
-    noun: '空气净化器',
-    onText: '净化中',
-    offText: '已关闭',
-    turnOnLabel: '开启净化器',
-    turnOffLabel: '关闭净化器',
-  },
-  heater: {
-    noun: '取暖器',
-    onText: '加热中',
-    offText: '已关闭',
-    turnOnLabel: '开启取暖器',
-    turnOffLabel: '关闭取暖器',
-  },
-  tv: {
-    noun: '电视',
-    onText: '已开启',
-    offText: '已关闭',
-    turnOnLabel: '开启电视',
-    turnOffLabel: '关闭电视',
-  },
-  speaker: {
-    noun: '音箱',
-    onText: '已开启',
-    offText: '已关闭',
-    turnOnLabel: '开启音箱',
-    turnOffLabel: '关闭音箱',
-  },
-};
-
-export function formatVisualStatus(visualType: string, on: boolean, offline = false): string {
-  if (offline) return '设备离线';
-  const entry = VISUAL_COPY[visualType];
-  if (!entry) return on ? '已开启' : '已关闭';
-  return on ? entry.onText : entry.offText;
-}
-
-export function formatVisualStageCaption(visualType: string, on: boolean, offline = false): string {
-  const label = VISUAL_COPY[visualType]?.noun ?? formatDisplayAs(visualType);
-  if (offline) return `${label} · 离线`;
-  return `${label} · ${formatVisualStatus(visualType, on, false)}`;
-}
-
-export function formatVisualToggleLabel(visualType: string, on: boolean): string {
-  const entry = VISUAL_COPY[visualType] ?? VISUAL_COPY.switch!;
-  return on ? entry.turnOffLabel : entry.turnOnLabel;
-}
-
 export function isAirPurifierDevice(
   device: Pick<Device, 'alias' | 'name' | 'icon' | 'options' | 'display_as' | 'type'>,
 ): boolean {
@@ -356,10 +251,7 @@ export function isAirPurifierDevice(
   return AIR_PURIFIER_RE.test(`${device.name ?? ''} ${device.alias ?? ''}`);
 }
 
-export function resolveDeviceIcon(
-  device: Device,
-  lightFixtureOverride?: LightFixture | null,
-): string {
+export function resolveDeviceIcon(device: Device): string {
   if (!device.display_as) {
     const custom = resolveMdiName(device.icon);
     if (custom) return custom;
@@ -370,7 +262,7 @@ export function resolveDeviceIcon(
 
   switch (visualType) {
     case 'light':
-      return resolveLightFixtureIcon(resolveLightFixture(device, lightFixtureOverride), active);
+      return active ? mdiCeilingLight : mdiCeilingLightOutline;
     case 'purifier':
       return active ? mdiAirPurifier : mdiAirPurifierOff;
     case 'plug':
@@ -407,15 +299,13 @@ export function resolveDeviceIcon(
     }
     case 'ev_charger':
       return mdiEvStation;
+    case 'camera':
+      return mdiCctv;
     case 'vehicle':
       return mdiCarElectricOutline;
     case 'sensor': {
       const dc = (device as SensorDevice).device_class ?? '';
-      if (dc === 'temperature') return mdiThermometer;
-      if (dc === 'humidity') return mdiWaterPercent;
-      if (dc === 'battery') return mdiBattery;
-      if (dc === 'power' || dc === 'energy') return mdiLightningBoltOutline;
-      return mdiGauge;
+      return sensorIcon(dc);
     }
     case 'binary_sensor': {
       const b = device as BinarySensorDevice;
@@ -449,9 +339,24 @@ export function formatHvacAction(action: string | null | undefined): string {
   return HVAC_ACTION_LABELS[action] ?? action;
 }
 
+const presetLabels = new Map(Object.entries({
+  auto: '自动', silent: '静音', quiet: '静音', sleep: '睡眠', favorite: '最爱', normal: '普通',
+  nature: '自然风', natural: '自然风', strong: '强力', turbo: '强力', eco: '节能', low: '低',
+  medium: '中', high: '高', manual: '手动',
+  'direct breeze': '直吹', 'direct mode': '直吹', 'straight wind': '直吹',
+  'natural breeze': '自然风', 'natural mode': '自然风', 'natural wind': '自然风',
+  'sleeping mode': '睡眠', 'sleep mode': '睡眠', night: '夜间',
+}));
+
+export function formatPresetMode(mode: string): string {
+  if (/^level[1-7]$/i.test(mode)) return mode.slice(-1) + ' 档';
+  return presetLabels.get(mode.toLowerCase()) ?? mode;
+}
+
 export function formatFanMode(mode: string | null | undefined): string {
   if (!mode) return '默认';
-  return FAN_MODE_LABELS[mode] ?? mode;
+  const key = mode.toLowerCase();
+  return Object.hasOwn(FAN_MODE_LABELS, key) ? FAN_MODE_LABELS[key] : formatPresetMode(mode);
 }
 
 export function resolveFanSpeedCount(percentageStep: number | null | undefined): number {
@@ -675,7 +580,7 @@ export function formatActionChinese(
         ? `风速 ${Math.round(params.percentage)}%`
         : '调节风速';
     case 'set_preset_mode':
-      return typeof params.preset_mode === 'string' ? `预设：${params.preset_mode}` : '切换预设';
+      return typeof params.preset_mode === 'string' ? `预设：${formatPresetMode(params.preset_mode)}` : '切换预设';
     case 'oscillate':
       return params.oscillating === true ? '开启摇头' : '关闭摇头';
     case 'set_direction':
@@ -694,10 +599,13 @@ export function formatActionChinese(
       return typeof params.current_a === 'number'
         ? `电流限制 ${params.current_a}A`
         : '调节充电电流';
-    case 'schedule':
-      return typeof params.delay_minutes === 'number'
-        ? `预约 ${params.delay_minutes} 分钟后启动`
-        : '预约延时充电';
+    case 'schedule': {
+      if (typeof params.delay_minutes !== 'number') return '预约延时充电';
+      const hours = Math.floor(params.delay_minutes / 60);
+      const minutes = params.delay_minutes % 60;
+      const delay = [hours && `${hours} 小时`, (minutes || !hours) && `${minutes} 分钟`].filter(Boolean).join(' ');
+      return `预约 ${delay}后充电`;
+    }
     case 'cancel_schedule':
       return '取消预约充电';
     case 'set_duration_limit':
@@ -715,4 +623,23 @@ export function formatActionChinese(
     default:
       return action;
   }
+}
+
+const chargerFaults = new Map([
+  ...['err_temp', 'err_10', 'err_11', 'over_temperature', 'overtemp'].map(code => [code, '温度过高'] as const),
+  ...['err_a_ovp', 'err_b_ovp', 'err_c_ovp'].map(code => [code, '电压过高'] as const),
+  ['err_ocp', '电流过大'], ['err_leak', '漏电'], ['err_leak_sck', '漏电自检失败'],
+  ['err_pe', '接地故障'], ['err_cp', '与车辆通信失败'], ['err_esb', '急停已按下'],
+]);
+
+export function formatChargerFault(code?: string) {
+  return chargerFaults.get(code ?? '') ?? '充电桩故障';
+}
+
+export function sensorIcon(dc?: string | null) {
+  if (dc === 'temperature') return mdiThermometer;
+  if (dc === 'humidity') return mdiWaterPercent;
+  if (dc === 'battery') return mdiBattery;
+  if (dc === 'power' || dc === 'energy') return mdiLightningBoltOutline;
+  return mdiGauge;
 }

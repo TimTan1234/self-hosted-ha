@@ -166,9 +166,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
     page.on('pageerror', (err) => pageErrors.push(String(err)));
 
     await page.goto(`/?token=${DEV_TOKEN}`);
-    await expect(page.locator('.conn-pill:visible, .rail-status:visible').first()).toContainText(
-      '已连接',
-    );
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-conn', 'connected');
 
     const statusRes = await request.get('http://127.0.0.1:8001/api/assistant/status', {
       headers: { Authorization: `Bearer ${DEV_TOKEN}` },
@@ -177,17 +175,19 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
     const statusJson = (await statusRes.json()) as { enabled: boolean };
     expect(statusJson.enabled).toBe(false);
 
-    await expect(page.locator('.assistant-fab')).toHaveCount(0);
+    await expect(page.locator('.assistant-button')).toHaveCount(0);
 
     await page.goto('/automations');
-    await expect(page.getByRole('heading', { name: 'AI 推荐' })).toHaveCount(0);
+    await page.getByRole('button', { name: '新建', exact: true }).click();
+    await expect(page.getByRole('button', { name: '让 AI 找找习惯' })).toHaveCount(0);
+    await expect(page.locator('.suggestion-card')).toHaveCount(0);
 
     await page.goto('/settings');
-    await expect(page.getByText('未配置 Gemini').first()).toBeVisible();
+    await expect(page.getByText('AI 管家',{exact:true})).toHaveCount(0);
 
     await page.goto('/?kiosk=1&room=living_room');
     await expect(page.locator('.kiosk-v2')).toBeVisible();
-    await expect(page.locator('.kiosk-assistant-btn')).toHaveCount(0);
+    await expect(page.locator('.kiosk-v2 .assistant-button')).toHaveCount(0);
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -286,8 +286,8 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
       await pageA.goto(`http://127.0.0.1:${vitePort}/?token=${DEV_TOKEN}`);
       await pageB.goto(`http://127.0.0.1:${vitePort}/?token=${DEV_TOKEN}`);
 
-      await expect(pageA.locator('.assistant-fab')).toBeVisible();
-      await expect(pageB.locator('.assistant-fab')).toBeVisible();
+      await expect(pageA.locator('.assistant-button')).toBeVisible();
+      await expect(pageB.locator('.assistant-button')).toBeVisible();
 
       // 1. Direct text chat -> turn_on bedroom.bed_light
       geminiQueue.push(
@@ -295,7 +295,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
         txt('已为您打开床头灯。'),
       );
 
-      await pageA.locator('.assistant-fab').click();
+      await pageA.locator('.assistant-button').click();
       await expect(pageA.locator('.chat-sheet')).toBeVisible();
       const starter = pageA.locator('.starter-chip').last();
       await expect(starter).toBeVisible();
@@ -309,7 +309,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
       await pageA.getByRole('button', { name: '发送文字指令' }).click();
 
       await expect(pageA.locator('.chat-messages')).toContainText('已为您打开床头灯。');
-      await expect(pageA.locator('.action-tag')).toContainText('已打开 床头灯');
+      await expect(pageA.locator('.action-tag')).toContainText('床头灯 开启');
 
       const bedLightRes = await fetch(
         `http://127.0.0.1:${backendPort}/api/devices/bedroom.bed_light`,
@@ -362,9 +362,9 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
 
       // 4. Kiosk mode AI button visibility (shown in control mode, hidden in edit mode)
       await pageA.goto(`http://127.0.0.1:${vitePort}/?kiosk=1&room=living_room`);
-      await expect(pageA.locator('.kiosk-assistant-btn')).toContainText('问管家');
-      await pageA.locator('.kiosk-edit-btn').click();
-      await expect(pageA.locator('.kiosk-assistant-btn')).toHaveCount(0);
+      await expect(pageA.locator('.kiosk-v2 .assistant-button')).toHaveAccessibleName('打开管家');
+      await pageA.locator('.ambient-clock').press('Enter');
+      await expect(pageA.locator('.kiosk-v2 .assistant-button')).toHaveCount(0);
 
       // Recommendations require manual history. Assistant calls do not count.
       const history = await pageB.request.post(
@@ -375,7 +375,8 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
 
       // 5. Automations AI suggestions -> Refresh -> Accept -> redirects to SceneEditorSheet
       await pageB.goto(`http://127.0.0.1:${vitePort}/automations`);
-      await expect(pageB.getByRole('heading', { name: 'AI 推荐' })).toBeVisible();
+      await pageB.getByRole('button', { name: '新建', exact: true }).click();
+      await expect(pageB.getByRole('button', { name: '让 AI 找找习惯' })).toBeVisible();
 
       geminiQueue.push({
         status: 200,
@@ -410,15 +411,15 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
         },
       });
 
-      await pageB.locator('.suggestions-box .refresh-btn').click();
+      await pageB.getByRole('button', { name: '让 AI 找找习惯' }).click();
       await expect(pageB.locator('.suggestion-card')).toBeVisible();
       await expect(pageB.locator('.suggestion-card')).toContainText('睡前一键关灯');
 
       await pageB.screenshot({ path: `${SCREENSHOT_DIR}/assistant-suggestions-1280-light.png` });
 
-      await pageB.locator('.suggestion-card .accept-btn').click();
+      await pageB.locator('.suggestion-card').getByRole('button', { name: '采用' }).click();
       await pageB.waitForURL(/\/scenes/);
-      await expect(pageB.locator('.sheet-title')).toContainText('编辑场景');
+      await expect(pageB.getByRole('dialog', { name: '编辑场景' }).getByRole('heading', { name: '编辑场景' })).toBeVisible();
       await expect(pageB.locator('#scene-name-input')).toHaveValue('睡前一键关灯');
 
       // 6. Phone touch viewport (390x844, isMobile + hasTouch) -> @ui-sdk sheet presentation aligned edge-to-edge
@@ -432,36 +433,36 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
         const phonePage = await ctxPhone.newPage();
         await phonePage.addInitScript(() => window.localStorage.setItem('ha_theme', 'light'));
         await phonePage.goto(`http://127.0.0.1:${vitePort}/?token=${DEV_TOKEN}`);
-        await expect(phonePage.locator('.assistant-fab')).toBeVisible();
-        await phonePage.locator('.assistant-fab').click();
+        await expect(phonePage.locator('.assistant-button')).toBeVisible();
+        await phonePage.locator('.assistant-button').click();
 
         const sheet = phonePage.locator('.chat-sheet');
         await expect(sheet).toBeVisible();
-        await expect(sheet).toHaveAttribute('data-presentation', 'sheet');
-        await expect(phonePage.locator('.assistant-fab')).toHaveCount(0);
+        await expect(sheet).toHaveAttribute('data-side', 'bottom');
+        await expect(phonePage.locator('.assistant-button')).toHaveCount(0);
 
         const chatBox = await sheet.boundingBox();
         expect(chatBox).not.toBeNull();
-        expect(Math.abs(chatBox!.x)).toBeLessThanOrEqual(1);
-        expect(chatBox!.width).toBeGreaterThanOrEqual(388);
-        expect(chatBox!.x + chatBox!.width).toBeLessThanOrEqual(391);
-        expect(chatBox!.y).toBeGreaterThanOrEqual(0);
+        expect(Math.abs(chatBox!.x - 8)).toBeLessThanOrEqual(1);
+        expect(chatBox!.width + 16).toBeGreaterThanOrEqual(388);
+        expect(chatBox!.x + chatBox!.width + 8).toBeLessThanOrEqual(391);
+        expect(chatBox!.y).toBeGreaterThanOrEqual(60);
 
         await phonePage.screenshot({ path: `${SCREENSHOT_DIR}/assistant-chat-390-light.png` });
 
         await phonePage.getByRole('button', { name: '关闭对话' }).click();
         await expect(sheet).toHaveCount(0);
 
-        // Verify sibling <Dialog presentation="auto"> sheet alignment in Settings
+        // Verify the centered logout confirmation
         await phonePage.goto(`http://127.0.0.1:${vitePort}/settings`);
         await phonePage.getByRole('button', { name: '退出登录' }).click();
-        const confirmDialog = phonePage.locator('.confirm-dialog');
+        const confirmDialog = phonePage.getByRole('alertdialog');
         await expect(confirmDialog).toBeVisible();
-        await expect(confirmDialog).toHaveAttribute('data-presentation', 'sheet');
+        await expect(confirmDialog).toContainText('退出登录？');
         const confirmBox = await confirmDialog.boundingBox();
         expect(confirmBox).not.toBeNull();
-        expect(Math.abs(confirmBox!.x)).toBeLessThanOrEqual(1);
-        expect(confirmBox!.width).toBeGreaterThanOrEqual(388);
+        expect(Math.abs(confirmBox!.x + confirmBox!.width / 2 - 195)).toBeLessThanOrEqual(1);
+        expect(Math.abs(confirmBox!.width - 390 * .92)).toBeLessThanOrEqual(1);
         expect(confirmBox!.x + confirmBox!.width).toBeLessThanOrEqual(391);
       } finally {
         await ctxPhone.close();
@@ -627,10 +628,10 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
       await pageB.addInitScript(() => window.localStorage.setItem('ha_theme', 'light'));
 
       await pageA.goto(`http://127.0.0.1:${vitePort}/?token=${DEV_TOKEN}`);
-      await expect(pageA.locator('.assistant-fab')).toBeVisible();
+      await expect(pageA.locator('.assistant-button')).toBeVisible();
 
       // 1. Tap start Live -> connects, streams real AudioWorklet 16 kHz PCM frames
-      await pageA.locator('.assistant-fab').click();
+      await pageA.locator('.assistant-button').click();
       await expect(pageA.locator('.chat-sheet')).toBeVisible();
       await pageA.locator('.live-voice-btn').click();
       await expect(pageA.locator('.live-bar')).toHaveAttribute('data-state', 'listening');
@@ -660,7 +661,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
         },
       });
       await expect.poll(async () => (await getMockStats()).tool_responses.length).toBe(1);
-      await expect(pageA.locator('.action-tag')).toContainText('已打开 床头灯');
+      await expect(pageA.locator('.action-tag')).toContainText('床头灯 开启');
 
       await sendMockFrame({
         serverContent: {
@@ -706,8 +707,8 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
       // 5. Re-tap mic within 10 min -> continues same conversation with divider + farewell end_session
       await pageA.locator('.live-voice-btn').click();
       await expect(pageA.locator('.live-bar')).toHaveAttribute('data-state', 'listening');
-      await expect(pageA.locator('.live-divider-title')).toContainText('语音对话 ·');
-      await expect(pageA.locator('.live-divider-sub')).toContainText('她不记得这条线以上的内容');
+      await expect(pageA.locator('.live-divider')).toHaveText(/^\d{2}:\d{2} 语音对话，不带入上面的内容$/);
+      await expect(pageA.locator('.live-divider')).toContainText('不带入上面的内容');
       await pageA.screenshot({ path: `${SCREENSHOT_DIR}/assistant-live-1280-dark.png` });
 
       await sendMockFrame({
@@ -731,7 +732,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
       const pageA2 = await ctxA.newPage();
       await pageA2.addInitScript(injectFakeMic);
       await pageA2.goto(`http://127.0.0.1:${vitePort}/?token=${DEV_TOKEN}`);
-      await pageA2.locator('.assistant-fab').click();
+      await pageA2.locator('.assistant-button').click();
       await pageA2.locator('.live-voice-btn').click();
       await expect(pageA2.locator('.live-bar')).toHaveAttribute('data-state', 'listening');
       await expect(pageA.locator('.live-bar')).toHaveCount(0);
@@ -742,14 +743,15 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
 
       // 7. Configure terminal ID in Settings on Page A and Page B, test wake word + screensaver wake (fresh conversation, no divider)
       await pageA.goto(`http://127.0.0.1:${vitePort}/settings`);
-      await pageA.locator('#assistant-terminal-id').fill('kitchen-tablet');
-      await pageA.locator('.terminal-id-block button[type="submit"]').click();
-      await expect(pageA.locator('#assistant-terminal-id')).toHaveValue('kitchen-tablet');
+      await pageA.getByText("本机名称").click();
+      await pageA.getByRole("textbox",{name:"本机名称"}).fill("kitchen-tablet");
+      await pageA.getByRole("button",{name:"保存",exact:true}).click();
+      await expect(pageA.locator(".settings-page")).toContainText("kitchen-tablet");
 
       await pageB.goto(`http://127.0.0.1:${vitePort}/?token=${DEV_TOKEN}&kiosk=1&room=bedroom`);
       await pageB.evaluate(() => window.localStorage.setItem('ha_assistant_terminal_id', 'bedroom-tablet'));
       await pageB.reload();
-      await expect(pageB.locator('.kiosk-assistant-btn')).toContainText('问管家');
+      await expect(pageB.locator('.kiosk-v2 .assistant-button')).toHaveAccessibleName('打开管家');
 
       await pageA.clock.install({ time: new Date(2026, 11, 3, 23, 0, 0) });
       await pageA.goto(`http://127.0.0.1:${vitePort}/?kiosk=1&room=living_room`);
@@ -789,7 +791,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
       const before = await getMockStats();
       expect(before.wake_streams).toEqual([]);
       await pageB.goto(`http://127.0.0.1:${vitePort}/settings`);
-      await pageB.getByRole('switch', { name: '唤醒词（仅本机）' }).click();
+      await pageB.getByRole('switch', { name: '唤醒词' }).click();
       await pageB.getByRole('button', { name: '开启唤醒词' }).click();
       await expect.poll(async () => (await getMockStats()).wake_streams[0] ?? 0).toBeGreaterThan(0);
       expect((await getMockStats()).handshakes).toBe(before.handshakes);

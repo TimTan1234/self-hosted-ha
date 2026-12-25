@@ -182,12 +182,10 @@ export function resolveCandidateIcon(type: string): string {
 export function formatDiscoveryState(state: string | null | undefined): string {
   if (state == null || state === '') return '未知';
   const normalized = state.trim().toLowerCase();
-  if (normalized === 'on') return '已开启';
-  if (normalized === 'off') return '已关闭';
+  if (normalized === 'on' || normalized === 'open') return '开';
+  if (normalized === 'off' || normalized === 'closed') return '关';
   if (normalized === 'unavailable') return '不可用';
   if (normalized === 'unknown') return '未知';
-  if (normalized === 'open') return '已打开';
-  if (normalized === 'closed') return '已关闭';
   if (normalized === 'idle') return '空闲';
   if (normalized === 'playing') return '播放中';
   if (normalized === 'paused') return '已暂停';

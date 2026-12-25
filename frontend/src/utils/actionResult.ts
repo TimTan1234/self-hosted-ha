@@ -1,4 +1,4 @@
-import { ERROR_MESSAGES, formatErrorMessage } from '@/api/types';
+import { chineseDetail, formatErrorMessage } from '@/api/types';
 
 type Devices = Record<string, { name: string }>;
 
@@ -24,18 +24,18 @@ function reason(text: string) {
   if (/^(timeout|timed out after \d+s|Home Assistant did not answer in time)$/i.test(text)) {
     return '等待响应超时，请核对设备状态';
   }
-  return Object.hasOwn(ERROR_MESSAGES, text) ? formatErrorMessage(text) : text;
+  return formatErrorMessage(text);
 }
 
 export function failureDetail(error: string | null | undefined, devices: Devices, message?: string | null) {
   const summary = error?.match(group);
-  if (!summary) return reason(message || error || '执行异常');
+  if (!summary) return reason(chineseDetail(message) || error || '执行异常');
   const [, failed, total, details] = summary;
   const items = details.split(separator).map(item => {
     const match = item.match(/^(\S+) \((.*)\)$/s);
-    if (!match) return item;
+    if (!match) return reason(item);
     const [, alias, detail] = match;
-    return (devices[alias]?.name || alias) + '（' + reason(detail) + '）';
+    return (devices[alias]?.name || '未知设备') + '（' + reason(detail) + '）';
   });
   return failed + '/' + total + ' 项未完成，' + items.join('、');
 }

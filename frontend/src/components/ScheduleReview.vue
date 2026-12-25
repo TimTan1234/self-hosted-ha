@@ -6,8 +6,10 @@ import { useDevicesStore } from '@/stores/devices';
 import { useSchedulesStore } from '@/stores/schedules';
 import { useScenesStore } from '@/stores/scenes';
 import { useUiStore } from '@/stores/ui';
+import { householdTime } from '@/utils/upcoming';
 import { formatScheduleTarget } from '@/utils/actionSchema';
 
+defineProps<{ embedded?: boolean }>();
 const schedules = useSchedulesStore();
 const devices = useDevicesStore();
 const scenes = useScenesStore();
@@ -51,24 +53,16 @@ async function acknowledge(id: string, phase: string, due: string) {
 </script>
 
 <template>
-  <section v-if="reminders.length" class="missed-runs" aria-label="定时待核对">
-    <h2>停机期间可能错过了定时</h2>
-    <p>没有自动补发指令，请核对设备当前状态。</p>
-    <div v-for="run in reminders" :key="run.id + run.phase + run.due" class="missed-run">
-      <div>
-        <p>{{ run.name }} · {{ run.label }}动作 · <time :datetime="run.due">{{ run.due.slice(5, 16).replace('T', ' ') }}</time></p>
-        <RouterLink :to="run.to">{{ run.target || '查看场景' }}</RouterLink>
-      </div>
+  <section v-if="reminders.length" class="missed-runs" :class="{ 'review-card': !embedded }" aria-label="定时待核对">
+    <h2 class="sr-only">停机期间可能错过了定时</h2>
+    <p class="sr-only">没有自动补发指令，请核对设备当前状态。</p>
+    <div v-for="run in reminders" :key="run.id + run.phase + run.due" class="missed-run review-row">
+      <RouterLink :to="run.to">
+        <span class="list-name">{{ run.name }}</span>
+        <span class="phrases"><time :datetime="run.due">{{ householdTime(run.due) }}{{ run.phase === 'until' ? ' 的结束动作' : ' ' }}可能没有执行</time></span>
+        <span class="sr-only">{{ run.target || '查看场景' }}</span>
+      </RouterLink>
       <Button :disabled="saving" :aria-label="run.name + run.label + '动作已核对'" @click="acknowledge(run.id, run.phase, run.due)">已核对</Button>
     </div>
   </section>
 </template>
-
-<style scoped>
-.missed-runs { padding: 14px 0; border-top: 1px solid var(--color-border); }
-h2 { font-size: 1rem; margin-bottom: 4px; }
-p { font-size: .875rem; line-height: 1.6; }
-.missed-run { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; }
-a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
-button { border: 1px solid var(--color-border); color: var(--color-ink); flex-shrink: 0; min-height: 44px; padding: 0 14px; background: var(--color-bg); border-radius: 12px; }
-</style>

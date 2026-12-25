@@ -9,7 +9,7 @@ export const ASSISTANT_CLIENT_ID_KEY = 'ha_assistant_client_id';
 export const LIVE_CLIENT_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 export const LIVE_CONVERSATION_WINDOW_MS = 10 * 60 * 1000;
 export const LIVE_BACKGROUND_GRACE_MS = 5_000;
-export const LIVE_DIVIDER_SUBTEXT = '她不记得这条线以上的内容';
+export const LIVE_DIVIDER_SUBTEXT = '不带入上面的内容';
 
 export type LiveSessionState = 'idle' | 'connecting' | 'listening' | 'speaking' | 'ended';
 
@@ -83,7 +83,7 @@ export function formatLiveDividerTitle(nowMs: number = Date.now()): string {
   const d = new Date(nowMs);
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
-  return `语音对话 · ${hh}:${mm}`;
+  return `${hh}:${mm} 语音对话`;
 }
 
 export function getLastConversationMessage(messages: LiveMessageItem[]): LiveMessageItem | null {
@@ -218,9 +218,9 @@ export function formatLiveEndReason(reason: LiveEndReason | string): {
 export function formatLiveWarning(code: string, secondsLeft: number): string {
   const secs = Math.max(1, Math.round(secondsLeft));
   if (code === 'quota') {
-    return `今日实时语音额度剩余约 ${secs} 秒`;
+    return `今天的语音额度还剩 ${secs} 秒`;
   }
-  return `本次实时对话剩余约 ${secs} 秒`;
+  return `还能说 ${secs} 秒`;
 }
 
 export function formatLiveError(code: string, fallback?: string): string {

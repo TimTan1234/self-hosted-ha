@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import { useVersionedDraft } from '@/composables/useVersionedDraft';
 import { computed, ref } from 'vue';
-import { mdiArrowDown, mdiArrowUp, mdiClose, mdiDeleteOutline, mdiPlus } from '@mdi/js';
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/vue/dialog';
+import { mdiDragVertical, mdiDeleteOutline, mdiPlus, mdiClockOutline, mdiCalendarWeekOutline, mdiTimerOutline, mdiLightningBoltOutline } from '@mdi/js';
+import Sheet from '../Sheet.vue';
+import SceneActionSummary from './SceneActionSummary.vue';
+import SceneDeleteDialog from './SceneDeleteDialog.vue';
 import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
 import { ApiHttpError } from '@/api/http';
 import type {
@@ -81,7 +76,28 @@ const errorMessage = ref('');
 const saving = ref(false);
 
 const isEdit = computed(() => Boolean(props.scene));
-const trimmedNameLen = computed(() => sceneName.value.trim().length);
+const emit = defineEmits<{ closed: [] }>();
+const form = ref<HTMLFormElement>();
+const deleting = ref(false);
+const expanded = ref(-1);
+const dragging = ref(-1);
+const dropIndex = ref(-1);
+function dragOver(event: PointerEvent) {
+  if (dragging.value < 0) return;
+  const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-action-index]');
+  dropIndex.value = row ? Number(row.dataset.actionIndex) : -1;
+}
+
+function startDrag(index: number, event: PointerEvent) {
+  if (event.button !== 0) return;
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  dragging.value = index;
+}
+function drop(event: PointerEvent) {
+  dragOver(event);
+  if (dropIndex.value >= 0 && dragging.value >= 0) moveAction(dragging.value, dropIndex.value - dragging.value);
+  dragging.value = dropIndex.value = -1;
+}
 
 const availableDevices = computed(() =>
   controllableDevicesForActions(Object.values(devicesStore.byAlias)),
@@ -184,6 +200,7 @@ function hydrateAuto(auto: SceneAutoConfig | null | undefined): void {
 const { base, conflict, reloading, reload, handleConflict } = useVersionedDraft(
   open, () => props.scene, scenesStore.fetchScenes, (sc) => {
     clearErrors();
+    expanded.value = -1;
     if (sc) {
       sceneName.value = sc.name;
       selectedIcon.value = sc.icon ?? null;
@@ -212,17 +229,23 @@ function updateActionAt(index: number, next: SceneAction): void {
 }
 
 function removeActionAt(index: number): void {
+  expanded.value = -1;
   draftActions.value = draftActions.value.filter((_, idx) => idx !== index);
   clearErrors();
 }
 
-function moveAction(index: number, delta: -1 | 1): void {
+function moveAction(index: number, delta: number): void {
   const target = index + delta;
   if (target < 0 || target >= draftActions.value.length) return;
+  if (!delta) return;
+  if (expanded.value === index) expanded.value = target;
+  else if (expanded.value >= Math.min(index, target) && expanded.value <= Math.max(index, target)) expanded.value -= Math.sign(delta);
+  clearErrors();
   const copy = [...draftActions.value];
   const [item] = copy.splice(index, 1);
   copy.splice(target, 0, item!);
   draftActions.value = copy;
+  form.value?.querySelectorAll<HTMLButtonElement>('.handle')[target]?.focus();
 }
 
 function toggleAutoMaster(checked: boolean): void {
@@ -411,7 +434,7 @@ async function submitScene(): Promise<void> {
     const autoErrors = validateSceneAutoDraft(builtAuto, devicesStore.byAlias);
     if (hasParsedSceneErrors(autoErrors)) {
       fieldErrors.value = autoErrors;
-      errorMessage.value = autoErrors.rawSummary || '请检查自动触发配置';
+      errorMessage.value = autoErrors.general.join('；');
       return;
     }
     payload.auto = builtAuto;
@@ -426,11 +449,14 @@ async function submitScene(): Promise<void> {
     }
     open.value = false;
   } catch (err) {
-    if (base.value && handleConflict(err)) return;
+    if (base.value && handleConflict(err)) {
+      form.value?.closest('.sheet-body')?.scrollTo?.(0, 0);
+      return;
+    }
     if (err instanceof ApiHttpError && err.status === 422 && err.detail !== undefined) {
       const parsed = parseSceneValidationErrors(err.detail);
       fieldErrors.value = parsed;
-      errorMessage.value = parsed.rawSummary || err.message;
+      errorMessage.value = hasParsedSceneErrors(parsed) ? parsed.general.join('；') : err.message;
     } else {
       errorMessage.value = err instanceof Error ? err.message : '保存场景失败';
     }
@@ -441,943 +467,345 @@ async function submitScene(): Promise<void> {
 </script>
 
 <template>
-  <Dialog v-model:open="open" presentation="auto">
-    <DialogBackdrop class="sheet-backdrop" />
-    <DialogContent class="sheet-content" aria-labelledby="scene-editor-title">
-      <header class="sheet-header">
-        <div>
-          <DialogTitle id="scene-editor-title" class="sheet-title">
-            {{ isEdit ? '编辑场景' : '新建场景' }}
-          </DialogTitle>
-          <DialogDescription class="sheet-sub">
-            设置场景名称、图标与联动设备动作（1–50 项）
-          </DialogDescription>
-        </div>
-        <DialogClose class="sheet-close" aria-label="关闭窗口">
-          <MdiIcon :path="mdiClose" :size="20" />
-        </DialogClose>
-      </header>
-
-      <form class="editor-form" novalidate @submit.prevent="submitScene">
-        <div class="field-group">
-          <div class="label-row">
-            <label for="scene-name-input" class="field-label">场景名称</label>
-            <span class="char-count tabular-nums" :data-over="trimmedNameLen > 40 || undefined">
-              {{ trimmedNameLen }} / 40
-            </span>
-          </div>
-          <input
-            id="scene-name-input"
-            v-model="sceneName"
-            type="text"
-            class="field-input"
-            autofocus
-            required
-            autocomplete="off"
-            placeholder="例如：夜晚阅读、影院时刻"
-            :disabled="saving"
-            @input="errorMessage = ''"
-          />
-        </div>
-
-        <fieldset class="icon-fieldset">
-          <legend class="field-label">场景图标</legend>
-          <div class="icon-grid">
-            <button
-              v-for="opt in SCENE_ICON_OPTIONS"
-              :key="opt.label"
-              type="button"
-              class="icon-pill"
-              :aria-pressed="selectedIcon === opt.value"
-              :disabled="saving"
-              @click="selectedIcon = opt.value"
-            >
-              <MdiIcon :path="resolveSceneIcon(opt.value)" :size="18" />
-              <span>{{ opt.label }}</span>
+  <Sheet v-model:open="open" :title="isEdit ? '编辑场景' : '新建场景'" @closed="emit('closed')">
+    <div v-if="conflict" class="list-error" role="alert">
+      {{ conflict }}
+      <button type="button" class="list-row" :disabled="reloading" @click="reload">
+        {{ reloading ? '载入中…' : '放弃草稿并重新载入' }}
+      </button>
+    </div>
+    <form id="scene-form" ref="form" class="editor-form" novalidate @submit.prevent="submitScene">
+      <input id="scene-name-input" v-model="sceneName" class="field" aria-label="场景名称" maxlength="40" placeholder="场景名称"
+        required autocomplete="off" :disabled="saving" @input="errorMessage = ''" />
+      <div class="icons" role="group" aria-label="场景图标">
+        <button v-for="opt in SCENE_ICON_OPTIONS" :key="opt.label" type="button" class="detail-round"
+          :aria-label="opt.label" :aria-pressed="resolveSceneIcon(opt.value) === resolveSceneIcon(selectedIcon)" :disabled="saving" @click="selectedIcon = opt.value">
+          <MdiIcon :path="resolveSceneIcon(opt.value)" :size="24" />
+        </button>
+      </div>
+      <section aria-label="设备动作">
+        <p v-if="!availableDevices.length">暂无可用于场景的可控设备</p>
+        <p v-else-if="!draftActions.length">请至少添加 1 项设备动作</p>
+        <div v-for="(act, idx) in draftActions" :key="idx" class="list-group" :data-action-index="idx"
+          :class="{ destination: dropIndex === idx && dragging !== idx }">
+          <div class="list-row">
+            <button type="button" class="handle" data-drawer-no-drag :disabled="saving"
+              :aria-label="'移动第 ' + (idx + 1) + ' 项动作，使用上下方向键调整顺序'"
+              @pointerdown="startDrag(idx, $event)" @pointermove="dragOver" @pointerup="drop" @pointercancel="dragging = dropIndex = -1"
+              @keydown.up.prevent="moveAction(idx, -1)" @keydown.down.prevent="moveAction(idx, 1)">
+              <MdiIcon :path="mdiDragVertical" />
+            </button>
+            <button type="button" class="list-row summary" :aria-expanded="expanded === idx" @click="expanded = expanded === idx ? -1 : idx">
+              <SceneActionSummary :action="act" />
             </button>
           </div>
-        </fieldset>
-
-        <section class="actions-section" aria-labelledby="scene-actions-heading">
-          <div class="actions-head">
-            <h2 id="scene-actions-heading" class="field-label" style="margin: 0">
-              设备动作（{{ draftActions.length }}）
-            </h2>
-            <button
-              type="button"
-              class="add-action-btn"
-              :disabled="saving || draftActions.length >= 50 || !availableDevices.length"
-              @click="addAction"
-            >
-              <MdiIcon :path="mdiPlus" :size="16" />
-              <span>添加动作</span>
+          <template v-if="expanded === idx">
+            <DeviceActionPicker :model-value="act" :devices="availableDevices" :id-prefix="'scene-act-' + idx"
+              :disabled="saving" @update:model-value="updateActionAt(idx, $event)" />
+            <button type="button" class="list-row list-error" :disabled="saving" @click="removeActionAt(idx)">
+              <MdiIcon :path="mdiDeleteOutline" />删除动作
             </button>
-          </div>
+          </template>
+          <p v-if="fieldErrors.actions[idx]" class="list-error" role="alert">{{ fieldErrors.actions[idx] }}</p>
+        </div>
+        <button type="button" class="list-row" :disabled="saving || draftActions.length >= 50 || !availableDevices.length" @click="addAction">
+          <MdiIcon :path="mdiPlus" />添加动作
+        </button>
+      </section>
+      <section class="auto-section" aria-label="自动执行">
+        <div class="list-row">
+          <MdiIcon :path="mdiLightningBoltOutline" />自动执行
+          <Switch
+            :checked="autoEnabled"
+            :disabled="saving || (!autoConfigured && !allTriggerDevices.length)"
+            aria-label="启用自动执行"
+            class="sdk-switch list-end"
+            @checked-change="toggleAutoMaster($event)"
+          >
+            <SwitchThumb />
+          </Switch>
+        </div>
 
-          <p v-if="!availableDevices.length" class="empty-hint">暂无可用于场景的可控设备</p>
-          <p v-else-if="!draftActions.length" class="empty-hint">
-            请至少添加 1 项设备动作
+        <div v-if="autoConfigured">
+          <p v-if="base?.auto?.vacancy_room" class="sr-only">
+            无人关灯只允许一个人体存在传感器，以及同一房间的关灯动作。传感器离线会取消本轮计时。
+          </p>
+          <p class="sub-label">任一条件满足时</p>
+
+          <p v-if="fieldErrors.triggersGeneral" class="inline-field-error list-error" role="alert">
+            {{ fieldErrors.triggersGeneral }}
           </p>
 
-          <ul v-else class="action-rows">
+          <ul v-if="draftTriggers.length">
             <li
-              v-for="(act, idx) in draftActions"
-              :key="`scene-act-${idx}`"
-              class="action-card"
+              v-for="(trig, idx) in draftTriggers"
+              :key="`scene-trig-${idx}`"
             >
-              <div class="action-card-head">
-                <span class="action-index tabular-nums">#{{ idx + 1 }}</span>
-                <div class="action-card-tools">
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    :disabled="saving || idx === 0"
-                    :aria-label="`上移第 ${idx + 1} 项动作`"
-                    @click="moveAction(idx, -1)"
-                  >
-                    <MdiIcon :path="mdiArrowUp" :size="16" />
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    :disabled="saving || idx === draftActions.length - 1"
-                    :aria-label="`下移第 ${idx + 1} 项动作`"
-                    @click="moveAction(idx, 1)"
-                  >
-                    <MdiIcon :path="mdiArrowDown" :size="16" />
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn danger"
-                    :disabled="saving"
-                    :aria-label="`删除第 ${idx + 1} 项动作`"
-                    @click="removeActionAt(idx)"
-                  >
-                    <MdiIcon :path="mdiDeleteOutline" :size="16" />
-                  </button>
-                </div>
+              <div v-if="draftTriggers.length > 1" class="action-card-head">
+                <span class="sr-only">触发 #{{ idx + 1 }}</span>
+                <button
+                  type="button"
+                  class="icon-btn list-error"
+                  :disabled="saving"
+                  :aria-label="`删除第 ${idx + 1} 条触发条件`"
+                  @click="removeTriggerAt(idx)"
+                >
+                  <MdiIcon :path="mdiDeleteOutline" :size="22" />
+                </button>
               </div>
 
-              <DeviceActionPicker
-                :model-value="act"
-                :devices="availableDevices"
-                :id-prefix="`scene-act-${idx}`"
+              <SceneAutoLegRow
+                :model-value="trig"
+                :devices="allTriggerDevices"
+                :id-prefix="`scene-auto-trig-${idx}`"
+                :with-for="true"
                 :disabled="saving"
-                @update:model-value="updateActionAt(idx, $event)"
+                :error="fieldErrors.triggers[idx]"
+                @update:model-value="updateTriggerAt(idx, $event as SceneAutoTrigger)"
               />
-              <p v-if="fieldErrors.actions[idx]" class="inline-field-error" role="alert">
-                {{ fieldErrors.actions[idx] }}
-              </p>
             </li>
           </ul>
-        </section>
-
-        <section class="auto-section" aria-labelledby="scene-auto-heading">
-          <div class="auto-head-row">
-            <div class="auto-head-copy">
-              <h2 id="scene-auto-heading" class="field-label" style="margin: 0">自动触发</h2>
-              <p class="auto-sub-hint" v-if="!base?.auto?.vacancy_room">满足任意条件即可自动执行本场景，不会出现在自动化页</p>
-            </div>
-            <Switch
-              :checked="autoEnabled"
-              :disabled="saving || (!autoConfigured && !allTriggerDevices.length)"
-              aria-label="启用自动触发"
-              class="sdk-switch"
-              @checked-change="toggleAutoMaster($event)"
+          <div>
+            <button
+              v-if="eventTriggerDevices.length"
+              type="button"
+              class="list-row"
+              :disabled="saving || draftTriggers.length >= MAX_AUTO_TRIGGERS"
+              @click="addEventTrigger"
             >
-              <SwitchThumb class="sdk-switch-thumb" />
-            </Switch>
+              <MdiIcon :path="mdiPlus" :size="16" />
+              <span>按钮被按下</span>
+            </button>
+            <button
+              type="button"
+              class="list-row"
+              :disabled="saving || draftTriggers.length >= MAX_AUTO_TRIGGERS || !allTriggerDevices.length"
+              @click="addTrigger"
+            >
+              <MdiIcon :path="mdiPlus" :size="16" />
+              <span>添加触发条件</span>
+            </button>
           </div>
 
-          <div v-if="autoConfigured" class="auto-body">
-            <p v-if="base?.auto?.vacancy_room" class="auto-sub-hint">
-              无人关灯只允许一个人体存在传感器，以及同一房间的关灯动作。传感器离线会取消本轮计时。
-            </p>
-            <div class="auto-subhead">
-              <span class="sub-label">触发条件（满足任一，{{ draftTriggers.length }} / {{ MAX_AUTO_TRIGGERS }}）</span>
-              <div class="trigger-add-btns">
-                <button
-                  v-if="eventTriggerDevices.length"
-                  type="button"
-                  class="add-action-btn"
-                  :disabled="saving || draftTriggers.length >= MAX_AUTO_TRIGGERS"
-                  @click="addEventTrigger"
-                >
-                  <MdiIcon :path="mdiPlus" :size="16" />
-                  <span>按钮被按下</span>
-                </button>
-                <button
-                  type="button"
-                  class="add-action-btn"
-                  :disabled="saving || draftTriggers.length >= MAX_AUTO_TRIGGERS || !allTriggerDevices.length"
-                  @click="addTrigger"
-                >
-                  <MdiIcon :path="mdiPlus" :size="16" />
-                  <span>添加触发条件</span>
-                </button>
-              </div>
-            </div>
+          <div>
+            <p class="sub-label">并且</p>
 
-            <p v-if="fieldErrors.triggersGeneral" class="inline-field-error" role="alert">
-              {{ fieldErrors.triggersGeneral }}
-            </p>
-
-            <ul v-if="draftTriggers.length" class="action-rows">
-              <li
-                v-for="(trig, idx) in draftTriggers"
-                :key="`scene-trig-${idx}`"
-                class="action-card auto-card"
-              >
-                <div class="action-card-head">
-                  <span class="action-index tabular-nums">触发 #{{ idx + 1 }}</span>
-                  <button
-                    type="button"
-                    class="icon-btn danger"
-                    :disabled="saving || draftTriggers.length <= 1"
-                    :aria-label="`删除第 ${idx + 1} 条触发条件`"
-                    @click="removeTriggerAt(idx)"
-                  >
-                    <MdiIcon :path="mdiDeleteOutline" :size="16" />
-                  </button>
-                </div>
-
-                <SceneAutoLegRow
-                  :model-value="trig"
-                  :devices="allTriggerDevices"
-                  :id-prefix="`scene-auto-trig-${idx}`"
-                  :with-for="true"
+            <div>
+              <label class="list-row">
+                <MdiIcon :path="mdiClockOutline" />时间段
+                <Switch
+                  :checked="hasBetween"
                   :disabled="saving"
-                  :error="fieldErrors.triggers[idx]"
-                  @update:model-value="updateTriggerAt(idx, $event as SceneAutoTrigger)"
-                />
-              </li>
-            </ul>
+                  aria-label="限定时间段"
+                  class="sdk-switch list-end"
+                  @checked-change="toggleBetween($event)"
+                >
+                  <SwitchThumb />
+                </Switch>
+              </label>
 
-            <div class="conditions-box">
-              <p class="sub-label">限制条件（全部满足才执行，可选）</p>
-
-              <div class="cond-block">
-                <label class="switch-inline">
-                  <span>限定时间段</span>
-                  <Switch
-                    :checked="hasBetween"
+              <div v-if="hasBetween" class="between-row">
+                <label>
+                  <span>从</span>
+                  <input
+                    id="scene-auto-between-from"
+                    v-model="betweenFrom"
+                    type="time"
+                    class="field"
                     :disabled="saving"
-                    aria-label="限定时间段"
-                    class="sdk-switch"
-                    @checked-change="toggleBetween($event)"
-                  >
-                    <SwitchThumb class="sdk-switch-thumb" />
-                  </Switch>
+                    @input="autoDirty = true; clearErrors()"
+                  />
                 </label>
-
-                <div v-if="hasBetween" class="between-row">
-                  <label class="time-pair">
-                    <span>从</span>
-                    <input
-                      id="scene-auto-between-from"
-                      v-model="betweenFrom"
-                      type="time"
-                      class="time-input tabular-nums"
-                      :disabled="saving"
-                      @input="autoDirty = true; clearErrors()"
-                    />
-                  </label>
-                  <label class="time-pair">
-                    <span>至</span>
-                    <input
-                      id="scene-auto-between-to"
-                      v-model="betweenTo"
-                      type="time"
-                      class="time-input tabular-nums"
-                      :disabled="saving"
-                      @input="autoDirty = true; clearErrors()"
-                    />
-                  </label>
-                </div>
-                <p v-if="sameBetweenError" class="inline-field-error" role="alert">
-                  开始时间与结束时间不能相同
-                </p>
-                <p v-else-if="crossMidnightAuto" class="auto-sub-hint">
-                  跨午夜时段：从当天 {{ betweenFrom }} 持续到次日 {{ betweenTo }}
-                </p>
-                <p v-if="fieldErrors.between" class="inline-field-error" role="alert">
-                  {{ fieldErrors.between }}
-                </p>
-              </div>
-
-              <div class="cond-block">
-                <label class="switch-inline">
-                  <span>限定星期</span>
-                  <Switch
-                    :checked="hasDays"
+                <label>
+                  <span>至</span>
+                  <input
+                    id="scene-auto-between-to"
+                    v-model="betweenTo"
+                    type="time"
+                    class="field"
                     :disabled="saving"
-                    aria-label="限定星期"
-                    class="sdk-switch"
-                    @checked-change="toggleDaysEnabled($event)"
-                  >
-                    <SwitchThumb class="sdk-switch-thumb" />
-                  </Switch>
+                    @input="autoDirty = true; clearErrors()"
+                  />
                 </label>
-
-                <template v-if="hasDays">
-                  <div class="day-presets">
-                    <button type="button" class="mini-pill" :disabled="saving" @click="setAutoDayPreset('all')">
-                      每天
-                    </button>
-                    <button type="button" class="mini-pill" :disabled="saving" @click="setAutoDayPreset('weekdays')">
-                      工作日
-                    </button>
-                    <button type="button" class="mini-pill" :disabled="saving" @click="setAutoDayPreset('weekend')">
-                      周末
-                    </button>
-                  </div>
-                  <div class="weekday-grid" role="group" aria-label="选择自动触发星期">
-                    <button
-                      v-for="w in WEEKDAYS"
-                      :key="`auto-day-${w.day}`"
-                      type="button"
-                      class="day-btn"
-                      :aria-pressed="autoDays.includes(w.day)"
-                      :aria-label="`自动触发${w.label}`"
-                      :disabled="saving"
-                      @click="toggleAutoDay(w.day)"
-                    >
-                      {{ w.short }}
-                    </button>
-                  </div>
-                  <p v-if="crossMidnightAuto" class="auto-sub-hint">
-                    跨午夜时段按开始当天计算星期
-                  </p>
-                </template>
-                <p v-if="fieldErrors.days" class="inline-field-error" role="alert">
-                  {{ fieldErrors.days }}
-                </p>
               </div>
+              <p v-if="sameBetweenError" class="inline-field-error list-error" role="alert">
+                开始时间与结束时间不能相同
+              </p>
+              <p v-else-if="crossMidnightAuto" class="sr-only">
+                跨午夜时段：从当天 {{ betweenFrom }} 持续到次日 {{ betweenTo }}
+              </p>
+              <p v-if="!sameBetweenError && fieldErrors.between" class="inline-field-error list-error" role="alert">
+                {{ fieldErrors.between }}
+              </p>
+            </div>
 
-              <div class="cond-block">
-                <div class="auto-subhead">
-                  <span class="sub-label">其他设备状态（{{ draftDeviceConditions.length }} / {{ MAX_AUTO_DEVICE_CONDITIONS }}）</span>
-                  <button
-                    type="button"
-                    class="add-action-btn"
-                    :disabled="
-                      saving ||
-                      draftDeviceConditions.length >= MAX_AUTO_DEVICE_CONDITIONS ||
-                      !conditionDevices.length
-                    "
-                    @click="addDeviceCondition"
-                  >
-                    <MdiIcon :path="mdiPlus" :size="16" />
-                    <span>添加条件</span>
+            <div>
+              <label class="list-row">
+                <MdiIcon :path="mdiCalendarWeekOutline" />星期
+                <Switch
+                  :checked="hasDays"
+                  :disabled="saving"
+                  aria-label="限定星期"
+                  class="sdk-switch list-end"
+                  @checked-change="toggleDaysEnabled($event)"
+                >
+                  <SwitchThumb />
+                </Switch>
+              </label>
+
+              <template v-if="hasDays">
+                <div class="segments">
+                  <button type="button" :disabled="saving" @click="setAutoDayPreset('all')">
+                    每天
+                  </button>
+                  <button type="button" :disabled="saving" @click="setAutoDayPreset('weekdays')">
+                    工作日
+                  </button>
+                  <button type="button" :disabled="saving" @click="setAutoDayPreset('weekend')">
+                    周末
                   </button>
                 </div>
+                <div class="segments" role="group" aria-label="选择自动执行星期">
+                  <button
+                    v-for="w in WEEKDAYS"
+                    :key="`auto-day-${w.day}`"
+                    type="button"
 
-                <ul v-if="draftDeviceConditions.length" class="action-rows">
-                  <li
-                    v-for="(cond, idx) in draftDeviceConditions"
-                    :key="`scene-cond-dev-${idx}`"
-                    class="action-card auto-card"
+                    :aria-pressed="autoDays.includes(w.day)"
+                    :aria-label="`自动执行${w.label}`"
+                    :disabled="saving"
+                    @click="toggleAutoDay(w.day)"
                   >
-                    <div class="action-card-head">
-                      <span class="action-index tabular-nums">设备条件 #{{ idx + 1 }}</span>
-                      <button
-                        type="button"
-                        class="icon-btn danger"
-                        :disabled="saving"
-                        :aria-label="`删除第 ${idx + 1} 条设备条件`"
-                        @click="removeDeviceConditionAt(idx)"
-                      >
-                        <MdiIcon :path="mdiDeleteOutline" :size="16" />
-                      </button>
-                    </div>
+                    {{ w.short }}
+                  </button>
+                </div>
+                <p v-if="crossMidnightAuto" class="sr-only">
+                  跨午夜时段按开始当天计算星期
+                </p>
+              </template>
+              <p v-if="fieldErrors.days" class="inline-field-error list-error" role="alert">
+                {{ fieldErrors.days }}
+              </p>
+            </div>
 
-                    <SceneAutoLegRow
-                      :model-value="cond"
-                      :devices="conditionDevices"
-                      :id-prefix="`scene-auto-cond-${idx}`"
-                      :with-for="false"
-                      :disabled="saving"
-                      :error="fieldErrors.deviceConditions[idx]"
-                      @update:model-value="
-                        updateDeviceConditionAt(idx, $event as SceneAutoDeviceCondition)
-                      "
-                    />
-                  </li>
-                </ul>
+            <div>
+              <div>
+                <button
+                  type="button"
+                  class="list-row"
+                  :disabled="
+                    saving ||
+                    draftDeviceConditions.length >= MAX_AUTO_DEVICE_CONDITIONS ||
+                    !conditionDevices.length
+                  "
+                  @click="addDeviceCondition"
+                >
+                  <MdiIcon :path="mdiPlus" :size="16" />
+                  <span>添加设备状态</span>
+                </button>
               </div>
-            </div>
 
-            <div class="cooldown-row">
-              <label for="scene-auto-cooldown" class="sub-label">冷却时间（分钟）</label>
-              <input
-                id="scene-auto-cooldown"
-                v-model.number="cooldownMinutes"
-                type="number"
-                min="0"
-                max="1440"
-                step="1"
-                class="cooldown-input tabular-nums"
-                :disabled="saving"
-                @input="autoDirty = true; clearErrors()"
-              />
-            </div>
-            <p v-if="fieldErrors.cooldown" class="inline-field-error" role="alert">
-              {{ fieldErrors.cooldown }}
-            </p>
+              <ul v-if="draftDeviceConditions.length">
+                <li
+                  v-for="(cond, idx) in draftDeviceConditions"
+                  :key="`scene-cond-dev-${idx}`"
+                >
+                  <div class="action-card-head">
+                    <span class="sr-only">设备条件 #{{ idx + 1 }}</span>
+                    <button
+                      type="button"
+                      class="icon-btn list-error"
+                      :disabled="saving"
+                      :aria-label="`删除第 ${idx + 1} 条设备条件`"
+                      @click="removeDeviceConditionAt(idx)"
+                    >
+                      <MdiIcon :path="mdiDeleteOutline" :size="22" />
+                    </button>
+                  </div>
 
-            <div v-if="base?.auto" class="auto-clear-row">
-              <button
-                type="button"
-                class="clear-auto-btn"
-                :disabled="saving"
-                @click="clearAutoConfig"
-              >
-                清除自动触发配置
-              </button>
+                  <SceneAutoLegRow
+                    :model-value="cond"
+                    :devices="conditionDevices"
+                    :id-prefix="`scene-auto-cond-${idx}`"
+                    :with-for="false"
+                    :disabled="saving"
+                    :error="fieldErrors.deviceConditions[idx]"
+                    @update:model-value="
+                      updateDeviceConditionAt(idx, $event as SceneAutoDeviceCondition)
+                    "
+                  />
+                </li>
+              </ul>
             </div>
           </div>
 
-          <p v-else-if="autoCleared" class="auto-cleared-hint">
-            已标记清除自动触发，保存场景后生效
+          <div class="list-row cooldown-row">
+            <label for="scene-auto-cooldown" class="sub-label"><MdiIcon :path="mdiTimerOutline" />两次之间至少</label>
+            <input
+              id="scene-auto-cooldown"
+              v-model.number="cooldownMinutes"
+              type="number"
+              min="0"
+              max="1440"
+              step="1"
+              class="field cooldown"
+              :disabled="saving"
+              @input="autoDirty = true; clearErrors()"
+            />分钟
+          </div>
+          <p v-if="fieldErrors.cooldown" class="inline-field-error list-error" role="alert">
+            {{ fieldErrors.cooldown }}
           </p>
-        </section>
 
-        <div v-if="conflict" class="form-error" role="alert">
-          {{ conflict }}
-          <button type="button" class="ghost-btn" :disabled="reloading" @click="reload">
-            {{ reloading ? '载入中…' : '放弃草稿并重新载入' }}
-          </button>
-        </div>
-        <div v-if="errorMessage" class="form-error" role="alert">
-          {{ errorMessage }}
+          <div v-if="base?.auto">
+            <button
+              type="button"
+              class="list-row list-error clear-auto-btn"
+              :disabled="saving"
+              @click="clearAutoConfig"
+            >
+              <MdiIcon :path="mdiDeleteOutline" />清除自动执行配置
+            </button>
+          </div>
         </div>
 
-        <div class="footer-actions">
-          <button type="button" class="ghost-btn" :disabled="saving" @click="open = false">
-            取消
-          </button>
-          <button type="submit" class="save-btn" :disabled="saving || !!conflict || reloading">
-            {{ saving ? '保存中…' : isEdit ? '保存场景' : '创建场景' }}
-          </button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+        <p v-else-if="autoCleared" class="sr-only">
+          已标记清除自动执行，保存场景后生效
+        </p>
+      </section>
+
+      <button v-if="base" class="list-row list-error" type="button" :disabled="saving || !!conflict || reloading" @click="deleting = true">
+        <MdiIcon :path="mdiDeleteOutline" />删除场景
+      </button>
+    </form>
+    <SceneDeleteDialog v-if="base && deleting" :scene="base" @close="deleting = false" @deleted="deleting = open = false" />
+    <template #footer>
+      <p v-if="errorMessage" class="list-error" role="alert">{{ errorMessage }}</p>
+      <button type="submit" form="scene-form" :disabled="saving || !!conflict || reloading">
+        {{ saving ? '保存中…' : isEdit ? '保存' : '创建' }}
+      </button>
+    </template>
+  </Sheet>
 </template>
 
 <style scoped>
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  background: var(--color-overlay);
-}
-
-.sheet-content {
-  position: fixed;
-  z-index: 51;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(560px, calc(100vw - 24px));
-  max-height: 88dvh;
-  overflow-y: auto;
-  padding: 20px;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-elevated);
-  color: var(--color-ink);
-  box-shadow: var(--shadow-sheet);
-}
-
-.sheet-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-}
-
-.sheet-title {
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.sheet-sub {
-  margin-top: 2px;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.sheet-close {
-  display: grid;
-  place-items: center;
-  width: var(--touch-min);
-  height: var(--touch-min);
-  border: none;
-  border-radius: var(--radius-pill);
-  background: var(--color-bg-subtle);
-  flex-shrink: 0;
-}
-
-.editor-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.field-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.label-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.field-label {
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.char-count {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.char-count[data-over] {
-  color: var(--color-danger);
-  font-weight: 600;
-}
-
-.field-input {
-  width: 100%;
-  min-height: max(48px, var(--touch-min));
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
-  color: var(--color-ink);
-  font-size: var(--text-base);
-  line-height: 1.25;
-}
-
-.icon-fieldset {
-  border: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.icon-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.icon-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: var(--touch-min);
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.2;
-}
-
-.icon-pill > span {
-  text-box: trim-both cap alphabetic;
-}
-
-.icon-pill[aria-pressed='true'] {
-  background: var(--color-accent-soft);
-  border-color: var(--color-accent);
-  color: var(--color-accent-text);
-  font-weight: 600;
-}
-
-.actions-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.actions-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.add-action-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: var(--touch-min);
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.add-action-btn > span {
-  text-box: trim-both cap alphabetic;
-}
-
-.action-rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.action-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-}
-
-.action-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.action-index {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--color-ink-muted);
-}
-
-.action-card-tools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.icon-btn {
-  display: inline-grid;
-  place-items: center;
-  min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  color: var(--color-ink-muted);
-}
-
-.icon-btn.danger:hover:not(:disabled) {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
-}
-
-.icon-btn:disabled,
-.add-action-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.empty-hint {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.form-error {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-danger);
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.footer-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.ghost-btn,
-.save-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: max(48px, var(--touch-min));
-  padding: 0 var(--space-5);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.ghost-btn {
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  color: var(--color-ink);
-}
-
-.save-btn {
-  border: none;
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-}
-
-.ghost-btn:disabled,
-.save-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.auto-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-}
-
-.auto-head-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.auto-head-copy {
-  min-width: 0;
-}
-
-.auto-sub-hint {
-  margin-top: 2px;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.auto-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--color-border);
-}
-
-.auto-subhead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.sub-label {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--color-ink);
-}
-
-.auto-card {
-  background: var(--color-surface);
-}
-
-.conditions-box {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.cond-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.switch-inline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--touch-min);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-:deep([data-slot='switch']) {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: var(--touch-min);
-  padding: 0 4px;
-  flex-shrink: 0;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out);
-}
-
-:deep([data-slot='switch'][data-checked]::before) {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-
-:deep([data-slot='switch-thumb']) {
-  display: block;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--color-ink);
-  transition:
-    background-color var(--duration-fast) var(--ease-out);
-}
-
-:deep([data-slot='switch'][data-checked] [data-slot='switch-thumb']) {
-
-  background: var(--color-accent-ink);
-}
-
-.between-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.time-pair {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.time-input,
-.cooldown-input {
-  min-height: max(44px, var(--touch-min));
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
-  color: var(--color-ink);
-  font-size: var(--text-base);
-  line-height: 1.25;
-}
-
-.day-presets {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mini-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  font-size: var(--text-xs);
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.weekday-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.day-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.day-btn[aria-pressed='true'] {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-weight: 600;
-}
-
-.cooldown-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.cooldown-input {
-  width: 110px;
-}
-
-.auto-clear-row {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.clear-auto-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  color: var(--color-danger);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.auto-cleared-hint {
-  font-size: var(--text-xs);
-  color: var(--color-warn);
-}
-
-.inline-field-error {
-  font-size: var(--text-xs);
-  color: var(--color-danger);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
+.editor-form { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px 0; justify-items: center; }
+.icons button[aria-pressed=true] { background: var(--color-ink); color: var(--color-accent-ink); }
+.handle, .icon-btn { display: grid; place-items: center; border: 0; background: none; width: 44px; height: 48px; flex: none; }
+.handle { touch-action: none; cursor: grab; color: var(--ink-muted-float); margin-inline: -10px -16px; }
+.handle:active { color: var(--color-ink); background: var(--glass-chip); border-radius: 24px; }
+.destination { background: var(--glass-chip); border-radius: 16px; }
+.summary { min-width: 0; gap: 10px; }
+.summary::before { display: none; }
+.sub-label { display: flex; align-items: center; gap: 16px; margin-block: 12px; color: var(--ink-muted-float); }
+.action-card-head { display: flex; justify-content: flex-end; }
+.between-row, .between-row label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.between-row label, .between-row input { flex: 1; }
+.between-row input { padding: 4px; }
+.segments + .segments { margin-top: 8px; }
+.segments button { padding: 0; }
+.cooldown-row { gap: 8px; white-space: nowrap; }
+input.cooldown { width: 86px; margin-left: auto; padding-inline: 8px; }
+button:disabled { opacity: .45; }
 </style>

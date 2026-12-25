@@ -10,24 +10,25 @@ config = yaml.safe_load((root/'devices.yaml').read_text())
 scenes = yaml.safe_load((root/'scenes.yaml').read_text())['scenes']
 devices = {}
 names = dict(light_strip='桌沿灯带', monitor_light='屏幕灯', fan='风扇', purifier='空气净化器',
-             light='主灯', colour_light='彩灯', pc_socket='电脑插座', temperature='温度',
+             light='主灯', pc_socket='电脑插座', temperature='温度',
              humidity='湿度', pm25='PM2.5', purifier_filter='滤芯剩余', tv='电视', speaker='音箱',
              presence='人体存在', motion='动态感应', camera='摄像头', illuminance='照度',
              pc_energy='电脑用电', moes_power='照明功率')
 for alias, entry in config['devices'].items():
     key = alias.split('.')[-1]
     kind = entry['type']
-    name = names.get(key, key.replace('bulb_', '顶灯 ').replace('moes_light_', '壁灯 '))
+    is_yinuo_light = alias == 'bedroom_yinuo.light'
+    name = '彩灯' if is_yinuo_light else names.get(key, key.replace('bulb_', '顶灯 ').replace('moes_light_', '壁灯 '))
     device = dict(alias=alias, room=entry['room'], name=name, type=kind, available=True,
                   favorite=entry.get('favorite', False), protect_power=entry.get('protect_power', False),
                   actions=[], icon=None, options={})
     if kind in ('light', 'fan', 'switch'):
-        device.update(on=key in ('fan','purifier','colour_light','monitor_light','light_strip','pc_socket'),
+        device.update(on=is_yinuo_light or key in ('fan','purifier','monitor_light','light_strip','pc_socket'),
                       actions=['turn_on','turn_off','toggle'])
     if kind == 'fan':
         device.update(percentage=45, percentage_step=5, preset_modes=[], direction='forward', oscillating=False)
     if kind == 'light':
-        rgb = {'light_strip':[98,210,255], 'colour_light':[255,155,103]}.get(key)
+        rgb = [255,155,103] if is_yinuo_light else [98,210,255] if key == 'light_strip' else None
         device.update(brightness=65 if device['on'] else None, rgb=rgb, color_temp_k=None if rgb else 3500,
                       color_modes=['rgb'] if rgb else ['brightness'], min_color_temp_k=None, max_color_temp_k=None)
     if kind == 'sensor':

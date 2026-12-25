@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue';
 import { Button } from '@ui-sdk/vue/button';
-import { mdiChevronDown, mdiAlertCircleOutline } from '@mdi/js';
+import { mdiChevronRight, mdiAlertCircleOutline } from '@mdi/js';
 import { apiFetch } from '@/api/http';
 import type { Countdown } from '@/api/types';
 import { useConnectionStore } from '@/stores/connection';
@@ -13,7 +13,8 @@ import { useUiStore } from '@/stores/ui';
 import { householdTime } from '@/utils/upcoming';
 import { needsFilterChange } from '@/utils/householdTemplates';
 import MdiIcon from './MdiIcon.vue';
-import ScheduleReview from './ScheduleReview.vue';
+
+const ScheduleReview = defineAsyncComponent(() => import('./ScheduleReview.vue'));
 
 const connection = useConnectionStore();
 const devices = useDevicesStore();
@@ -43,11 +44,20 @@ watch(() => synced.value ? Object.values(devices.byAlias).filter(d => !d.availab
 }, { immediate: true });
 onUnmounted(() => { for (const timer of waits.values()) clearTimeout(timer); });
 
-interface Failure { scene: string; name: string; run: number; alias: string }
+interface Failure { scene: string; run: number; alias: string }
 interface Issue {
-  alias: string; name: string; offline: boolean; failures: Failure[]; timer?: Countdown;
+  alias: string; name: string; room?: string; offline: boolean; inScene: boolean; timer?: Countdown;
   filter?: string;
 }
+const groups = computed(() => scenes.scenes.flatMap(scene => {
+  const run = scene.last_run;
+  if (!run || run.ok) return [];
+  const aliases = new Set(run.failures.map(failure => failure.alias || ''));
+  if (!aliases.size) aliases.add('');
+  const failures = [...aliases].filter(alias => !run.reviewed?.includes(alias))
+    .map(alias => ({ scene: scene.id, run: run.id, alias }));
+  return failures.length ? [{ id: scene.id, name: scene.name, failures }] : [];
+}));
 const issues = computed(() => {
   const grouped = new Map<string, Issue>();
   function row(alias: string, fallback = '') {
@@ -56,8 +66,8 @@ const issues = computed(() => {
     if (!item) {
       const device = devices.byAlias[alias];
       const room = device && rooms.roomById(device.room)?.name;
-      item = { alias, name: device ? (room ? room + ' · ' : '') + device.name : alias,
-        offline: false, failures: [] };
+      item = { alias, room, name: device?.name ?? alias,
+        offline: false, inScene: false };
       grouped.set(key, item);
     }
     return item;
@@ -71,25 +81,19 @@ const issues = computed(() => {
   }
   for (const device of Object.values(devices.byAlias)) {
     if (needsFilterChange(device)) {
-      row(device.alias).filter = `滤芯剩余 ${device.filter_level}%（提醒值 ${device.filter_threshold}%）`;
+      if (device.parent) row(device.alias).name = devices.byAlias[device.parent]?.name ?? device.name;
+      row(device.alias).filter = `滤芯 ${device.filter_level}%`;
     }
   }
-  for (const scene of scenes.scenes) {
-    const run = scene.last_run;
-    if (!run || run.ok) continue;
-    const aliases = new Set(run.failures.map(failure => failure.alias || ''));
-    if (!aliases.size) aliases.add('');
-    for (const alias of aliases) {
-      if (!run.reviewed?.includes(alias)) {
-        row(alias, scene.id).failures.push({ scene: scene.id, name: scene.name, run: run.id, alias });
-      }
-    }
+  for (const group of groups.value) {
+    for (const item of group.failures) row(item.alias, group.id).inScene = true;
   }
   for (const timer of schedules.countdowns) {
     if (timer.status === 'review') row(timer.device).timer = timer;
   }
   return [...grouped.values()];
 });
+const otherIssues = computed(() => issues.value.filter(i => !i.inScene || i.timer || i.filter));
 const missed = computed(() => schedules.schedules.reduce((count, s) => count + Object.keys(s.missed ?? {}).length, 0));
 const total = computed(() => issues.value.length + missed.value);
 const overview = computed(() => {
@@ -97,17 +101,26 @@ const overview = computed(() => {
   const n = issues.value.filter(i => i.offline).length;
   if (n) list.push(n + ' 台离线');
   if (issues.value.some(i => i.filter)) list.push('滤芯余量低');
-  if (issues.value.some(i => i.failures.length)) list.push('场景未完成');
+  if (groups.value.length) list.push(groups.value.length === 1
+    ? groups.value[0].name + '未完成' : groups.value.length + ' 个场景未完成');
   if (issues.value.some(i => i.timer)) list.push('倒计时待核对');
   if (missed.value) list.push('定时待核对');
-  return list.join(' · ');
+  return list;
 });
 
-async function acknowledge(item: Failure | Countdown) {
+function destination(issue: Issue) {
+  if (issue.filter && !issue.offline && !issue.timer) {
+    return { name: 'automations', query: { filter: issue.alias }, hash: '#household-templates' };
+  }
+  return { name: 'device', params: { alias: issue.alias } };
+}
+
+async function acknowledge(failures: Failure[], timer?: Countdown) {
   if (pending.value || !synced.value) return;
   pending.value = true;
   try {
-    if ('scene' in item) {
+    for (const item of failures) {
+      if (!synced.value) throw new Error();
       await apiFetch('/api/scenes/' + encodeURIComponent(item.scene) + '/acknowledge', {
         method: 'POST', body: { run_id: item.run, alias: item.alias },
       });
@@ -115,8 +128,10 @@ async function acknowledge(item: Failure | Countdown) {
       if (last?.id === item.run && !last.reviewed?.includes(item.alias)) {
         last.reviewed = [...(last.reviewed ?? []), item.alias];
       }
-    } else {
-      await schedules.removeCountdown(item);
+    }
+    if (timer) {
+      if (!synced.value) throw new Error();
+      await schedules.removeCountdown(timer);
     }
   } catch {
     ui.pushToast('提醒可能已变化，请重新核对', 'warning');
@@ -127,68 +142,54 @@ async function acknowledge(item: Failure | Countdown) {
 </script>
 
 <template>
-  <details v-if="synced && total" class="household-review">
+  <details v-if="synced && total" class="household-review review-card">
     <summary>
       <MdiIcon :path="mdiAlertCircleOutline" :size="20" />
-      <span><strong>{{ total }} 项待处理</strong><small>{{ overview }}</small></span>
-      <MdiIcon class="chevron" :path="mdiChevronDown" :size="22" />
+      <span><strong class="phrases"><span v-for="phrase in overview" :key="phrase">{{ phrase }}</span></strong><small class="sr-only">{{ total }} 项待处理</small></span>
+      <span class="list-end"><MdiIcon :path="mdiChevronRight" :size="22" /></span>
     </summary>
-    <ScheduleReview v-if="missed" />
     <ul v-if="issues.length">
-      <li v-for="issue in issues" :key="issue.alias || issue.failures[0]?.scene" class="issue">
-        <div class="device-row">
-          <RouterLink v-if="devices.byAlias[issue.alias]" :to="{ name: 'device', params: { alias: issue.alias } }">
-            {{ issue.name }}
-          </RouterLink>
-          <span v-else-if="issue.name">{{ issue.name }}</span>
-          <span v-if="issue.offline" class="warning">设备离线</span>
+      <li v-for="group in groups" :key="group.id">
+        <div class="review-row">
+          <strong class="list-name">{{ group.name }}</strong>
+          <Button :disabled="pending" :aria-label="group.name + ' 已核对'" @click="acknowledge(group.failures)">已核对</Button>
         </div>
-        <div v-if="issue.filter" class="check-row filter">
-          <span>{{ issue.filter }}</span>
-          <RouterLink :to="{ name: 'automations', query: { filter: issue.alias }, hash: '#household-templates' }">
-            调整提醒
+        <div v-for="item in group.failures" :key="item.alias" class="review-row">
+          <RouterLink v-if="devices.byAlias[item.alias]" :to="{ name: 'device', params: { alias: item.alias } }">
+            <span class="list-name">{{ devices.byAlias[item.alias].name }}</span>
+            <span v-if="!devices.byAlias[item.alias].available">离线</span>
           </RouterLink>
-        </div>
-        <div v-for="failure in issue.failures" :key="failure.scene" class="check-row">
-          <RouterLink :to="{ name: 'scenes', hash: '#scene-' + failure.scene }">
-            {{ failure.name }} · 未完成
-          </RouterLink>
-          <Button :disabled="pending" :aria-label="failure.name + ' ' + issue.name + ' 已核对'"
-            @click="acknowledge(failure)">已核对</Button>
-        </div>
-        <div v-if="issue.timer" class="check-row">
-          <p>倒计时 · {{ householdTime(issue.timer.due) }}<br>{{ issue.timer.reason }}</p>
-          <Button :disabled="pending" :aria-label="issue.name + ' 倒计时已核对'"
-            @click="acknowledge(issue.timer)">已核对</Button>
+          <RouterLink v-else :to="{ name: 'scenes', hash: '#scene-' + item.scene }">{{ item.alias || group.name }}</RouterLink>
         </div>
       </li>
+      <li v-for="issue in otherIssues" :key="issue.alias" class="issue review-row">
+        <RouterLink :to="destination(issue)">
+          <span class="list-name">{{ issue.name }}</span>
+          <span class="phrases">
+            <span v-if="issue.room">{{ issue.room }}</span>
+            <span v-if="issue.offline && !issue.inScene">离线</span>
+            <span v-if="issue.filter">{{ issue.filter }}</span>
+            <span v-if="issue.timer">{{ householdTime(issue.timer.due).split(' ').at(-1) }} 的倒计时没有执行</span>
+          </span>
+          <MdiIcon v-if="!issue.timer" :path="mdiChevronRight" />
+        </RouterLink>
+        <Button v-if="issue.timer" :disabled="pending"
+          :aria-label="issue.name + ' 倒计时 已核对'"
+          @click="acknowledge([], issue.timer)">已核对</Button>
+      </li>
     </ul>
-    <p v-if="missed || issues.some(i => i.timer || i.failures.length)" class="help">
+    <ScheduleReview v-if="missed" embedded />
+    <p v-if="missed || issues.some(i => i.timer || i.inScene)" class="sr-only">
       核对只会移除提醒，设备不会执行任何动作。
     </p>
-    <p v-if="issues.some(i => i.filter)" class="help">滤芯余量回升到提醒值以上后，提醒会自动消失。</p>
+    <p v-if="issues.some(i => i.filter)" class="sr-only">滤芯余量回升到提醒值以上后，提醒会自动消失。</p>
   </details>
 </template>
 
 <style scoped>
-.household-review { background: var(--color-surface-elevated); border-radius: var(--radius-md); padding-inline: 16px;
-  border: 1px solid var(--color-border-control); color: var(--color-ink); font-size: var(--text-sm); }
-summary { list-style: none; cursor: pointer; padding-block: 10px; min-height: var(--touch-min);
-  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; color: var(--color-warn); }
-summary::-webkit-details-marker { display: none; }
-summary span { display: flex; flex-wrap: wrap; gap: 3px 12px; align-items: baseline; color: var(--color-ink); }
-small, .help { color: var(--color-ink-muted); font-size: var(--text-xs); }
-details[open] .chevron { transform: rotate(180deg); }
-ul { padding: 0; margin: 0; list-style: none; }
-.issue { border-top: 1px solid var(--color-border); padding-block: 8px; overflow-wrap: anywhere; }
-.device-row, .check-row { display: flex; align-items: center; gap: 16px; justify-content: space-between; }
-.check-row + .check-row { margin-top: 8px; }
-.filter a { flex-shrink: 0; }
-.warning { color: var(--color-warn); flex-shrink: 0; }
-a { display: inline-flex; align-items: center; min-height: var(--touch-min); color: var(--color-accent-text);
-  text-decoration: underline; text-underline-offset: .25em; }
-.device-row a { font-weight: 600; }
-button { border: 1px solid var(--color-border-control); flex-shrink: 0; padding: 0 14px; min-height: var(--touch-min);
-  color: var(--color-ink); background: var(--color-bg); border-radius: var(--radius-sm); }
-.help { margin-bottom: 14px; }
+summary { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+summary > svg:first-child { color: var(--color-warn); }
+strong { padding-block: 12px; font-weight: 600; }
+strong.list-name { flex: 1; overflow-wrap: anywhere; }
+ul { margin: 0; padding: 0; list-style: none; }
 </style>

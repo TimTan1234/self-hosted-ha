@@ -3,13 +3,14 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MediaPlayerDevice, WsActionResultMessage } from '@/api/types';
+import DeviceActionPicker from '@/components/controls/DeviceActionPicker.vue';
 import MediaPlayerDetailPanel from '@/components/details/MediaPlayerDetailPanel.vue';
 import DeviceTile from '@/components/tiles/DeviceTile.vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useUiStore } from '@/stores/ui';
 import { formatActionChinese, resolveDeviceIcon } from '@/utils/deviceMeta';
-import { directPower, homeDeviceRows } from '@/utils/homeDevices';
-import { formatKioskTilePresentation, offActionForKioskDevice } from '@/utils/kiosk';
+import { homeDeviceRows } from '@/utils/homeDevices';
+import { offActionForKioskDevice } from '@/utils/kiosk';
 import { mediaStatus, mediaVolume, playback } from '@/utils/media';
 import { sceneImpact } from '@/utils/sceneImpact';
 
@@ -31,6 +32,18 @@ describe('media controls', () => {
     useUiStore().reset();
   });
 
+  it('edits volume as a numeric percentage in the action picker', async () => {
+    const player = sample();
+    const action = { device: player.alias, action: 'set_volume', params: { volume: 35 } };
+    const view = mount(DeviceActionPicker, { props: { devices: [player], idPrefix: 'media', modelValue: action } });
+    expect(view.get('label[for=media-vol]').text()).toBe('音量 %');
+    const input = view.get('#media-vol');
+    expect(input.attributes('inputmode')).toBe('numeric');
+    await input.setValue('42');
+    expect(view.emitted('update:modelValue')?.at(-1)).toEqual([{ ...action, params: { volume: 42 } }]);
+    view.unmount();
+  });
+
   it('prefers explicit commands and never toggles a player that only supports the other direction', () => {
     expect(playback(sample())?.action).toBe('pause');
     expect(playback(sample({ state: 'paused' }))?.action).toBe('play');
@@ -49,14 +62,31 @@ describe('media controls', () => {
     expect(resolveDeviceIcon(player)).not.toBe(resolveDeviceIcon(sample({ name: '音箱' })));
     const row = homeDeviceRows({ [player.alias]: player }, () => true)[0];
     expect(row.state).toBe('on');
-    expect(directPower(row)).toBeNull();
     expect(offActionForKioskDevice(player)).toBeNull();
-    expect(formatKioskTilePresentation(player, false, false)).toMatchObject({
-      pill: '播放中', subtitle: '音量 28%', canQuickToggle: false,
-    });
+    const tile = mount(DeviceTile, { props: { device: player, forceOffline: false } });
+    expect(tile.get('.tile-open-btn').attributes('aria-label')).toContain('播放中，音量 28%');
+    expect(tile.get('.tile-icon').attributes('aria-label')).toBe('暂停电视');
     expect(formatActionChinese('set_volume', { volume: 0 })).toBe('音量 0%');
     expect(sceneImpact({ device: player.alias, action: 'play', params: {} }, player, true)).toBe('已符合');
     expect(sceneImpact({ device: player.alias, action: 'pause', params: {} }, player, true)).toBe('将改变');
+  });
+
+  it('shows playback state without a volume reading and hides all controls when off', async () => {
+    const panel = mount(MediaPlayerDetailPanel, { props: { device: sample({ volume: null }), offline: false } });
+    const states = { playing: '播放中', idle: '空闲', paused: '已暂停', buffering: '缓冲中',
+      standby: '待机', on: '已开启', unknown: '--' };
+    for (const [state, label] of Object.entries(states)) {
+      await panel.setProps({ device: sample({ state, volume: null }) });
+      expect(panel.get('.detail-value').text()).toBe(label);
+      expect(panel.get('input').attributes('aria-label')).toBe('音量 %');
+      expect(panel.get('button[type=submit]').attributes('aria-label')).toBe('设置音量');
+    }
+    for (const volume of [null, 28]) {
+      await panel.setProps({ device: sample({ state: 'off', volume }) });
+      expect(panel.text()).toBe('关');
+      expect(panel.find('input, button').exists()).toBe(false);
+    }
+    panel.unmount();
   });
 
   it('does not render unsupported controls or stale media while offline', async () => {
@@ -64,14 +94,14 @@ describe('media controls', () => {
     useDevicesStore().applySnapshot({ [device.alias]: device });
     const tile = mount(DeviceTile, { props: { device } });
     const panel = mount(MediaPlayerDetailPanel, { props: { device, offline: false } });
-    expect(tile.text()).toContain('只读');
+    expect(tile.get('.tile-open-btn').attributes('aria-label')).toContain('只读');
     expect(tile.findAll('button')).toHaveLength(1);
-    expect(panel.text()).toContain('仅可查看');
+    expect(panel.get('.detail-value').text()).toBe('28%');
     expect(panel.find('button').exists()).toBe(false);
     await panel.setProps({ device: sample(), offline: true });
     expect(panel.text()).not.toContain('雨声');
-    expect(panel.find('button').exists()).toBe(false);
-    expect(panel.find('input').exists()).toBe(false);
+    expect(panel.get('button').attributes('disabled')).toBeDefined();
+    expect(panel.get('input').attributes('disabled')).toBeDefined();
     tile.unmount();
     panel.unmount();
   });
@@ -95,7 +125,7 @@ describe('media controls', () => {
       await button.trigger('click');
       expect(sent).toEqual(['pause{}']);
       store.handleActionResult({ type: 'action_result', request_id: 'media-1', ok: false, error: 'timeout', message: null });
-      await panel.get('[aria-label="降低音量"]').trigger('click');
+      await panel.get('input[type=range]').trigger('keydown', { key: 'ArrowDown' });
       expect(sent[1]).toBe('set_volume{"volume":27}');
       expect(store.byAlias[device.alias]).toHaveProperty('volume', 27);
       store.handleActionResult({ type: 'action_result', request_id: 'media-2', ok: false, error: 'ha_error', message: null });

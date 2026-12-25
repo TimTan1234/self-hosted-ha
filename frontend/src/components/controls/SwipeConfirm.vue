@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { mdiChevronDoubleRight, mdiCheck } from '@mdi/js';
 import MdiIcon from '@/components/MdiIcon.vue';
 
@@ -13,7 +13,7 @@ const props = withDefaults(
     ariaLabel?: string;
   }>(),
   {
-    confirmedLabel: '已提交指令',
+    confirmedLabel: '已发送',
     tone: 'accent',
     disabled: false,
     pending: false,
@@ -25,11 +25,12 @@ const emit = defineEmits<{
   confirm: [];
 }>();
 
-const THUMB_SIZE = 44;
+const THUMB_SIZE = 56;
 const TRACK_PAD = 4;
 const CONFIRM_THRESHOLD = 0.85;
 
 const trackEl = ref<HTMLElement | null>(null);
+const thumbEl = ref<HTMLElement>();
 const dragging = ref(false);
 const progress = ref(0);
 const justConfirmed = ref(false);
@@ -38,6 +39,14 @@ let activePointerId: number | null = null;
 let startX = 0;
 let maxTravel = 1;
 let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+const isBlocked = computed(() => props.disabled || props.pending);
+watch([() => props.label, isBlocked], () => {
+  activePointerId = null;
+  dragging.value = false;
+  progress.value = 0;
+  incompleteHint.value = false;
+});
 
 function clearFeedbackTimer(): void {
   if (feedbackTimer !== null) {
@@ -48,10 +57,9 @@ function clearFeedbackTimer(): void {
 
 function measureMaxTravel(): number {
   const width = trackEl.value?.clientWidth ?? 260;
-  return Math.max(40, width - THUMB_SIZE - TRACK_PAD * 2);
+  return Math.max(40, width - (thumbEl.value?.offsetWidth || THUMB_SIZE) - TRACK_PAD * 2);
 }
 
-const isBlocked = computed(() => props.disabled || props.pending);
 const pct = computed(() => Math.round(progress.value * 100));
 const thumbOffsetPx = computed(() => {
   const travel = trackEl.value ? measureMaxTravel() : maxTravel;
@@ -156,7 +164,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="swipe-wrap" :data-tone="tone" :data-disabled="isBlocked || undefined">
+  <div class="swipe-wrap" data-drawer-no-drag :data-tone="tone" :data-disabled="isBlocked || undefined">
     <div
       ref="trackEl"
       class="swipe-track"
@@ -174,18 +182,18 @@ onUnmounted(() => {
       />
       <span class="swipe-label">
         {{
-          pending
-            ? '正在发送…'
-            : justConfirmed
-              ? confirmedLabel
+          justConfirmed
+            ? confirmedLabel
+            : pending
+              ? '正在发送…'
               : incompleteHint
-                ? '请向右滑到底以确认'
+                ? '滑到底'
                 : label
         }}
       </span>
 
       <div
-        role="slider"
+        ref="thumbEl" role="slider"
         tabindex="0"
         class="swipe-thumb"
         :aria-label="ariaLabel || `${label}（向右滑到底或按方向键确认）`"
@@ -199,7 +207,7 @@ onUnmounted(() => {
         <MdiIcon :path="justConfirmed ? mdiCheck : mdiChevronDoubleRight" :size="22" />
       </div>
     </div>
-    <p class="swipe-hint">防误触滑动确认 · 键盘可用右方向键分步确认</p>
+    <p class="sr-only">防误触滑动确认 · 键盘可用右方向键分步确认</p>
   </div>
 </template>
 
@@ -218,11 +226,10 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   align-items: center;
-  height: 52px;
+  height: var(--slide-height, 64px);
   padding: 4px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
+  background: var(--glass-chip);
   user-select: none;
   touch-action: pan-y;
   overflow: hidden;
@@ -260,7 +267,7 @@ onUnmounted(() => {
   width: 100%;
   text-align: center;
   padding-inline: 52px;
-  font-size: var(--text-sm);
+  font-size: var(--slide-font, var(--text-base));
   font-weight: 600;
   line-height: 1.2;
   text-box: trim-both cap alphabetic;
@@ -277,20 +284,12 @@ onUnmounted(() => {
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: calc(var(--slide-height, 64px) - 8px);
+  height: calc(var(--slide-height, 64px) - 8px);
   border-radius: 50%;
-  background: var(--color-accent);
+  background: var(--color-ink);
   color: var(--color-accent-ink);
   box-shadow: var(--shadow-control);
-}
-
-.swipe-wrap[data-tone='ok'] .swipe-thumb {
-  background: var(--color-ok);
-}
-
-.swipe-wrap[data-tone='danger'] .swipe-thumb {
-  background: var(--color-danger);
 }
 
 .swipe-thumb:focus-visible {
@@ -304,9 +303,4 @@ onUnmounted(() => {
   }
 }
 
-.swipe-hint {
-  font-size: var(--text-xs);
-  color: var(--color-ink-subtle);
-  text-align: center;
-}
 </style>

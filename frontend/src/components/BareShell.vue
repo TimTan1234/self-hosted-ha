@@ -35,9 +35,6 @@
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: var(--space-4);
-  padding-inline: max(var(--space-4), env(safe-area-inset-left, 0px))
-    max(var(--space-4), env(safe-area-inset-right, 0px));
-  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 </style>

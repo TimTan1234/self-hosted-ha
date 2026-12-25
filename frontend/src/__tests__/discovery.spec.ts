@@ -8,6 +8,7 @@ import { useDiscoveryStore } from '@/stores/discovery';
 import {
   countPrimaryCandidates,
   defaultSelectedEntityIds,
+  formatDiscoveryState,
   formatRemoveConflictMessage,
   groupCandidatesByDevice,
   groupCandidatesByParent,
@@ -24,6 +25,10 @@ vi.mock('@/api/http', async (importOriginal) => {
 });
 
 import * as httpApi from '@/api/http';
+
+it('uses the same state labels for contacts and switches', () => {
+  expect(['open', 'on', 'closed', 'off'].map(formatDiscoveryState)).toEqual(['开', '开', '关', '关']);
+});
 
 function makeCandidate(overrides: Partial<DiscoveryCandidate> = {}): DiscoveryCandidate {
   return {
@@ -309,4 +314,44 @@ describe('discovery and device lifecycle WS store updates', () => {
     expect(discovery.count).toBe(0);
     expect(discovery.total).toBe(0);
   });
+});
+
+it('assigns one room to the device and retries only the failed entity', async () => {
+  setActivePinia(createPinia());
+  Element.prototype.getAnimations ??= () => [];
+  const { mount, flushPromises } = await import('@vue/test-utils');
+  const { createMemoryHistory, createRouter } = await import('vue-router');
+  const { useRoomsStore } = await import('@/stores/rooms');
+  const { default: DiscoveryView } = await import('@/views/DiscoveryView.vue');
+  const router = createRouter({history:createMemoryHistory(), routes:[{path:'/',component:DiscoveryView}]});
+  await router.push('/');
+  const store = useDiscoveryStore();
+  store.isAdmin = store.loaded = true;
+  store.candidates = [makeCandidate(),makeCandidate({entity_id:'switch.second',alias:'study.second'})];
+  useRoomsStore().setRooms([{id:'study',name:'书房',icon:null},{id:'living',name:'客厅',icon:null}]);
+  vi.spyOn(httpApi,'getMe').mockResolvedValue({admin:true,name:'测试',person:null});
+  vi.spyOn(store,'fetchDiscovery').mockResolvedValue(null);
+  const add = vi.spyOn(store,'addCandidate').mockResolvedValueOnce(makeLight())
+    .mockRejectedValueOnce(new Error('稍后重试')).mockResolvedValueOnce(makeLight('living.second'));
+  const wrapper = mount(DiscoveryView,{global:{plugins:[router]}});
+  try {
+    await flushPromises();
+    await wrapper.get('.add').trigger('click');
+    await flushPromises();
+    const select = document.querySelector<HTMLSelectElement>('.sheet select[aria-label=房间]')!;
+    select.value = 'living';
+    select.dispatchEvent(new Event('change'));
+    const submit = document.querySelector<HTMLButtonElement>('.sheet-footer button')!;
+    submit.click();
+    await flushPromises();
+    expect(add.mock.calls.map(([,d])=>d?.room)).toEqual(['living','living']);
+    expect(document.body.textContent).toContain('稍后重试');
+    expect(document.querySelectorAll('.draft-row')).toHaveLength(1);
+    submit.click();
+    await flushPromises();
+    expect(add.mock.calls.map(([id])=>id)).toEqual(['switch.desk_plug','switch.second','switch.second']);
+  } finally {
+    wrapper.unmount();
+    vi.restoreAllMocks();
+  }
 });

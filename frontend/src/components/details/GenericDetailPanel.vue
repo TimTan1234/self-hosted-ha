@@ -1,45 +1,18 @@
 <script setup lang="ts">
 import type { Device } from '@/api/types';
-import DeviceVisualStage from '@/components/stages/DeviceVisualStage.vue';
-
-defineProps<{
-  device: Device;
-}>();
+import MdiIcon from '@/components/MdiIcon.vue';
+import { tileIcon } from '@/components/tiles/tileState';
+import DetailValue from './DetailValue.vue';
+defineProps<{ device: Device; offline: boolean }>();
 </script>
 
 <template>
-  <div class="generic-wrap">
-    <DeviceVisualStage v-if="device.display_as" :device="device" :offline="!device.available" />
-    <div class="generic-card">
-      <p class="generic-status">{{ device.available ? '设备在线（只读显示）' : '设备离线' }}</p>
-      <p class="generic-meta">类型：{{ device.type }}</p>
-    </div>
+  <div class="detail-controls">
+    <DetailValue v-if="offline" offline value="" />
+    <div v-else class="readonly-icon"><MdiIcon :path="tileIcon(device)" :size="48" /></div>
   </div>
 </template>
 
 <style scoped>
-.generic-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.generic-card {
-  padding: var(--space-6) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  text-align: center;
-}
-
-.generic-status {
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.generic-meta {
-  margin-top: var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
+.readonly-icon { margin-top: 26px; width: 96px; height: 96px; display: grid; place-items: center; border-radius: 50%; background: var(--glass-chip); }
 </style>
