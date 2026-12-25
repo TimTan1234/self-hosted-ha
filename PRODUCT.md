@@ -68,7 +68,7 @@ Complete decoupling of hardware driver and household experience: Home Assistant 
 ## Product Principles
 
 - One screen, one intent: Home answers only "how is the house right now?" and "what do I do most often?".
-- Tap the device card body to open its dedicated secondary detail page (`/device/:alias`) with live hardware visualization and fine-grained controls; tap the dedicated `44×44px` circular power button in the top-right corner of controllable tiles for instant one-tap toggling without leaving the current view.
+- Tap the device card body to open its dedicated secondary detail page (`/device/:alias`) with live hardware visualization and fine-grained controls; tap the tile's icon, which is its own button of at least `44×44px` (`52×52px` on the kiosk), for instant one-tap toggling without leaving the current view.
 - State is always trustworthy: normal, pending, hub-offline, local-offline, and failed-rollback states are visually unmistakable.
 - Generous ergonomics across distances: minimum 88×88 CSS px tiles, ≥ 44×44 CSS px touch targets, scaled for 2–3m legibility in Kiosk mode.
 - Dark-first, comfortable day and night: follows system color scheme by default with full dark and light themes plus automatic nighttime dimming.

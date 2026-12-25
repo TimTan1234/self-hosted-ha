@@ -4,7 +4,7 @@
 
 ## 1. 项目与规范来源
 - 项目：基于 Headless Home Assistant 的自研智能家居系统（FastAPI 后端 + Vue PWA 前端）。
-- **`PLAN.md` 是唯一的需求与设计规范。** 前端的具体任务书见 `FRONTEND_BRIEF.md`（负责前端的 agent 必须先读）。 实现以 PLAN.md 为准；偏离时必须在汇报中写明，并经用户确认后再回写 PLAN.md。
+- **`PLAN.md` 是唯一的需求与设计规范。** 前端的具体任务书见 `FRONTEND_BRIEF.md`（负责前端的 agent 必须先读）；前端视觉、版式和 3D 以 `FRONTEND_V2_PLAN.md` 为准（2026-12-23 用户确认）。 实现以 PLAN.md 为准；偏离时必须在汇报中写明，并经用户确认后再回写 PLAN.md。
 
 ## 2. 角色分工（多代理协作）
 | 角色 | 由谁担任 | 模型 / effort | 职责 |
@@ -17,6 +17,7 @@
 - 编码与测试代理的目录边界不能交叉：编码不碰 `tests/`，测试不改 `app/`。
 - 流程：编码 → 测试（+ Codex 审查）→ 总指挥汇总 bug → 编码修复 → 测试回归 → 向用户汇报。
 - 子代理上下文过长时，总指挥结束旧代理、用精简任务书新开一个（相当于 compact）。
+- **前端 V2 改版期间的分工**（2026-12-23 用户批准，只适用于 `FRONTEND_V2_PLAN.md` 的工作）：`frontend/` 的代码和前端测试由 **ChatGPT Astra 6.3**（`gpt-6.3-astra`，reasoning medium，经 Paseo 或 Codex CLI）编写；总指挥负责拆任务、安装依赖、真实渲染审查和运行全部测试。执行代理只改 `frontend/`，不得换成其他模型。每个工作包最多返工 3 轮（2026-12-23 用户批准，原为按里程碑合计），仍不达标就停下向用户报告。上表的分工继续用于其他工作。
 
 ## 3. 前端技术与 Skill 分工
 - **框架已定：Vue 3**（Vite + TypeScript + Pinia + `vite-plugin-pwa`），代码在 `frontend/`。组件库使用 **ui-sdk**（`@ui-sdk/core` + `@ui-sdk/vue`），依赖装在 `frontend/package.json`，不装在仓库根目录。

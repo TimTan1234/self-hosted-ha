@@ -360,7 +360,7 @@ pending ──5s 内没有 action_result──▶ 回滚，提示“设备没有
 | `SwitchTile` | 名称、开关状态 | toggle | — |
 | `LightTile` | 名称、开关状态、亮度 % | toggle | 亮度滑杆；`color_modes` 包含 `color_temp` 时加色温滑杆（范围取 min/max，没有就用 2000–6500K）；预设按钮：夜灯 10%、阅读 60%、全亮 100% |
 | `ClimateTile` | 名称、当前温度、目标温度（`heat_cool` 下显示“20–24°”）、模式、`hvac_action` 的中文 | 打开面板 | 大号温度调节（±0.5 步进加滑环或滑杆）、模式分段选择（中文：关/制热/制冷/自动/除湿/送风/冷暖）、风速选择。`heat_cool` 模式下用双滑块调节上下限，发送 `set_target_temp_range` |
-| `CoverTile` | 名称、开合度 %、`moving` 时显示动画 | 卡片上有“开 / 停 / 关”三个按钮 | 开合度滑杆（`position` 为 null 时不显示） |
+| `CoverTile` | 名称、开合度 %、`moving` 时显示动画 | 卡片上横向拖动调开合度，移动时图标变成停止键；“开 / 停 / 关”三个按钮在详情页（V2） | 开合度滑杆（`position` 为 null 时不显示） |
 | `FanTile` | 名称、开关、风速 %（或预设模式名） | toggle | 风速滑杆（按 `percentage_step` 分档）、预设模式选择、摇头开关、方向（均按 `actions` 显示） |
 | `SensorTile` | 名称、数值（按 `options.precision` 保留小数）和单位 | 打开面板 | `options.history` 为 true 时显示 24h 曲线（uPlot），接口失败时显示“暂无历史数据” |
 | `BinarySensorTile` | 名称、状态的中文（根据 `device_class`，例如 motion 显示“有人/无人”，door 显示“开/关”）、最后变化的相对时间 | 打开面板 | 最后变化时间 |
@@ -568,6 +568,7 @@ auto_status: null | {last_fired, last_result: "ok"|"error", last_error}   // 仅
 - 验收：在 UI 里给“离开游戏室”加“存在传感器 = 无人，持续 10 分钟”并保存，另一个浏览器 1 秒内看到“自动”标记；只改场景名字后自动触发仍在；Vitest 覆盖触发条件表单（状态/数值切换、校验错误显示）。
 
 ### 13.12 壁挂终端 v2：模块化布局 + 壁纸屏保（2026-12-03 新增，用户已确认方向）
+> 版式已由 `FRONTEND_V2_PLAN.md` 第 3、4 节替换（2026-12-23）。本节的功能、接口和数据规则继续有效。
 设计预览（已确认）：`frontend/wireframes/kiosk-v2-preview.html`（`#edit` / `#wall` / `#night`）与同目录 `kiosk-v2-{day,edit,wallpaper,night}.png`。实现按 DESIGN.md 的 token，不照抄预览里的内联值；预览中的山景只是壁纸占位。完整接口见 `backend/README.md` 的 kiosk 段落。
 
 **布局（横屏平板，`?kiosk=1&room=<id>`）**
