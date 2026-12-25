@@ -95,14 +95,14 @@ async def test_two_phones_and_wall_share_one_schedule_and_restore_without_replay
         await all_see(sockets, "device_update", lambda m: m["alias"] == ABSENT and not m["state"]["available"])
         scene = next(s for s in snapshot["scenes"] if s["id"] == "sleep")
         scope = {act["device"]: devices[act["device"]]["room"] for act in scene["actions"]}
-        assert len(scope) == 11 and len(set(scope.values())) == 3
+        assert len(scope) == 10 and len(set(scope.values())) == 3
         result = await http.post("/api/scenes/sleep/run", json={"rooms": scope},
                                  headers={**wall, "If-Match": scene["version"]})
         assert result.status_code == 502
         assert [r["alias"] for r in result.json()["results"] if not r["ok"]] == [ABSENT]
         seen = await all_see(sockets, "scenes", lambda m: any(s["id"] == "sleep" and s.get("last_run") for s in m["scenes"]))
         last = next(s["last_run"] for s in seen[0]["scenes"] if s["id"] == "sleep")
-        assert not last["ok"] and calls(fake_ha) == [("light", "turn_off")] * 10
+        assert not last["ok"] and calls(fake_ha) == [("light", "turn_off")] * 9
         assert {msg["target"]["entity_id"] for msg in fake_ha.received_messages("call_service")} == {
             devices[name]["entity"] for name in scope if name != ABSENT
         }
@@ -125,11 +125,11 @@ async def test_two_phones_and_wall_share_one_schedule_and_restore_without_replay
         assert (await http.get("/api/schedules")).json() == [skipped]
         sleep = next(s for s in (await http.get("/api/scenes")).json() if s["id"] == "sleep")
         assert sleep["last_run"] == last
-        assert len(calls(fake_ha)) == 10
+        assert len(calls(fake_ha)) == 9
         clock.advance(60)
         service = app.state.services.schedules
         await wait_until(lambda: not service.countdowns.list(), message="restored timer")
         clock.set(kl("2026-12-08 07:00"))
         await service._scheduler.settle()
         assert not service.list()[0].get("skip")
-        assert calls(fake_ha) == [("light", "turn_off")] * 10 + [("fan", "turn_off")]
+        assert calls(fake_ha) == [("light", "turn_off")] * 9 + [("fan", "turn_off")]

@@ -4,11 +4,11 @@
 # Deliberately NOT included: switch.feyree_4_3_switch (EV charger relay via Tuya cloud - control it only
 # through the Feyree charger service), child locks / alarm sounds / indicator switches, diagnostic sensors.
 rooms:
-  - {id: living_room, name: Living Room, icon: mdi:sofa, order: 1}
-  - {id: gaming_room, name: Gaming Room, icon: mdi:controller, order: 2}
-  - {id: bedroom_yinuo, name: Bedroom-Yi Nuo, icon: mdi:bed, order: 3}
-  - {id: bedroom_pooyee, name: Bedroom-Poo Yee, icon: mdi:bed-outline, order: 4}
-  - {id: balcony, name: Balcony, icon: mdi:balcony, order: 5}
+  - {id: living_room, name: 客厅, icon: mdi:sofa, order: 1}
+  - {id: gaming_room, name: 游戏室, icon: mdi:controller, order: 2}
+  - {id: bedroom_yinuo, name: Yi Nuo 卧室, icon: mdi:bed, order: 3}
+  - {id: bedroom_pooyee, name: Poo Yee 卧室, icon: mdi:bed-outline, order: 4}
+  - {id: balcony, name: 阳台, icon: mdi:balcony, order: 5}
   - {id: other, name: 其他, icon: mdi:home-outline, order: 6}
 
 devices:
@@ -139,10 +139,6 @@ devices:
     type: fan
 
   # ---------------------------------------------------------------- 其他（HA 中未分配区域，确认后可改 room）
-  bedroom_yinuo.colour_light:
-    entity: light.yeelight_colore_0x25162221
-    room: bedroom_yinuo
-    type: light
   gaming_room.moes_light_1:
     entity: light.moes_matter_switch_light_1
     room: gaming_room
@@ -155,6 +151,7 @@ devices:
     entity: light.moes_matter_switch_light_3
     room: gaming_room
     type: light
+    display_as: fan  # this switch channel drives the ceiling fan
   gaming_room.moes_power:
     entity: sensor.moes_matter_switch_power
     room: gaming_room
