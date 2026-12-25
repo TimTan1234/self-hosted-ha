@@ -11,6 +11,7 @@ import type {
 } from '@/api/types';
 import { formatScheduleDays, formatScheduleTarget } from './actionSchema';
 import { formatActionChinese } from './deviceMeta';
+import { failureDetail } from './actionResult';
 import { formatSceneAutoSummary } from './sceneAuto';
 
 export const ASSISTANT_VOICE_MAX_BYTES = 5 * 1024 * 1024;
@@ -68,7 +69,7 @@ export function formatAssistantError(err: unknown): string {
       return '该待确认操作已处理或已过期';
     }
     if (code === 'assistant_disabled' || status === 503) {
-      return 'AI 管家未启用（未配置 Gemini）';
+      return 'AI 管家未启用';
     }
     if (status === 502 || status === 504 || (code && UNAVAILABLE_CODES.has(code))) {
       return 'AI 服务暂时不可用，请稍后再试';
@@ -104,7 +105,7 @@ export function formatActionDoneLabel(
 ): string {
   if (item.scene) {
     const label = item.name || item.scene;
-    return item.ok ? `已运行场景 ${label}` : `场景失败：${label}`;
+    return item.ok ? `场景 ${label}` : `${label}，${failureDetail(item.message, devicesByAlias, item.message)}`;
   }
   const alias = item.alias ?? '';
   const dev = alias ? devicesByAlias[alias] : undefined;
@@ -113,44 +114,18 @@ export function formatActionDoneLabel(
   const params = item.params ?? {};
 
   if (!item.ok) {
-    return `失败：${devName}${item.message ? `（${item.message}）` : ''}`;
+    return `${devName}，${failureDetail(item.message, devicesByAlias, item.message)}`;
   }
-  if (action === 'turn_on') {
-    if (typeof params.brightness === 'number') {
-      return `已打开 ${devName}（亮度 ${Math.round(params.brightness)}%）`;
-    }
-    return `已打开 ${devName}`;
-  }
-  if (action === 'turn_off') {
-    return `已关闭 ${devName}`;
-  }
-  if (action === 'toggle') {
-    return `已切换 ${devName}`;
-  }
-  return `已执行 ${devName} · ${formatActionChinese(action, params, dev?.type)}`;
-}
-
-const PENDING_KIND_LABELS: Record<string, string> = {
-  control: '设备控制',
-  run_scene: '运行场景',
-  scene_create: '新建场景',
-  scene_update: '修改场景',
-  schedule_create: '新建定时',
-  schedule_update: '修改定时',
-  delete: '删除操作',
-};
-
-export function formatPendingKindLabel(kind: string): string {
-  return PENDING_KIND_LABELS[kind] ?? '待确认操作';
+  return `${devName} ${formatActionChinese(action, params, dev?.type)}`;
 }
 
 const PENDING_STATUS_LABELS: Record<AssistantPendingStatus, string> = {
   pending: '待确认',
   executing: '执行中…',
-  confirmed: '已确认',
+  confirmed: '已执行',
   rejected: '已取消',
   expired: '已过期',
-  failed: '执行失败',
+  failed: '没有执行成功',
   interrupted: '已中断',
 };
 
@@ -167,18 +142,9 @@ export function getPendingRemainingMs(expiresAt: string, nowMs: number = Date.no
 export function formatRemainingTtl(remainingMs: number): string {
   if (remainingMs <= 0) return '已过期';
   const totalSec = Math.ceil(remainingMs / 1000);
-  if (totalSec < 60) return `剩余 ${totalSec} 秒`;
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
-  return `剩余 ${mins} 分 ${String(secs).padStart(2, '0')} 秒`;
+  return remainingMs < 60000 ? `还有 ${totalSec} 秒` : `还有 ${Math.floor(totalSec / 60)} 分钟`;
 }
 
-export function formatSuggestionKindLabel(kind: string): string {
-  if (kind === 'scene') return '场景';
-  if (kind === 'schedule') return '定时';
-  if (kind === 'auto') return '自动触发';
-  return kind;
-}
 
 export function formatSuggestionSummary(
   suggestion: AssistantSuggestion,
@@ -218,4 +184,10 @@ export function formatSuggestionSummary(
     return actionsText ? `触发：${autoText}\n动作：${actionsText}` : `触发：${autoText}`;
   }
   return actionsText || String(payload.name ?? suggestion.title);
+}
+
+export function inputMode(text: string, recording: boolean, live: boolean) {
+  if (recording) return 'recording';
+  if (live) return 'live';
+  return text.trim() ? 'text' : 'idle';
 }

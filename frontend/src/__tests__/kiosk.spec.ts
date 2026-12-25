@@ -252,10 +252,10 @@ describe('KioskOverlay', () => {
         unit: '°C',
         device_class: 'temperature',
       },
-      'room_ext.hum': {
-        alias: 'room_ext.hum',
-        name: '阳台湿度',
-        room: 'room_ext',
+      'room_a.hum': {
+        alias: 'room_a.hum',
+        name: '客厅湿度',
+        room: 'room_a',
         type: 'sensor',
         favorite: false,
         icon: null,
@@ -293,13 +293,13 @@ describe('KioskOverlay', () => {
     const overlay = document.body.querySelector('.kiosk-screensaver') as HTMLElement | null;
     expect(overlay).not.toBeNull();
     expect(overlay?.textContent).toContain('23.4°C');
-    expect(overlay?.textContent).toContain('16.2°C');
+    expect(overlay?.textContent).not.toContain('16.2°C');
     expect(overlay?.textContent).toContain('58%');
 
     wrapper.unmount();
   });
 
-  it('supports night dimming and drift pause without dismissing screensaver', async () => {
+  it('supports night dimming and minute repositioning without dismissing screensaver', async () => {
     const { ui } = seedStores();
     ui.setNightPreview(true);
     ui.setScreensaverActive(true);
@@ -309,19 +309,17 @@ describe('KioskOverlay', () => {
 
     const overlay = document.body.querySelector('.kiosk-screensaver') as HTMLElement;
     const stage = document.body.querySelector('.screensaver-stage') as HTMLElement;
-    const driftBtn = document.body.querySelector('.drift-toggle-btn') as HTMLButtonElement;
-
     expect(overlay.dataset.night).toBe('true');
-    expect(stage.dataset.drift).toBe('active');
-    expect(driftBtn.getAttribute('aria-pressed')).toBe('false');
-
-    driftBtn.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    driftBtn.click();
-    await flushAsync();
-
+    const start = stage.style.transform;
+    expect(stage.classList.contains('moving')).toBe(false);
+    await vi.advanceTimersByTimeAsync(59999);
+    expect(stage.style.transform).toBe(start);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stage.classList.contains('moving')).toBe(true);
+    await vi.advanceTimersByTimeAsync(1800);
     expect(ui.screensaverActive).toBe(true);
-    expect(driftBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(stage.dataset.drift).toBe('paused');
+    expect(stage.style.transform).not.toBe(start);
+    expect(stage.classList.contains('moving')).toBe(false);
 
     wrapper.unmount();
   });

@@ -5,8 +5,8 @@ const states = new Map([
   ['idle', '空闲'], ['on', '已开启'], ['off', '已关闭'], ['standby', '待机'],
 ]);
 
-export function mediaStatus(device: MediaPlayerDevice) {
-  return states.get(device.state ?? '') ?? '播放状态待确认';
+export function mediaStatus(device: MediaPlayerDevice, fallback = '播放状态待确认') {
+  return states.get(device.state ?? '') ?? fallback;
 }
 
 export function mediaVolume(device: MediaPlayerDevice): number | null {

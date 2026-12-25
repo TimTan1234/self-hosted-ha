@@ -48,3 +48,11 @@ describe('charger status labels', () => {
     expect(formatSensorValue(sensor({ value: 24.5, unit: '°C' }))).toBe('24.5°C');
   });
 });
+
+it.each([
+  [25, '预约 25 分钟后充电'],
+  [641, '预约 10 小时 41 分钟后充电'],
+  [60, '预约 1 小时后充电'],
+] as const)('formats a charging delay of %i minutes', (delay_minutes, label) => {
+  expect(formatActionChinese('schedule', { delay_minutes })).toBe(label);
+});

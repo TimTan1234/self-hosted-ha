@@ -59,17 +59,15 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
   }) => {
     await page.goto('/login');
 
-    const input = page.getByRole('textbox', { name: '访问令牌' });
+    const input = page.getByLabel('访问令牌',{exact:true});
     await input.fill('invalid-token-123');
-    await page.getByRole('button', { name: '连接家庭中枢' }).click();
+    await page.getByRole('button', { name: '连接' }).click();
     await expect(page.getByRole('alert')).toContainText('访问令牌无效');
 
     await input.fill(DEV_TOKEN);
-    await page.getByRole('button', { name: '连接家庭中枢' }).click();
+    await page.getByRole('button', { name: '连接' }).click();
     await page.waitForURL('/');
-    await expect(page.locator('.conn-pill:visible, .rail-status:visible').first()).toContainText(
-      '已连接',
-    );
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-conn', 'connected');
 
     const devicesMap = await getDevices(request);
     const devices = Object.values(devicesMap);
@@ -79,7 +77,7 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
     expect(favLight).toBeTruthy();
 
     const powerBtn = page.getByRole('button', {
-      name: new RegExp(`^(开启|关闭)${escapeRegExp(favLight!.name)}$`),
+      name: new RegExp(`^(打开|关闭)${escapeRegExp(favLight!.name)}(?:，.*)?$`),
     });
     await expect(powerBtn).toBeVisible();
 
@@ -97,19 +95,19 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
     // Open device secondary detail page via card body hit area (Mi Home logic)
     await page
       .getByRole('button', {
-        name: new RegExp(`^${escapeRegExp(favLight!.name)}[ ]*，.*进入控制详情$`),
+        name: new RegExp(`，${escapeRegExp(favLight!.name)}[ ]*，.*打开详情$`),
       })
       .click();
     await page.waitForURL(`/device/${encodeURIComponent(favLight!.alias)}`);
-    await expect(page.locator('.device-drawer .hw-stage-light svg')).toBeVisible();
+    await expect(page.locator('.device-drawer .value-icon svg')).toBeVisible();
 
     await page.getByRole('button', { name: '阅读 60%' }).click();
-    await expect(page.locator('.hero-readout')).toContainText('60%');
+    await expect(page.locator('.detail-value')).toContainText('60%');
 
     // Return home via back button
-    await page.getByRole('button', { name: '返回' }).click();
+    await page.locator('.device-drawer .detail-top [aria-label=关闭]').click();
     await page.waitForURL('/');
-    await expect(page.locator('.room-grid')).toBeVisible();
+    await expect(page.locator('.tile-grid')).toBeVisible();
 
     // Verify cover without set_position omits position slider (capability gating)
     const noPosCover = devices.find(
@@ -118,7 +116,7 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
     if (noPosCover) {
       await page.goto(`/device/${encodeURIComponent(noPosCover.alias)}`);
       await expect(page.locator('h1')).toContainText(noPosCover.name);
-      await expect(page.getByText('开合度调节')).toHaveCount(0);
+      await expect(page.getByRole('slider', { name: '开合度调节' })).toHaveCount(0);
     }
 
     // Execute a scene via /scenes
@@ -127,7 +125,7 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
     const targetScene = scenes[0]!;
 
     await page.goto('/scenes');
-    await page.getByRole('button', { name: `执行场景 ${targetScene.name}`, exact: true }).click();
+    await page.getByRole('button', { name: `执行 ${targetScene.name}`, exact: true }).click();
     await expect(page.locator('.toast-card').first()).toContainText('已执行');
 
     // Verify actions + scene run appear in Activity timeline
@@ -159,14 +157,10 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
       await pageB.goto(`/?token=${DEV_TOKEN}`);
 
       await expect.poll(() => new URL(pageA.url()).searchParams.get('token')).toBeNull();
-      await expect(pageA.locator('.conn-pill:visible, .rail-status:visible').first()).toContainText(
-        '已连接',
-      );
-      await expect(pageB.locator('.conn-pill:visible, .rail-status:visible').first()).toContainText(
-        '已连接',
-      );
+      await expect(pageA.locator('.app-shell')).toHaveAttribute('data-conn', 'connected');
+      await expect(pageB.locator('.app-shell')).toHaveAttribute('data-conn', 'connected');
 
-      const btnPattern = new RegExp(`^(开启|关闭)${escapeRegExp(favSwitchOrLight!.name)}$`);
+      const btnPattern = new RegExp(`^(打开|关闭)${escapeRegExp(favSwitchOrLight!.name)}(?:，.*)?$`);
       const btnA = pageA.getByRole('button', { name: btnPattern });
       const btnB = pageB.getByRole('button', { name: btnPattern });
 
@@ -213,7 +207,7 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
       await pageA.goto(`/room/${encodeURIComponent(changedDevice!.room)}`);
       await pageB.goto(`/room/${encodeURIComponent(changedDevice!.room)}`);
 
-      const physBtnPattern = new RegExp(`^(开启|关闭)${escapeRegExp(changedDevice!.name)}$`);
+      const physBtnPattern = new RegExp(`^(打开|关闭)${escapeRegExp(changedDevice!.name)}(?:，.*)?$`);
       const expectedBool = String(Boolean(changedDevice!.on));
       await expect(pageA.getByRole('button', { name: physBtnPattern })).toHaveAttribute(
         'aria-pressed',
@@ -240,12 +234,10 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
     expect(targetDev).toBeTruthy();
 
     await page.goto(`/?token=${DEV_TOKEN}`);
-    await expect(page.locator('.conn-pill:visible, .rail-status:visible').first()).toContainText(
-      '已连接',
-    );
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-conn', 'connected');
 
     const powerBtn = page.getByRole('button', {
-      name: new RegExp(`^(开启|关闭)${escapeRegExp(targetDev!.name)}$`),
+      name: new RegExp(`^(打开|关闭)${escapeRegExp(targetDev!.name)}(?:，.*)?$`),
     });
     const beforePressed = await powerBtn.getAttribute('aria-pressed');
 
@@ -253,22 +245,19 @@ test.describe('Smart Home M3 E2E Smoke & Resilience', () => {
     await request.post(`${FAKE_HA_URL}/_dev/fail_next_call?message=demo%20failure&times=1`);
     await powerBtn.click();
 
-    await expect(page.locator('.toast-card').first()).toContainText('设备执行失败');
+    await expect(page.locator('.toast-card').first()).toContainText(targetDev!.name + '：设备没有执行');
     await expect(powerBtn).toHaveAttribute('aria-pressed', beforePressed ?? 'false');
 
     // Drop HA websocket and refuse reconnects -> UI must show 中枢离线 and disable controls
     await request.post(`${FAKE_HA_URL}/_dev/accepting?enabled=0`);
     await request.post(`${FAKE_HA_URL}/_dev/drop`);
 
-    await expect(page.locator('.system-banner')).toContainText('中枢离线');
+    await expect(page.locator('.recovery')).toHaveText('Home Assistant 离线');
     await expect(powerBtn).toBeDisabled();
 
     // Re-allow HA handshakes -> backend reconnects and UI recovers automatically without reload
     await request.post(`${FAKE_HA_URL}/_dev/accepting?enabled=1`);
-    await expect(page.locator('.conn-pill:visible, .rail-status:visible').first()).toContainText(
-      '已连接',
-      { timeout: 15_000 },
-    );
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-conn', 'connected', { timeout: 15_000 });
     await expect(powerBtn).toBeEnabled({ timeout: 15_000 });
   });
 });

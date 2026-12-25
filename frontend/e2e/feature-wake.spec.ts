@@ -1,7 +1,7 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 
 const headers = { Authorization: 'Bearer dev-token' };
-const toggle = (page: Page) => page.getByRole('switch', { name: '唤醒词（仅本机）' });
+const toggle = (page: Page) => page.getByRole('switch', { name: '唤醒词' });
 const listening = (page: Page) => page.locator('.wake-indicator').filter({ hasText: '正在聆听唤醒词' });
 
 type TestMic = { attempts: number; tracks: MediaStreamTrack[] };
@@ -73,7 +73,7 @@ async function prepare(page: Page, opts: { configured?: boolean; deny?: boolean;
 async function enable(page: Page) {
   await toggle(page).click();
   const consent = page.getByRole('alertdialog');
-  await expect(consent).toContainText('家中 NAS');
+  await expect(consent).toContainText('家里的中控');
   await expect(consent).toContainText('Gemini');
   expect(await mic(page)).toEqual({ attempts: 0, live: 0 });
   await consent.getByRole('button', { name: '开启唤醒词' }).click();
@@ -133,13 +133,13 @@ test('only an opted-in device shares one real Web Audio stream between wake and 
 test('unconfigured and denied microphones never loop through permission prompts', async ({ page }) => {
   const { status, wake } = await prepare(page, { configured: false, deny: true });
   await page.goto('/settings?token=dev-token');
-  await expect(page.getByText('后端未启用唤醒词')).toBeVisible();
+  await expect(page.getByText('AI 管家')).toBeVisible();
   await expect(toggle(page)).toHaveCount(0);
   expect(wake).toHaveLength(0);
   status.wakeword_enabled = true;
   await page.reload();
   await enable(page);
-  await expect(page.getByRole('alert').filter({ hasText: '麦克风权限被拒绝' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: '没有麦克风权限，请在浏览器设置里允许。' })).toBeVisible();
   await expect(toggle(page)).not.toBeChecked();
   await visible(page, false);
   await visible(page, true);
@@ -186,7 +186,7 @@ test('night screensaver discloses listening, wakes once and stops at quota', asy
   await page.goto('/?kiosk=1&room=living_room');
   await expect(page.locator('.kiosk-v2 .wake-indicator')).toContainText('正在聆听唤醒词');
   await page.screenshot({ path: info.outputPath('wake-kiosk.png') });
-  await expect(page.locator('.kiosk-assistant-btn')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.assistant-button')).toBeInViewport({ ratio: 1 });
   for (let n = 0; n < 6; n++) {
     await page.clock.fastForward(21_000);
     await page.waitForTimeout(60);
@@ -202,5 +202,5 @@ test('night screensaver discloses listening, wakes once and stops at quota', asy
   await page.getByRole('button', { name: '关闭对话' }).click();
   await expect(page.locator('.kiosk-v2 .wake-indicator')).toContainText('额度已用完');
   expect((await mic(page)).live).toBe(0);
-  await expect(page.locator('.kiosk-edit-btn')).toBeEnabled();
+  await expect(page.locator('.ambient-clock')).toBeEnabled();
 });

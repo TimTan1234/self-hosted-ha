@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import SelectRow from './SelectRow.vue';
+import { mdiHomeOutline, mdiShapeOutline, mdiRestore } from '@mdi/js';
+import MdiIcon from '@/components/MdiIcon.vue';
 import { computed, ref } from 'vue';
 import type { Device, DisplayAs } from '@/api/types';
 import { useDevicesStore } from '@/stores/devices';
@@ -43,8 +46,6 @@ async function onRoomChange(event: Event): Promise<void> {
   savingRoom.value = true;
   try {
     await devicesStore.moveDeviceRoom(props.device.alias, nextRoom);
-    const roomLabel = roomsStore.roomById(nextRoom)?.name ?? nextRoom;
-    ui.pushToast(`已移至「${roomLabel}」`, 'success');
   } catch (err) {
     select.value = props.device.room ?? '';
     ui.pushToast(err instanceof Error ? err.message : '移动设备房间失败', 'error');
@@ -58,7 +59,6 @@ async function restoreDefaultRoom(): Promise<void> {
   savingRoom.value = true;
   try {
     await devicesStore.moveDeviceRoom(props.device.alias, null);
-    ui.pushToast('已恢复默认房间', 'success');
   } catch (err) {
     ui.pushToast(err instanceof Error ? err.message : '恢复默认房间失败', 'error');
   } finally {
@@ -75,10 +75,6 @@ async function onDisplayChange(event: Event): Promise<void> {
   savingDisplay.value = true;
   try {
     await devicesStore.setDeviceDisplay(props.device.alias, nextVal);
-    ui.pushToast(
-      nextVal ? `已设为显示为「${formatDisplayAs(nextVal)}」` : '已恢复默认显示类型',
-      'success',
-    );
   } catch (err) {
     select.value = displaySelectValue.value;
     ui.pushToast(err instanceof Error ? err.message : '修改显示类型失败', 'error');
@@ -92,7 +88,6 @@ async function restoreDefaultDisplay(): Promise<void> {
   savingDisplay.value = true;
   try {
     await devicesStore.setDeviceDisplay(props.device.alias, null);
-    ui.pushToast('已恢复默认显示类型', 'success');
   } catch (err) {
     ui.pushToast(err instanceof Error ? err.message : '恢复默认显示类型失败', 'error');
   } finally {
@@ -102,13 +97,11 @@ async function restoreDefaultDisplay(): Promise<void> {
 </script>
 
 <template>
-  <div class="meta-bar" role="region" aria-label="设备归属与显示设置">
-    <div class="meta-control" data-meta="room">
-      <label for="device-room-select" class="meta-label">房间</label>
-      <select
+  <div class="list-group" role="region" aria-label="设备归属与显示设置">
+    <div class="meta-control list-group" data-meta="room">
+      <SelectRow :icon="mdiHomeOutline" label="房间"
         id="device-room-select"
         name="room"
-        class="meta-select"
         :value="device.room ?? ''"
         :disabled="savingRoom"
         @change="onRoomChange"
@@ -119,111 +112,41 @@ async function restoreDefaultDisplay(): Promise<void> {
         <option v-for="room in roomsStore.rooms" :key="room.id" :value="room.id">
           {{ room.name }}
         </option>
-      </select>
+      </SelectRow>
       <button
         v-if="device.room_overridden"
         type="button"
-        class="meta-reset-btn"
+        class="list-row meta-reset-btn"
         :disabled="savingRoom"
         @click="restoreDefaultRoom"
       >
-        恢复默认（{{ defaultRoomName }}）
+        <MdiIcon :path="mdiRestore" />恢复默认<span class="sr-only">（{{ defaultRoomName }}）</span>
       </button>
     </div>
 
-    <div class="meta-control" data-meta="display">
-      <label for="device-display-select" class="meta-label">显示为</label>
-      <select
+    <div class="meta-control list-group" data-meta="display">
+      <SelectRow :icon="mdiShapeOutline" label="显示为"
         id="device-display-select"
         name="display_as"
-        class="meta-select"
         :value="displaySelectValue"
         :disabled="savingDisplay"
         @change="onDisplayChange"
       >
-        <option value="">默认（{{ defaultDisplayLabel }}）</option>
+        <option value="">{{ defaultDisplayLabel }}</option>
         <option v-for="opt in DISPLAY_AS_OPTIONS" :key="opt.id" :value="opt.id">
           {{ opt.label }}
         </option>
-      </select>
+      </SelectRow>
       <button
         v-if="device.display_overridden"
         type="button"
-        class="meta-reset-btn"
+        class="list-row meta-reset-btn"
         :disabled="savingDisplay"
         :title="`恢复默认（${defaultDisplayLabel}）`"
         @click="restoreDefaultDisplay"
       >
-        恢复默认
+        <MdiIcon :path="mdiRestore" />恢复默认
       </button>
     </div>
   </div>
 </template>
-
-<style scoped>
-.meta-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-}
-
-.meta-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.meta-label {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--color-ink-muted);
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-  white-space: nowrap;
-}
-
-.meta-select {
-  max-width: 100%;
-  min-width: 0;
-  min-height: var(--touch-min);
-  padding: 10px 36px 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-control);
-  background-color: var(--color-bg-subtle);
-  color: var(--color-ink);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.2;
-  cursor: pointer;
-}
-
-.meta-reset-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
-  color: var(--color-ink);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-  white-space: nowrap;
-}
-
-.meta-select:disabled,
-.meta-reset-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-</style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SelectRow from './SelectRow.vue';
 import { computed } from 'vue';
 import type {
   Device,
@@ -196,83 +197,67 @@ const currentForMinutes = computed(() =>
 
 <template>
   <div class="auto-leg" :data-invalid="Boolean(error) || undefined">
-    <div class="leg-grid">
-      <div class="leg-field">
-        <label :for="`${idPrefix}-device`" class="leg-label">设备</label>
-        <select
-          :id="`${idPrefix}-device`"
-          class="leg-select"
-          :value="modelValue.device"
-          :disabled="disabled || !devices.length"
-          @change="onDeviceChange"
-        >
-          <option v-if="!devices.length" value="">暂无设备</option>
-          <option v-for="dev in devices" :key="dev.alias" :value="dev.alias">
-            {{ deviceOptionLabel(dev) }}
-          </option>
-        </select>
-      </div>
+    <div class="list-group">
+      <SelectRow label="设备"
+        :id="`${idPrefix}-device`"
+        :value="modelValue.device"
+        :disabled="disabled || !devices.length"
+        @change="onDeviceChange"
+      >
+        <option v-if="!devices.length" value="">暂无设备</option>
+        <option v-for="dev in devices" :key="dev.alias" :value="dev.alias">
+          {{ deviceOptionLabel(dev) }}
+        </option>
+      </SelectRow>
 
-      <div v-if="!isEventLeg && fieldOptions.length > 1" class="leg-field">
-        <label :for="`${idPrefix}-attr`" class="leg-label">监控属性</label>
-        <select
-          :id="`${idPrefix}-attr`"
-          class="leg-select"
-          :value="activeField.attr ?? ''"
-          :disabled="disabled"
-          @change="onAttrChange"
-        >
-          <option v-for="f in fieldOptions" :key="f.fieldKey" :value="f.attr ?? ''">
-            {{ f.label }}
-          </option>
-        </select>
-      </div>
+      <SelectRow v-if="!isEventLeg && fieldOptions.length > 1" label="属性"
+        :id="`${idPrefix}-attr`"
+        :value="activeField.attr ?? ''"
+        :disabled="disabled"
+        @change="onAttrChange"
+      >
+        <option v-for="f in fieldOptions" :key="f.fieldKey" :value="f.attr ?? ''">
+          {{ f.label }}
+        </option>
+      </SelectRow>
     </div>
 
-    <div class="leg-cond-row">
+    <div class="list-group">
       <template v-if="isEventLeg">
-        <div class="leg-field leg-val">
-          <label :for="`${idPrefix}-event-type`" class="leg-label">按钮被按下（按法）</label>
-          <select
-            :id="`${idPrefix}-event-type`"
-            class="leg-select"
-            :value="modelValue.kind === 'event' ? (modelValue.event_type ?? '') : ''"
-            :disabled="disabled"
-            @change="onEventTypeChange"
-          >
-            <option value="">任意</option>
-            <option v-for="et in eventTypeChoices" :key="et" :value="et">
-              {{ formatEventType(et) }}
-            </option>
-          </select>
-        </div>
+        <SelectRow label="按法"
+          :id="`${idPrefix}-event-type`"
+          :value="modelValue.kind === 'event' ? (modelValue.event_type ?? '') : ''"
+          :disabled="disabled"
+          @change="onEventTypeChange"
+        >
+          <option value="">任意</option>
+          <option v-for="et in eventTypeChoices" :key="et" :value="et">
+            {{ formatEventType(et) }}
+          </option>
+        </SelectRow>
       </template>
 
       <template v-else-if="activeField.valueKind === 'num'">
-        <div class="leg-field leg-op">
-          <label :for="`${idPrefix}-op`" class="leg-label">比较方式</label>
-          <select
-            :id="`${idPrefix}-op`"
-            class="leg-select"
-            :value="modelValue.kind === 'below' ? 'below' : 'above'"
-            :disabled="disabled"
-            @change="onNumericKindChange"
-          >
-            <option value="above">高于 (&gt;)</option>
-            <option value="below">低于 (&lt;)</option>
-          </select>
-        </div>
+        <SelectRow label="比较"
+          :id="`${idPrefix}-op`"
+          :value="modelValue.kind === 'below' ? 'below' : 'above'"
+          :disabled="disabled"
+          @change="onNumericKindChange"
+        >
+          <option value="above">高于 (&gt;)</option>
+          <option value="below">低于 (&lt;)</option>
+        </SelectRow>
 
-        <div class="leg-field leg-val">
-          <label :for="`${idPrefix}-value`" class="leg-label">
-            阈值{{ activeField.unit ? `（${activeField.unit}）` : '' }}
+        <div class="list-row">
+          <label :for="`${idPrefix}-value`">
+            阈值
           </label>
           <div class="num-unit-wrap">
             <input
               :id="`${idPrefix}-value`"
               type="number"
               step="any"
-              class="leg-input tabular-nums"
+              class="field tabular-nums"
               :value="modelValue.kind === 'above' || modelValue.kind === 'below' ? modelValue.value : 0"
               :disabled="disabled"
               @input="onNumericValueInput"
@@ -283,12 +268,10 @@ const currentForMinutes = computed(() =>
       </template>
 
       <template v-else>
-        <div class="leg-field leg-val">
-          <label :for="`${idPrefix}-to`" class="leg-label">状态等于</label>
-          <select
+        <div>
+          <SelectRow label="状态"
             v-if="activeField.stateOptions && activeField.stateOptions.length"
             :id="`${idPrefix}-to`"
-            class="leg-select"
             :value="currentStateSelectValue"
             :disabled="disabled"
             @change="onStateOptionChange"
@@ -300,13 +283,13 @@ const currentForMinutes = computed(() =>
             >
               {{ opt.label }}
             </option>
-          </select>
+          </SelectRow>
           <input
-            v-else
+            v-else aria-label="状态"
             :id="`${idPrefix}-to`"
             type="text"
             maxlength="100"
-            class="leg-input"
+            class="field"
             :value="modelValue.kind === 'state' ? String(modelValue.to ?? '') : ''"
             :disabled="disabled"
             placeholder="输入目标状态"
@@ -315,107 +298,27 @@ const currentForMinutes = computed(() =>
         </div>
       </template>
 
-      <div v-if="withFor && !isEventLeg" class="leg-field leg-for">
-        <label :for="`${idPrefix}-for`" class="leg-label">持续（分钟）</label>
+      <div v-if="withFor && !isEventLeg" class="list-row">
+        <label :for="`${idPrefix}-for`">持续</label>
         <input
           :id="`${idPrefix}-for`"
           type="number"
           min="0"
           max="1440"
           step="1"
-          class="leg-input tabular-nums"
+          class="field tabular-nums"
           :value="currentForMinutes"
           :disabled="disabled"
           @input="onForMinutesInput"
-        />
+        />分钟
       </div>
     </div>
 
-    <p v-if="error" class="row-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="row-error list-error" role="alert">{{ error }}</p>
   </div>
 </template>
 
 <style scoped>
-.auto-leg {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.leg-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-}
-
-.leg-cond-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: flex-end;
-}
-
-.leg-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  flex: 1 1 120px;
-}
-
-.leg-op {
-  flex: 0 1 118px;
-}
-
-.leg-for {
-  flex: 0 1 110px;
-}
-
-.leg-label {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-  font-weight: 500;
-}
-
-.leg-select,
-.leg-input {
-  width: 100%;
-  min-height: max(44px, var(--touch-min));
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-control);
-  background-color: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-base);
-  line-height: 1.25;
-}
-
-.leg-select {
-  padding: 10px 36px 10px 12px;
-  line-height: 1.2;
-}
-
-.auto-leg[data-invalid='true'] .leg-select,
-.auto-leg[data-invalid='true'] .leg-input {
-  border-color: var(--color-danger);
-}
-
-.num-unit-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.unit-tag {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-  white-space: nowrap;
-}
-
-.row-error {
-  font-size: var(--text-xs);
-  color: var(--color-danger);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
+.num-unit-wrap { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+input[type=number] { width: 98px; margin-left: auto; }
 </style>

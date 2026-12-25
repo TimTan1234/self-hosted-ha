@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import * as api from '@/api/http';
-import type { ClimateDevice, LightDevice, SwitchDevice } from '@/api/types';
+import { useRoomOff } from '@/composables/useRoomOff';
+import type { CoverDevice, ClimateDevice, LightDevice, SwitchDevice } from '@/api/types';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useUiStore } from '@/stores/ui';
@@ -86,6 +87,21 @@ describe('useDevicesStore state machine', () => {
     useDevicesStore().reset();
     useUiStore().reset();
     vi.useRealTimers();
+  });
+
+  it.each([
+    [false, ['toggle', 'turn_on'], 'turn_on'],
+    [true, ['toggle', 'turn_off'], 'turn_off'],
+    [true, ['toggle'], 'toggle'],
+    [false, ['toggle', 'turn_off'], 'toggle'],
+  ] as const)('toggle 按当前状态 %s 和支持动作 %s 发送 %s', async (on, actions, expected) => {
+    const store = useDevicesStore();
+    const light = makeLight({ on, actions: [...actions] });
+    store.applySnapshot({ [light.alias]: light });
+    const send = vi.fn(() => 'request');
+    store.setActionSender(send);
+    await store.dispatchAction(light.alias, 'toggle');
+    expect(send).toHaveBeenCalledWith(light.alias, expected, {});
   });
 
   it.each(['receipt', 'update'])('batch waits for both events, %s first', async first => {
@@ -262,7 +278,7 @@ describe('useDevicesStore state machine', () => {
     expect(store.isDevicePending('room_a.main_light')).toBe(false);
     expect(store.hasDeviceErrorFlash('room_a.main_light')).toBe(true);
     expect(ui.toasts[0]?.variant).toBe('error');
-    expect(ui.toasts[0]?.title).toContain('设备执行失败');
+    expect(ui.toasts[0]?.title).toBe('主灯：设备没有执行');
   });
 
   it('rolls back and notifies timeout after 5000ms with no action_result', async () => {
@@ -280,7 +296,7 @@ describe('useDevicesStore state machine', () => {
     vi.advanceTimersByTime(1);
     expect(store.isDevicePending('room_a.main_light')).toBe(false);
     expect((store.byAlias['room_a.main_light'] as LightDevice).on).toBe(false);
-    expect(ui.toasts[0]?.title).toBe('设备没有响应');
+    expect(ui.toasts[0]?.title).toBe('主灯：设备没有响应');
   });
 
   it('ignores superseded action_result without rollback or toast', async () => {
@@ -358,6 +374,40 @@ describe('useDevicesStore state machine', () => {
     expect(sender).not.toHaveBeenCalled();
   });
 
+  it('取消未发送的拖动恢复确认值，等待响应时保留预览值', async () => {
+    const store = useDevicesStore();
+    const light = makeLight({ on: true, brightness: 20 });
+    const { alias } = light;
+    store.applySnapshot({ [alias]: light });
+    store.setActionSender(() => 'brightness');
+    for (const send of [false, true]) {
+      store.beginDrag(alias);
+      store.previewDragState(alias, { brightness: 40 });
+      expect(store.byAlias[alias]).toMatchObject({ brightness: 40 });
+      if (send) await store.dispatchAction(alias, 'turn_on', { brightness: 40 });
+      store.endDrag(alias);
+      expect(store.isDevicePending(alias)).toBe(send);
+      expect(store.byAlias[alias]).toMatchObject({ brightness: send ? 40 : 20 });
+    }
+  });
+
+  it.each(['moving', 'stopped', 'failed', 'timeout'])('全关只在回执成功且半开窗帘仍在移动时确认：%s', async outcome => {
+    const store = useDevicesStore();
+    const cover: CoverDevice = { ...makeSwitch(), alias: 'room_a.cover', type: 'cover', name: '窗帘',
+      actions: ['close'], position: 100, state: 'open', moving: false };
+    store.applySnapshot({ [cover.alias]: cover });
+    const send = vi.fn(() => 'close');
+    store.setActionSender(send);
+    const room = useRoomOff(() => cover.room, () => Object.values(store.byAlias));
+    const result = room.turnOffAllRoomDevices();
+    expect(send).toHaveBeenCalledWith(cover.alias, 'close', {});
+    store.applyDeviceUpdate(cover.alias, { ...cover, position: 50, moving: outcome !== 'stopped' });
+    if (outcome === 'timeout') vi.advanceTimersByTime(10000);
+    else store.handleActionResult({ type: 'action_result', request_id: 'close', ok: outcome !== 'failed', error: null, message: null });
+    await result;
+    expect(useUiStore().toasts.some(t => t.title.includes('未确认：窗帘'))).toBe(outcome !== 'moving');
+  });
+
   it('buffers incoming device_update during active slider drag and reconciles on endDrag', () => {
     const store = useDevicesStore();
     store.applySnapshot({
@@ -404,7 +454,7 @@ describe('useDevicesStore state machine', () => {
     const restSpy = vi.fn(async () => ({
       ok: false,
       alias: 'room_a.outlet',
-      action: 'toggle',
+      action: 'turn_on',
       error: 'ha_unavailable' as const,
       message: 'down',
       context_id: null,
@@ -413,9 +463,9 @@ describe('useDevicesStore state machine', () => {
     store.setRestActionExecutor(restSpy);
 
     await store.dispatchAction('room_a.outlet', 'toggle');
-    expect(restSpy).toHaveBeenCalledWith('room_a.outlet', 'toggle', {});
+    expect(restSpy).toHaveBeenCalledWith('room_a.outlet', 'turn_on', {});
     expect((store.byAlias['room_a.outlet'] as SwitchDevice).on).toBe(false);
-    expect(useUiStore().toasts[0]?.title).toBe('智能家居中枢未连接');
+    expect(useUiStore().toasts[0]?.title).toBe('插座：智能家居中枢未连接');
   });
 
   it('toggleDevicePower switches climate off and restores remembered mode', async () => {

@@ -38,7 +38,8 @@ test('keyboard navigation reports slow routes, keeps live activity and filters p
     await route.fulfill({ json: items.slice(1) });
   });
   await page.goto('/?token=dev-token');
-  const link = page.getByRole('link', { name: '动态', exact: true });
+  await page.locator('.mobile-more summary').click();
+  const link = page.getByRole('link', { name: '家庭动态', exact: true });
   await link.focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.route-progress')).toBeVisible();
@@ -53,12 +54,12 @@ test('keyboard navigation reports slow routes, keeps live activity and filters p
   history.release();
   await expect(main.locator('.entry-item')).toHaveCount(6);
   await expect(main.locator('.entry-item').first()).toContainText('桌沿灯带');
-  await expect(main.getByRole('button', { name: '刷新家庭动态' })).toBeEnabled();
+  await expect(main.locator('.loading-rows')).toHaveCount(0);
   if (process.env.HA_UI_PREVIEW) await page.screenshot({ path: 'screenshots/shell-activity.png', animations: 'disabled' });
   await main.getByRole('button', { name: /失败/ }).click();
   await expect(main.locator('.entry-item')).toHaveCount(1);
   await expect(main).toContainText('设备没有响应');
-  await main.getByRole('button', { name: '自动化与定时' }).click();
+  await main.getByRole('button', { name: '自动', exact: true }).click();
   await expect(main.locator('.entry-item')).toHaveCount(3);
 });
 
@@ -71,12 +72,15 @@ test('cancelled navigation cannot change title, short rail scrolls and reduced m
     await route.continue();
   });
   await page.goto('/?token=dev-token');
+  const more = page.locator('.mobile-more summary');
+  await more.click();
   await page.getByRole('link', { name: '环境与能源' }).click();
   await expect(page.locator('.route-progress')).toBeVisible();
   await expect(page.locator('.route-progress')).toHaveCSS('animation-name', 'none');
+  await more.click();
   const settings = page.getByRole('link', { name: '设置', exact: true });
   await settings.click();
-  await expect(settings).toBeInViewport();
+  await expect(more).toBeInViewport();
   await expect(page.locator('.route-progress')).toHaveCount(0);
   await expect(page).toHaveTitle('设置 · 家');
   const received = page.waitForResponse(response => response.url().includes('InsightsView.vue'));
@@ -84,6 +88,6 @@ test('cancelled navigation cannot change title, short rail scrolls and reduced m
   await received;
   await page.waitForLoadState('networkidle');
   await expect(page).toHaveTitle('设置 · 家');
-  await expect(settings).toHaveAttribute('data-active', 'true');
+  await expect(more).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#main-content')).toBeVisible();
 });

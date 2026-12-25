@@ -1,5 +1,5 @@
 import { createAgent } from '@ui-sdk/vue/agent';
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -75,9 +75,11 @@ describe('shared templates', () => {
     const agent = createAgent({ allow: step => !step.confirm });
     const wrapper = await render();
     try {
-      await wrapper.get('#template-filter').trigger('click');
-      await wrapper.get('input[type=number]').setValue('5');
-      await wrapper.get('form').trigger('submit');
+      await wrapper.get('.filter-row').trigger('click');
+      await flushPromises();
+      const form = new DOMWrapper(document.querySelector('form')!);
+      await form.get('input[type=number]').setValue('5');
+      await form.trigger('submit');
       await flushPromises();
       const action = { steps: [{ ref: '保存滤芯提醒？', action: 'press', args: ['确认保存'] }] };
       expect(agent.snapshot().map(item => item.label)).toContain(action.steps[0].ref);
@@ -86,7 +88,7 @@ describe('shared templates', () => {
       await flushPromises();
       document.querySelector<HTMLButtonElement>('[data-agent-confirm]')!.click();
       await flushPromises();
-      expect(wrapper.text()).toContain('请重新核对');
+      expect(form.text()).toContain('请重新核对');
       expect(write).not.toHaveBeenCalled();
     } finally { wrapper.unmount(); }
   });
@@ -95,17 +97,19 @@ describe('shared templates', () => {
     const write = vi.spyOn(http, 'setFilterReminder').mockRejectedValueOnce(new Error('稍后再试'));
     const wrapper = await render();
     try {
-      await wrapper.get('#template-filter').trigger('click');
-      await wrapper.get('input[type=number]').setValue('5');
-      await wrapper.get('form').trigger('submit');
+      await wrapper.get('.filter-row').trigger('click');
+      await flushPromises();
+      const form = new DOMWrapper(document.querySelector('form')!);
+      await form.get('input[type=number]').setValue('5');
+      await form.trigger('submit');
       await flushPromises();
       document.querySelector<HTMLButtonElement>('[data-agent-confirm]')!.click();
       await flushPromises();
       expect(write).toHaveBeenCalledWith('filter', 5, 10);
-      expect(wrapper.text()).toContain('稍后再试');
-      expect((wrapper.get('input[type=number]').element as HTMLInputElement).value).toBe('5');
+      expect(form.text()).toContain('稍后再试');
+      expect((form.get('input[type=number]').element as HTMLInputElement).value).toBe('5');
       useConnectionStore().usingCachedSnapshot = true;
-      await wrapper.get('form').trigger('submit');
+      await form.trigger('submit');
       await flushPromises();
       expect(document.querySelector('[role=alertdialog]')).toBeNull();
       expect(write).toHaveBeenCalledTimes(1);

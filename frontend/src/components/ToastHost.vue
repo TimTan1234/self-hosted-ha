@@ -1,11 +1,31 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { bindPersistentLayer } from '@ui-sdk/core';
+import { failureDetail } from '@/utils/actionResult';
+import { ref, watch, onMounted, onUnmounted } from 'vue';
 import { mdiAlertCircleOutline, mdiCheckCircleOutline, mdiChevronDown, mdiClose, mdiInformationOutline } from '@mdi/js';
+import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useUiStore } from '@/stores/ui';
 import MdiIcon from './MdiIcon.vue';
 
+const region = ref<HTMLElement>();
+let unbind: () => void;
+onMounted(() => {
+  const el = region.value!;
+  el.showPopover?.();
+  unbind = bindPersistentLayer(el);
+  window.addEventListener('pointerdown', placement, true);
+});
+onUnmounted(() => {
+  unbind();
+  window.removeEventListener('pointerdown', placement, true);
+});
+const bottom = ref(false);
+function placement(e: PointerEvent) {
+  if (!(e.target instanceof Element && e.target.closest('.toast-region'))) bottom.value = e.clientY < 160;
+}
 const ui = useUiStore();
+const connection = useConnectionStore();
 const devicesStore = useDevicesStore();
 const expanded = ref<Record<string, boolean>>({});
 
@@ -33,7 +53,7 @@ function dismissToast(id: string): void {
 
 function resolveDeviceName(alias: string | null): string {
   if (!alias) return '未知设备';
-  return devicesStore.byAlias[alias]?.name ?? alias;
+  return devicesStore.byAlias[alias]?.name ?? '未知设备';
 }
 
 function variantIcon(variant: string): string {
@@ -44,240 +64,89 @@ function variantIcon(variant: string): string {
 </script>
 
 <template>
-  <TransitionGroup tag="div" name="toast" class="toast-region">
-    <div
-      v-for="toast in ui.toasts"
-      :key="toast.id"
-      class="toast-card"
-      @mouseenter="ui.holdToast(toast.id, 'hover', true)"
-      @mouseleave="ui.holdToast(toast.id, 'hover', false)"
-      @focusin="ui.holdToast(toast.id, 'focus', true)"
-      @focusout="ui.holdToast(toast.id, 'focus', false)"
-      :data-variant="toast.variant"
-      :role="toast.variant === 'error' ? 'alert' : 'status'"
-      :aria-live="toast.variant === 'error' ? 'assertive' : 'polite'"
-    >
-      <div class="toast-main">
-        <MdiIcon class="toast-icon" :path="variantIcon(toast.variant)" :size="20" />
-        <p class="toast-title">{{ toast.title }}</p>
-        <button
-          v-if="toast.items?.length"
-          type="button"
-          class="toast-action-btn"
-          :aria-expanded="Boolean(expanded[toast.id])"
-          @click="toggleDetails(toast.id)"
-        >
-          <span>详情</span>
-          <MdiIcon
-            class="toast-chevron"
-            :data-expanded="Boolean(expanded[toast.id]) || undefined"
-            :path="mdiChevronDown"
-            :size="18"
-          />
-        </button>
-        <button
-          type="button"
-          class="toast-close-btn"
-          aria-label="关闭通知"
-          @click="dismissToast(toast.id)"
-        >
-          <MdiIcon :path="mdiClose" :size="18" />
-        </button>
+  <div ref="region" popover="manual" class="toast-region" v-show="!ui.screensaverActive" :class="{ bottom: bottom || (!ui.kioskMode && connection.status !== 'connected') }">
+    <TransitionGroup name="toast">
+      <div
+        v-for="toast in ui.toasts"
+        :key="toast.id"
+        class="toast-card glass-float"
+        @mouseenter="ui.holdToast(toast.id, 'hover', true)"
+        @mouseleave="ui.holdToast(toast.id, 'hover', false)"
+        @focusin="ui.holdToast(toast.id, 'focus', true)"
+        @focusout="ui.holdToast(toast.id, 'focus', false)"
+        :data-variant="toast.variant"
+        :role="toast.variant === 'error' ? 'alert' : 'status'"
+        :aria-live="toast.variant === 'error' ? 'assertive' : 'polite'"
+      >
+        <div class="toast-main">
+          <MdiIcon class="toast-icon" :path="variantIcon(toast.variant)" :size="20" />
+          <p class="toast-title">{{ toast.title }}</p>
+          <button
+            v-if="toast.items?.length"
+            type="button"
+            class="toast-action-btn"
+            :aria-expanded="Boolean(expanded[toast.id])"
+            @click="toggleDetails(toast.id)"
+          >
+            <span>详情</span>
+            <MdiIcon
+              class="toast-chevron"
+              :data-expanded="Boolean(expanded[toast.id]) || undefined"
+              :path="mdiChevronDown"
+              :size="18"
+            />
+          </button>
+          <button
+            type="button"
+            class="toast-close-btn"
+            aria-label="关闭通知"
+            @click="dismissToast(toast.id)"
+          >
+            <MdiIcon :path="mdiClose" :size="18" />
+          </button>
+        </div>
+        <ul v-if="toast.items?.length && expanded[toast.id]" class="toast-details">
+          <li v-for="(item, idx) in toast.items" :key="`${toast.id}-${idx}`">
+            <span class="toast-detail-alias">{{ resolveDeviceName(item.alias) }}</span>
+            <span class="toast-detail-msg">{{ item.superseded ? '已被后续操作替代' : failureDetail(item.error, devicesStore.byAlias, item.message) }}</span>
+          </li>
+        </ul>
       </div>
-      <ul v-if="toast.items?.length && expanded[toast.id]" class="toast-details">
-        <li v-for="(item, idx) in toast.items" :key="`${toast.id}-${idx}`">
-          <span class="toast-detail-alias">{{ resolveDeviceName(item.alias) }}</span>
-          <span class="toast-detail-msg">{{ item.superseded ? '已被后续操作替代' : item.message || item.error || '执行失败' }}</span>
-        </li>
-      </ul>
-    </div>
-  </TransitionGroup>
+    </TransitionGroup>
+  </div>
 </template>
 
 <style scoped>
 .toast-region {
-  position: fixed;
-  top: max(12px, env(safe-area-inset-top, 12px));
-  right: 12px;
-  left: 12px;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  padding: 6px 0 32px;
-  pointer-events: none;
+  overflow: visible; position: fixed; inset: max(12px, env(safe-area-inset-top)) 12px auto; z-index: 1700;
+  width: auto; height: fit-content; margin: 0; border: 0; background: none; color: inherit;
+  display: grid; justify-items: center; gap: 8px; pointer-events: none;
+  padding: 0;
 }
-
+body:has(.sheet[data-side="right"][data-open]) .toast-region { right: min(508px, 50vw); }
+.bottom { top: auto; bottom: calc(78px + max(20px, env(safe-area-inset-bottom))); }
+[data-kiosk="true"] .bottom { bottom: 140px; }
 .toast-card {
-  width: min(100%, 460px);
-  min-height: calc(var(--touch-min) + 2 * var(--space-2) + 2px);
-  flex-shrink: 0;
-  pointer-events: auto;
-  background: var(--color-surface-elevated);
-  border: 1px solid color-mix(in srgb, var(--color-accent) 42%, var(--color-border));
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-tile-active);
-  padding: var(--space-2) var(--space-3);
+  width: fit-content; max-width: 100%; pointer-events: auto; padding: 4px 4px 4px 16px;
+  border-radius: 26px; font-size: var(--text-sm);
 }
-
-.toast-card[data-variant='success'] {
-  border-color: color-mix(in srgb, var(--color-ok) 45%, var(--color-border));
-  background: color-mix(in srgb, var(--color-ok) 7%, var(--color-surface-elevated));
-}
-
-.toast-card[data-variant='warning'] {
-  border-color: color-mix(in srgb, var(--color-warn) 48%, var(--color-border));
-  background: color-mix(in srgb, var(--color-warn) 7%, var(--color-surface-elevated));
-}
-
-.toast-card[data-variant='error'] {
-  border-color: color-mix(in srgb, var(--color-danger) 50%, var(--color-border));
-  background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface-elevated));
-}
-
-.toast-main {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--touch-min);
-}
-
-.toast-icon {
-  flex-shrink: 0;
-  color: var(--color-accent-text);
-}
-
-.toast-card[data-variant='success'] .toast-icon {
-  color: var(--color-ok);
-}
-
-.toast-card[data-variant='warning'] .toast-icon {
-  color: var(--color-warn);
-}
-
-.toast-card[data-variant='error'] .toast-icon {
-  color: var(--color-danger);
-}
-
-.toast-title {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-
-.toast-chevron {
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-
-.toast-chevron[data-expanded] {
-  transform: rotate(180deg);
-}
-
-.toast-action-btn,
-.toast-close-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  padding: 0 var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-ink-muted);
-  font-size: var(--text-sm);
-  line-height: 1.2;
-}
-
-.toast-action-btn > span {
-  text-box: trim-both cap alphabetic;
-}
-
-.toast-action-btn:hover,
-.toast-close-btn:hover {
-  background: var(--color-surface-active);
-  color: var(--color-ink);
-}
-
-.toast-details {
-  margin-top: var(--space-2);
-  max-height: min(24dvh, 240px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.toast-details li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.toast-detail-alias {
-  font-weight: 600;
-  color: var(--color-ink);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.toast-detail-msg {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-
-.toast-leave-active { pointer-events: none; }
-.toast-move { transition: transform var(--duration-base) var(--ease-out); }
-
-.toast-enter-active {
-  transition:
-    opacity 180ms var(--ease-out),
-    transform 180ms var(--ease-out);
-}
-
-.toast-leave-active {
-  transition:
-    opacity var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
-}
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .toast-chevron {
-    transition: none;
-  }
-
-  .toast-enter-active {
-    transition: opacity 160ms var(--ease-out);
-  }
-
-  .toast-leave-active {
-    transition: opacity 120ms var(--ease-out);
-  }
-
-  .toast-enter-from,
-  .toast-leave-to {
-    transform: none;
-  }
+.toast-main, button { display: flex; align-items: center; gap: 8px; }
+button { background: none; border: 0; border-radius: var(--radius-pill); flex: none; min-width: var(--touch-min); justify-content: center; }
+.toast-title { overflow-wrap: anywhere; }
+[data-variant="error"] .toast-icon { color: var(--color-danger); }
+[data-variant="warning"] .toast-icon { color: var(--color-warn); }
+[data-variant="success"] .toast-icon { color: var(--color-ok); }
+.toast-details { max-height: 40dvh; overflow: auto; padding: 8px 16px 12px 0; overflow-wrap: anywhere; }
+.toast-details li { display: flex; gap: 10px; padding-block: 4px; }
+.toast-detail-msg { color: var(--ink-muted-float); }
+.toast-chevron[data-expanded] { rotate: 180deg; }
+.toast-enter-active, .toast-leave-active { transition: opacity var(--duration-base) var(--ease-out); }
+.toast-enter-from, .toast-leave-to { opacity: 0; }
+@media (width < 960px) {
+  html:not([data-kiosk="true"]) .toast-region { inset-inline: 14px; padding: 0; }
+  html:not([data-kiosk="true"]) .toast-region:not(.bottom) { top: calc(env(safe-area-inset-top) + 48px); }
+  html:not([data-kiosk="true"]) .toast-card { width: 100%; }
+  html:not([data-kiosk="true"]) .toast-main { min-height: 52px; }
+  html:not([data-kiosk="true"]) .toast-title { flex: 1; }
 }
 </style>

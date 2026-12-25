@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
 import { Slider } from '@ui-sdk/vue/slider';
 import { clearToken, setToken } from '@/api/auth';
-import { mdiAirPurifier, mdiAirPurifierOff } from '@mdi/js';
+import { mdiAirPurifier, mdiAirPurifierOff, mdiFan } from '@mdi/js';
 import type {
   ClimateDevice,
   CoverDevice,
@@ -13,7 +13,7 @@ import type {
   SensorDevice,
   SwitchDevice,
 } from '@/api/types';
-import TickSlider from '@/components/controls/TickSlider.vue';
+import ValueSlider from '@/components/controls/ValueSlider.vue';
 import ClimateDetailPanel from '@/components/details/ClimateDetailPanel.vue';
 import CoverDetailPanel from '@/components/details/CoverDetailPanel.vue';
 import FanDetailPanel from '@/components/details/FanDetailPanel.vue';
@@ -21,7 +21,7 @@ import LightDetailPanel from '@/components/details/LightDetailPanel.vue';
 import SensorDetailPanel from '@/components/details/SensorDetailPanel.vue';
 import SwitchDetailPanel from '@/components/details/SwitchDetailPanel.vue';
 import { useDevicesStore } from '@/stores/devices';
-import { isAirPurifierDevice, resolveDeviceIcon } from '@/utils/deviceMeta';
+import { formatPresetMode, isAirPurifierDevice, resolveDeviceIcon } from '@/utils/deviceMeta';
 
 describe('Detail panels capability rendering', () => {
   beforeEach(() => {
@@ -58,8 +58,8 @@ describe('Detail panels capability rendering', () => {
     const w = mount(LightDetailPanel, {
       props: { device: dimOnlyLight, offline: false },
     });
-    expect(w.text()).toContain('亮度调节');
-    expect(w.text()).not.toContain('色温');
+    expect(w.get('input[aria-label="亮度调节"]').attributes('aria-valuetext')).toBe('45%');
+    expect(w.find('[aria-label="色温"]').exists()).toBe(false);
     expect(w.text()).toContain('45%');
   });
 
@@ -74,9 +74,45 @@ describe('Detail panels capability rendering', () => {
     const send = vi.spyOn(useDevicesStore(), 'dispatchAction');
     const w = mount(LightDetailPanel, { props: { device, offline: false } });
     await flushPromises();
-    expect(w.findAll('.slider-val').map(n => n.text())).toContain('4016K');
-    expect(w.text()).toContain('色温 4016K');
+    const temperature = w.get('input[aria-label="色温"]');
+    expect(temperature.attributes('aria-valuetext')).toBe('4016K');
+    expect((temperature.element as HTMLInputElement).value).toBe('4016');
     expect(send).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('previews dimming and temperature, then drops lamp colors when offline', async () => {
+    const device: LightDevice = {
+      alias: 'r.ceiling_light', name: '吸顶灯', room: 'r', type: 'light', favorite: true,
+      icon: null, options: {}, actions: ['turn_on', 'turn_off', 'set_brightness', 'set_color_temp'],
+      available: true, last_changed: null, pending: false, on: true, brightness: 72,
+      color_temp_k: 3500, rgb: null, min_color_temp_k: 2500, max_color_temp_k: 6500,
+      color_modes: ['color_temp', 'rgb'],
+    };
+    const send = vi.spyOn(useDevicesStore(), 'dispatchAction').mockResolvedValue({ accepted: true, requestId: 'test' });
+    const w = mount(LightDetailPanel, { props: { device, offline: false } });
+    const [brightness, temperature] = w.findAllComponents(Slider);
+    brightness!.vm.$emit('valueChange', 38);
+    await flushPromises();
+    expect(w.get('.detail-value').text()).toBe('38%');
+    brightness!.vm.$emit('valueCommit', 38);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenLastCalledWith(device.alias, 'set_brightness', { brightness: 38 });
+    temperature!.vm.$emit('valueChange', 4000);
+    await flushPromises();
+    expect(w.get('.detail-value').text()).toBe('4000K');
+    temperature!.vm.$emit('valueCommit', 4000);
+    await flushPromises();
+    expect(w.get('.detail-value').text()).toBe('72%');
+    expect(send).toHaveBeenCalledTimes(2);
+    await w.get('input[type=color]').setValue('#ff0000');
+    expect(w.text()).toContain('应用');
+    expect(w.attributes('style')).toContain('rgb(255, 0, 0)');
+    await w.setProps({ offline: true });
+    expect(w.text()).not.toContain('应用');
+    expect(w.attributes('style') ?? '').not.toContain('--c:');
+    expect(w.findAll(':is(button,input):enabled')).toHaveLength(0);
+    expect(send).toHaveBeenCalledTimes(2);
     w.unmount();
   });
 
@@ -89,17 +125,20 @@ describe('Detail panels capability rendering', () => {
       max_color_temp_k: null, color_modes: ['rgb'],
     };
     const send = vi.spyOn(useDevicesStore(), 'dispatchAction');
-    const w = mount(LightDetailPanel, { props: { device, offline: false } });
+    const w = mount(LightDetailPanel, { attachTo: document.body, props: { device, offline: false } });
     const picker = w.get('input[type=color]');
+    await picker.setValue('#112233');
+    await w.get('.detail-pills button').trigger('click');
+    expect(document.activeElement).toBe(picker.element);
     await picker.setValue('#ff0000');
     expect(w.text()).toContain('颜色预览');
     await w.setProps({ offline: true });
-    expect(w.find('.draft-actions').exists()).toBe(false);
+    expect(w.find('.detail-pills').exists()).toBe(false);
     await w.setProps({ offline: false });
     await picker.setValue('#00ff00');
     expect(w.text()).toContain('颜色预览');
     await w.setProps({ device: { ...device, alias: 'r.other' } });
-    expect(w.find('.draft-actions').exists()).toBe(false);
+    expect(w.find('.detail-pills').exists()).toBe(false);
     expect(send).not.toHaveBeenCalled();
     w.unmount();
   });
@@ -111,25 +150,29 @@ describe('Detail panels capability rendering', () => {
       last_changed: null, pending: false, unit: 'kWh', value: 42, device_class: 'energy',
     };
     const w = mount(SensorDetailPanel, { props: { device, offline: true } });
-    expect(w.text()).toContain('暂无实时读数');
+    expect(w.text()).toContain('离线');
     expect(w.text()).not.toContain('42');
     expect(w.findComponent({ name: 'AsyncComponentWrapper' }).exists()).toBe(false);
     w.unmount();
   });
 
   it('fine tuning respects the lamp limits and never sends while disabled', async () => {
-    const w = mount(TickSlider, { props: {
-      label: '色温', min: 2200, max: 6535, modelValue: 6500, displayValue: '6500K', fineStep: 100,
+    const w = mount(ValueSlider, { props: {
+      label: '色温', min: 2200, max: 6535, modelValue: 6500, unit: 'K', step: 5,
     } });
-    const plus = w.get('[aria-label="提高色温"]');
-    const minus = w.get('[aria-label="降低色温"]');
-    await plus.trigger('click');
+    const input = w.get('input[type=range]');
+    await input.trigger('keydown', { key: 'End' });
+    await input.trigger('keyup', { key: 'End' });
     await w.setProps({ modelValue: 6535 });
-    expect(plus.attributes('disabled')).toBeDefined();
+    expect(input.attributes('max')).toBe('6535');
+    await input.trigger('keydown', { key: 'ArrowUp' });
+    expect((input.element as HTMLInputElement).value).toBe('6535');
     await w.setProps({ modelValue: 2250 });
-    await minus.trigger('click');
+    await input.trigger('keydown', { key: 'Home' });
+    await input.trigger('keyup', { key: 'Home' });
+    await vi.waitFor(() => expect(w.emitted('send')).toHaveLength(2));
     await w.setProps({ disabled: true });
-    await plus.trigger('click');
+    await input.trigger('keydown', { key: 'ArrowUp' });
     expect(w.emitted('send')).toEqual([[6535], [2200]]);
     w.unmount();
   });
@@ -155,11 +198,43 @@ describe('Detail panels capability rendering', () => {
     const w = mount(CoverDetailPanel, {
       props: { device: basicCover, offline: false },
     });
-    expect(w.text()).not.toContain('开合度调节');
-    expect(w.findAll('.cover-btn').map((b) => b.text())).toEqual(['打开', '停止', '关闭']);
+    expect(w.find('[role=slider]').exists()).toBe(false);
+    expect(w.findAll('.detail-pills button').map((b) => b.text())).toEqual(['打开', '停止', '关闭']);
   });
 
-  it('ClimateDetailPanel uses heat_cool dual-thumb slider and custom options.temp_range', () => {
+  it('converts curtain edge displacement and commits once per drag or key sequence', async () => {
+    const device: CoverDevice = {
+      alias: 'c.main', name: '卷帘', room: 'r1', type: 'cover', favorite: false, icon: null,
+      options: {}, actions: ['set_position'], available: true, last_changed: null,
+      pending: false, position: 50, moving: false, state: 'open',
+    };
+    const send = vi.spyOn(useDevicesStore(), 'dispatchAction').mockResolvedValue({ accepted: true, requestId: 'test' });
+    const w = mount(CoverDetailPanel, { props: { device, offline: false } });
+    const slider = w.get('[role=slider]');
+    slider.element.setPointerCapture = vi.fn();
+    vi.spyOn(slider.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 352));
+    await slider.trigger('pointerdown', { pointerId: 1, button: 0, clientX: 87 });
+    await slider.trigger('pointermove', { pointerId: 1, clientX: 24 });
+    expect(w.get('.detail-value').text()).toBe('100%');
+    expect(send).not.toHaveBeenCalled();
+    await slider.trigger('pointerup', { pointerId: 1, clientX: 24 });
+    await slider.trigger('lostpointercapture');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(device.alias, 'set_position', { position: 100 });
+    await slider.trigger('keydown', { key: 'ArrowLeft' });
+    await slider.trigger('keydown', { key: 'ArrowLeft' });
+    expect(send).toHaveBeenCalledTimes(1);
+    await slider.trigger('keyup', { key: 'ArrowLeft' });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith(device.alias, 'set_position', { position: 40 });
+  });
+
+  it('translates known preset modes case insensitively and preserves unknown names', () => {
+    expect(['AUTO', 'Silent', 'quiet', 'natural', 'Nature', 'Turbo', 'Eco', 'MyMode'].map(formatPresetMode))
+      .toEqual(['自动', '静音', '静音', '自然风', '自然风', '强力', '节能', 'MyMode']);
+  });
+
+  it('ClimateDetailPanel uses heat_cool dual-thumb slider and custom options.temp_range', async () => {
     const hcClimate: ClimateDevice = {
       alias: 'ac.hc',
       name: '新风空调',
@@ -188,10 +263,15 @@ describe('Detail panels capability rendering', () => {
     const w = mount(ClimateDetailPanel, {
       props: { device: hcClimate, offline: false },
     });
-    expect(w.text()).toContain('20–24°');
-    expect(w.text()).toContain('舒适温度区间');
+    expect(w.text()).toContain('20 – 24°');
+    expect(w.getComponent(ValueSlider).props('label')).toBe('舒适温度区间');
     expect(w.findAll('[data-slot="slider-thumb"]')).toHaveLength(2);
     expect(w.text()).toContain('冷暖');
+    await w.setProps({ device: { ...hcClimate, mode: 'cool' } });
+    expect(w.find('.cool').exists()).toBe(true);
+    await w.setProps({ offline: true });
+    expect(w.find('.cool, .warm').exists()).toBe(false);
+    expect(w.find('button:enabled').exists()).toBe(false);
   });
 
   it('FanDetailPanel only mounts controls listed in actions', () => {
@@ -219,9 +299,9 @@ describe('Detail panels capability rendering', () => {
     const w = mount(FanDetailPanel, {
       props: { device: fan, offline: false },
     });
-    expect(w.text()).toContain('风速档位');
-    expect(w.text()).toContain('左右摇头');
-    expect(w.text()).not.toContain('送风方向');
+    expect(w.getComponent(ValueSlider).props('label')).toBe('风速档位');
+    expect(w.get('[aria-label=摇头]').attributes('aria-pressed')).toBe('false');
+    expect(w.find('[aria-label=反转]').exists()).toBe(false);
   });
 
   it('SensorDetailPanel shows explicit failure UI with retry when history API fails', async () => {
@@ -250,12 +330,12 @@ describe('Detail panels capability rendering', () => {
     await flushPromises();
     await vi.waitFor(
       () => {
-        expect(w.text()).toContain('加载历史趋势失败');
-        expect(w.text()).toContain('重新加载');
+        expect(w.text()).toContain('历史数据加载失败');
+        expect(w.text()).toContain('重试');
       },
       { timeout: 2000 },
     );
-    expect(w.text()).toContain('15.6°C');
+    expect(w.text()).toContain('15.6°');
     clearToken();
   });
 
@@ -297,22 +377,22 @@ describe('Detail panels capability rendering', () => {
       },
       { timeout: 2000 },
     );
-    expect(w.text()).toContain('22.4°C');
+    expect(w.text()).toContain('22.4°');
     clearToken();
   });
 
-  it('TickSlider always emits dragEnd on return-to-start pointerup, window blur, and unmount', async () => {
+  it('ValueSlider always emits dragEnd on return-to-start pointerup, window blur, and unmount', async () => {
     const onDragStart = vi.fn();
     const onDragEnd = vi.fn();
     const onSend = vi.fn();
 
     const Host = defineComponent({
-      components: { TickSlider },
+      components: { ValueSlider },
       setup() {
         return { onDragStart, onDragEnd, onSend };
       },
       template:
-        '<TickSlider :model-value="50" label="亮度" display-value="50%" :min="0" :max="100" @drag-start="onDragStart" @drag-end="onDragEnd" @send="onSend" />',
+        '<ValueSlider :model-value="50" label="亮度" unit="%" :min="0" :max="100" @drag-start="onDragStart" @drag-end="onDragEnd" @send="onSend" />',
     });
 
     const w = mount(Host);
@@ -342,7 +422,7 @@ describe('Detail panels capability rendering', () => {
     expect(onDragEnd).toHaveBeenCalledTimes(3);
   });
 
-  it('detects air purifier switches & fans, resolves icons, and mounts AirPurifierStage', () => {
+  it('detects air purifier switches & fans, resolves icons, and renders purifier icons', () => {
     const purifierSwitch: SwitchDevice = {
       alias: 'living_room.purifier_sw',
       name: 'Xiaomi Smart Air Purifier 4 Compact Air Purifier Switch Status',
@@ -399,22 +479,22 @@ describe('Detail panels capability rendering', () => {
     const swPurifierPanel = mount(SwitchDetailPanel, {
       props: { device: purifierSwitch, offline: true },
     });
-    expect(swPurifierPanel.find('.hw-stage-purifier').exists()).toBe(true);
-    expect(swPurifierPanel.text()).toContain('空气净化器 · 离线');
-    expect(swPurifierPanel.text()).toContain('开启净化器');
+    expect(swPurifierPanel.get('path').attributes('d')).toBe(mdiAirPurifier);
+    expect(swPurifierPanel.text()).toContain('离线');
+    expect(swPurifierPanel.get('[role=switch]').attributes('aria-checked')).toBe('false');
 
     const swNormalPanel = mount(SwitchDetailPanel, {
       props: { device: normalSwitch, offline: false },
     });
-    expect(swNormalPanel.find('.hw-stage-purifier').exists()).toBe(false);
-    expect(swNormalPanel.find('.switch-stage').exists()).toBe(true);
+    expect(swNormalPanel.get('path').attributes('d')).not.toBe(mdiAirPurifier);
+    expect(swNormalPanel.find('.big-switch').exists()).toBe(true);
 
     const fanPurifierPanel = mount(FanDetailPanel, {
       props: { device: purifierFan, offline: false },
     });
-    expect(fanPurifierPanel.find('.hw-stage-purifier').exists()).toBe(true);
-    expect(fanPurifierPanel.find('.hw-stage-fan').exists()).toBe(false);
-    expect(fanPurifierPanel.text()).toContain('空气净化器 · 净化中 · 60%');
+    expect(fanPurifierPanel.get('path').attributes('d')).toBe(mdiAirPurifier);
+    expect(fanPurifierPanel.get('path').attributes('d')).not.toBe(mdiFan);
+    expect(fanPurifierPanel.text()).toContain('60%');
   });
 
   it('FanDetailPanel maps 3-speed percentage_step (100/3) to integer step index and reaches 100%', () => {
@@ -446,16 +526,16 @@ describe('Detail panels capability rendering', () => {
     const w = mount(FanDetailPanel, {
       props: { device: fan3, offline: false },
     });
-    const tickSlider = w.findComponent(TickSlider);
-    expect(tickSlider.props('min')).toBe(0);
-    expect(tickSlider.props('max')).toBe(3);
-    expect(tickSlider.props('step')).toBe(1);
-    expect(tickSlider.props('modelValue')).toBe(3);
+    const valueSlider = w.findComponent(ValueSlider);
+    expect(valueSlider.props('min')).toBe(0);
+    expect(valueSlider.props('max')).toBe(3);
+    expect(valueSlider.props('step')).toBe(1);
+    expect(valueSlider.props('modelValue')).toBe(3);
     expect(w.text()).toContain('100%');
 
-    tickSlider.vm.$emit('send', 2);
+    valueSlider.vm.$emit('send', 2);
     expect(sender).toHaveBeenCalledWith(fan3.alias, 'set_percentage', { percentage: 66 });
-    tickSlider.vm.$emit('send', 3);
+    valueSlider.vm.$emit('send', 3);
     expect(sender).toHaveBeenLastCalledWith(fan3.alias, 'set_percentage', { percentage: 100 });
   });
 });

@@ -40,9 +40,21 @@ describe('deleted scenes in activity', () => {
     ];
     const wrapper = mount(ActivityView);
     await flushPromises();
-    expect(wrapper.text()).toContain('执行场景 · BU测试');
-    expect(wrapper.text()).toContain('删除场景 · BU测试');
+    expect(wrapper.get('.entry-item').text()).toContain('BU测试');
+    expect(wrapper.text()).toContain('删除场景 BU测试');
     expect(wrapper.text()).not.toContain('bu_test');
+    wrapper.unmount();
+  });
+
+  it('shows a single line for an old partial scene run without a failure list', () => {
+    useActivityStore().items = [entry({
+      ok: false, action: 'gaming_room_off', message: "scene '离开游戏室' run (8/9 ok)",
+    })];
+    const wrapper = mount(ActivityView);
+    const row = wrapper.get('.entry-item');
+    expect(row.text()).toContain('离开游戏室 1 项未完成');
+    expect(row.find('.list-error').exists()).toBe(false);
+    expect(row.text()).not.toContain('8/9');
     wrapper.unmount();
   });
 

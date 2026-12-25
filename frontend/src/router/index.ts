@@ -73,18 +73,10 @@ const routes: RouteRecordRaw[] = [
     path: '/discovery',
     name: 'discovery',
     component: () => import('@/views/DiscoveryView.vue'),
-    meta: { nav: 'settings', hideTabbar: true, title: '新设备发现 · 家' },
+    meta: { nav: 'settings', hideTabbar: true, title: '添加设备 · 家' },
   },
 ];
 
-if (import.meta.env.DEV) {
-  routes.push({
-    path: '/__gallery',
-    name: 'dev-gallery',
-    component: () => import('@/views/DevGalleryView.vue'),
-    meta: { public: true, hideChrome: true, title: '组件展示廊 · M2' },
-  });
-}
 
 routes.push({
   path: '/:pathMatch(.*)*',

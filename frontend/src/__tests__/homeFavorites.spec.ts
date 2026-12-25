@@ -74,6 +74,26 @@ describe('local home favorites', () => {
     expect(localStorage.getItem(HOME_FAVORITES_KEY)).toBeNull();
   });
 
+  it('keeps focus in the source list, then falls back to search', async () => {
+    const wrapper = mount(FavoritesEditorDialog, {
+      attachTo: document.body,
+      props: { open: true, sharedOrder: ['a', 'c'], localOrder: null, saveLocalOrder: vi.fn() },
+    });
+    try {
+      await flushPromises();
+      const click = async (label: string) => {
+        document.querySelector<HTMLButtonElement>('[aria-label="' + label + '"]')!.click();
+        await flushPromises();
+      };
+      await click('移出常用 a');
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('移出常用 c');
+      await click('移出常用 c');
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('搜索设备或房间');
+      await click('添加 a');
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^添加 /);
+    } finally { wrapper.unmount(); }
+  });
+
   it('exposes a named scope and keeps the editor open on browser storage failure', async () => {
     const favorites = scope.run(useHomeFavorites)!;
     const wrapper = mount(FavoritesEditorDialog, {
@@ -84,15 +104,15 @@ describe('local home favorites', () => {
     try {
       await flushPromises();
       const labels = agent.snapshot().map(item => item.label);
-      expect(labels).toContain('编辑常用设备');
+      expect(labels).toContain('常用设备');
       expect(labels).toContain('常用设备范围');
       vi.stubGlobal('localStorage', {
         getItem: localStorage.getItem.bind(localStorage),
         setItem: () => { throw new Error('quota'); },
       });
-      (document.querySelector('.fav-actions .primary-btn') as HTMLButtonElement).click();
+      (document.querySelector('.sheet-footer button') as HTMLButtonElement).click();
       await flushPromises();
-      expect(document.querySelector('.fav-error')?.textContent).toContain('存储权限');
+      expect(document.querySelector('.sheet-footer [role=alert]')?.textContent).toContain('存储权限');
       expect(wrapper.emitted('update:open')).toBeUndefined();
       expect(favorites.localOrder.value).toBeNull();
     } finally { wrapper.unmount(); }

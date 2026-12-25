@@ -121,9 +121,9 @@ describe('§13.18 wireless button (event device) & event scene triggers', () => 
     devicesStore.applySnapshot({ [btn.alias]: btn });
 
     const wrapper = mount(DeviceTile, { props: { device: btn, context: 'room' } });
-    expect(wrapper.text()).toContain('尚未按过');
+    expect(wrapper.get('.tile-open-btn').attributes('aria-label')).toContain('尚未按过');
     expect(wrapper.find('.tile-power-btn').exists()).toBe(false);
-    expect(wrapper.find('.tile').attributes('data-on')).toBe('false');
+    expect(wrapper.find('.tile').attributes('data-on')).toBeUndefined();
 
     const pressed = makeEventButton({
       last_event: 'Double Click',
@@ -132,12 +132,12 @@ describe('§13.18 wireless button (event device) & event scene triggers', () => 
     await wrapper.setProps({ device: pressed });
     await nextTick();
 
-    expect(wrapper.text()).toContain('上次：双击');
+    expect(wrapper.get('.tile-open-btn').attributes('aria-label')).toContain('上次：双击');
     expect(wrapper.find('.tile').attributes('data-on')).toBe('true');
 
     vi.advanceTimersByTime(1050);
     await nextTick();
-    expect(wrapper.find('.tile').attributes('data-on')).toBe('false');
+    expect(wrapper.find('.tile').attributes('data-on')).toBeUndefined();
     wrapper.unmount();
   });
 

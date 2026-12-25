@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { ActionResult } from '@/api/types';
-import { type LightFixture, normalizeLightFixture } from '@/utils/lightFixture';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error';
@@ -16,37 +15,6 @@ export interface ToastItem {
 
 export const THEME_STORAGE_KEY = 'ha_theme';
 export const CHARGER_CONSOLE_URL_KEY = 'ha_charger_console_url';
-export const LIGHT_FIXTURES_STORAGE_KEY = 'ha_light_fixtures';
-
-function readStoredLightFixtures(): Record<string, LightFixture> {
-  try {
-    const raw = window.localStorage.getItem(LIGHT_FIXTURES_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: Record<string, LightFixture> = {};
-    for (const [alias, val] of Object.entries(parsed)) {
-      const normalized = normalizeLightFixture(val);
-      if (alias && normalized) out[alias] = normalized;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function saveStoredLightFixtures(map: Record<string, LightFixture>): void {
-  try {
-    if (Object.keys(map).length === 0) {
-      window.localStorage.removeItem(LIGHT_FIXTURES_STORAGE_KEY);
-    } else {
-      window.localStorage.setItem(LIGHT_FIXTURES_STORAGE_KEY, JSON.stringify(map));
-    }
-  } catch {
-    // Ignore storage access failure
-  }
-}
-
 export function sanitizeHttpUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -114,15 +82,14 @@ export function syncThemeColorMeta(): void {
   const root = document.documentElement;
   const themeAttr = root.dataset.theme;
   const night = root.dataset.circadian === 'night';
-  const wide = window.matchMedia?.('(min-width: 960px)').matches;
-  const darkHex = night ? '#10171d' : wide ? '#161c21' : '#151311';
-  const lightHex = night ? '#EAE3D5' : wide ? '#f1f4f6' : '#F3EFE7';
+  const darkHex = night ? '#060708' : '#0A0B0D';
+  const lightHex = night ? '#DFE2E7' : '#EEF0F3';
   const lightMeta = document.querySelector('meta[name="theme-color"][media*="light"]');
   const darkMeta = document.querySelector('meta[name="theme-color"][media*="dark"]');
 
   if (night && root.dataset.kiosk === 'true') {
-    lightMeta?.setAttribute('content', '#0d1217');
-    darkMeta?.setAttribute('content', '#0d1217');
+    lightMeta?.setAttribute('content', darkHex);
+    darkMeta?.setAttribute('content', darkHex);
   } else if (themeAttr === 'light') {
     lightMeta?.setAttribute('content', lightHex);
     darkMeta?.setAttribute('content', lightHex);
@@ -168,18 +135,25 @@ export function applyKioskToDom(active: boolean): void {
 let toastSeq = 0;
 
 export const useUiStore = defineStore('ui', () => {
+  const spatial = ref(true);
+  try { spatial.value = localStorage.getItem('ha_view') !== 'cards'; } catch { /* Storage is optional. */ }
+  function selectView(value: boolean) {
+    spatial.value = value;
+    try { localStorage.setItem('ha_view', value ? '3d' : 'cards'); } catch { /* Session only. */ }
+  }
   const theme = ref<ThemePreference>(readStoredTheme());
   const systemPrefersDark = ref(false);
   const isDarkActive = computed(() => theme.value === 'dark' || (theme.value === 'system' && systemPrefersDark.value));
   const nightOverride = ref<boolean | null>(null);
   const isNight = ref<boolean>(isNightHour());
+  const favoritesOpen = ref(false);
   const kioskMode = ref(false);
+  const displayDark = computed(() => isDarkActive.value || (kioskMode.value && isNight.value));
   const kioskRoom = ref<string | null>(null);
   const screensaverActive = ref(false);
   const toasts = ref<ToastItem[]>([]);
   const tokenName = ref<string | null>(null);
   const chargerConsoleUrl = ref<string>(readStoredChargerConsoleUrl());
-  const lightFixtures = ref<Record<string, LightFixture>>(readStoredLightFixtures());
   const pwaNeedRefresh = ref(false);
   const pwaUpdateHandler = ref<(() => Promise<void> | void) | null>(null);
 
@@ -241,22 +215,6 @@ export const useUiStore = defineStore('ui', () => {
     chargerConsoleUrl.value = safe;
     saveStoredChargerConsoleUrl(safe);
     return true;
-  }
-
-  function getLightFixtureOverride(alias: string): LightFixture | null {
-    return lightFixtures.value[alias] ?? null;
-  }
-
-  function setLightFixtureOverride(alias: string, fixture: LightFixture | null): void {
-    if (!alias) return;
-    const next = { ...lightFixtures.value };
-    if (fixture === null) {
-      delete next[alias];
-    } else {
-      next[alias] = fixture;
-    }
-    lightFixtures.value = next;
-    saveStoredLightFixtures(next);
   }
 
   function extractTokenNameFromSource(source: string): void {
@@ -382,17 +340,17 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    theme,
-    isDarkActive,
+    theme, spatial, selectView,
+    isDarkActive, displayDark,
     isNight,
     nightOverride,
+    favoritesOpen,
     kioskMode,
     kioskRoom,
     screensaverActive,
     toasts,
     tokenName,
     chargerConsoleUrl,
-    lightFixtures,
     pwaNeedRefresh,
     setTheme,
     toggleTheme,
@@ -401,8 +359,6 @@ export const useUiStore = defineStore('ui', () => {
     setKiosk,
     setTokenName,
     setChargerConsoleUrl,
-    getLightFixtureOverride,
-    setLightFixtureOverride,
     extractTokenNameFromSource,
     pushToast,
     dismissToast,

@@ -9,33 +9,21 @@ const assistant = useAssistantStore();
 </script>
 
 <template>
-  <div v-if="assistant.wakeEnabled && assistant.wakeConfigured && !assistant.liveActive" class="wake-indicator">
-    <MdiIcon :path="assistant.wakeListening ? mdiMicrophoneOutline : mdiMicrophoneOff" :size="18" />
-    <span role="status">{{ assistant.wakeLabel }}</span>
-    <Button v-if="!screensaver" class="stop-wake" aria-label="关闭本机唤醒词" @click="assistant.setWakeEnabled(false)">
-      关闭
+  <template v-if="assistant.wakeEnabled && assistant.wakeConfigured && !assistant.liveActive">
+    <span v-if="screensaver" class="wake-indicator" role="status"><MdiIcon :path="mdiMicrophoneOutline" :size="24"/><span class="sr-only">{{ assistant.wakeLabel }}</span></span>
+    <Button v-else class="wake-indicator glass" :data-listening="assistant.wakeListening || undefined"
+      :aria-label="assistant.wakeLabel + '，关闭本机唤醒词'" :title="assistant.wakeLabel"
+      @click="assistant.setWakeEnabled(false)">
+      <MdiIcon :path="assistant.wakeListening ? mdiMicrophoneOutline : mdiMicrophoneOff" :size="22" />
+      <span class="sr-only" role="status">{{ assistant.wakeLabel }}</span>
     </Button>
-  </div>
+  </template>
 </template>
 
 <style scoped>
-.wake-indicator {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  background: var(--color-accent-soft);
-  color: var(--color-ink);
-  padding-inline: 12px;
-  font-size: var(--text-sm);
+button.wake-indicator {
+  display: grid; place-items: center; flex: none; width: var(--touch-min); height: var(--touch-min);
+  border: 0; border-radius: 50%; color: var(--color-ink-muted);
 }
-.stop-wake {
-  flex: none;
-  min-width: var(--touch-min);
-  min-height: var(--touch-min);
-  background: transparent;
-  color: var(--color-accent-text);
-  border: 0;
-  font-weight: 600;
-}
+.wake-indicator[data-listening] { background: var(--color-warn); color: var(--color-accent-ink); }
 </style>

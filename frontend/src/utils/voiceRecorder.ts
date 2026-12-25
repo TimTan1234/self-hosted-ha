@@ -77,7 +77,7 @@ export function checkVoiceSupport(
   if (!hasMediaDevices || !hasMediaRecorder) {
     return {
       ok: false,
-      reason: '当前浏览器不支持麦克风录音，请改用文字输入',
+      reason: '这个浏览器不能录音，请打字。',
     };
   }
 
@@ -88,16 +88,16 @@ export function classifyMicError(err: unknown): string {
   if (err && typeof err === 'object') {
     const name = (err as { name?: unknown }).name;
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-      return '麦克风权限被拒绝，请在浏览器地址栏允许访问麦克风';
+      return '没有麦克风权限，请在浏览器设置里允许。';
     }
     if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-      return '未检测到可用麦克风设备，请检查硬件连接';
+      return '没有找到麦克风。';
     }
     if (name === 'NotReadableError' || name === 'TrackStartError') {
-      return '麦克风正被其他应用占用，请关闭后重试';
+      return '麦克风被其他应用占用。';
     }
   }
-  return '无法启动麦克风录音，请检查权限或使用文字输入';
+  return '麦克风打不开，请打字。';
 }
 
 export function formatRecordDuration(ms: number): string {

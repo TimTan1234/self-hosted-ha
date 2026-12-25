@@ -1,158 +1,179 @@
 <script setup lang="ts">
-import { computed, provide } from 'vue';
-import type {
-  BinarySensorDevice,
-  ClimateDevice,
-  CoverDevice,
-  Device,
-  EVChargerDevice,
-  EventDevice,
-  FanDevice,
-  LightDevice,
-  MediaPlayerDevice,
-  SensorDevice,
-  SwitchDevice,
-  VehicleDevice,
-} from '@/api/types';
+import { computed, toRef, ref, watch, onUnmounted } from 'vue';
+import type { Device } from '@/api/types';
+import MdiIcon from '@/components/MdiIcon.vue';
 import { useDevicesStore } from '@/stores/devices';
-import { formatChildSummaryBadges, TILE_CHILD_SUMMARY_KEY } from '@/utils/deviceGroups';
-import BinarySensorTile from './BinarySensorTile.vue';
-import ClimateTile from './ClimateTile.vue';
-import CoverTile from './CoverTile.vue';
-import EVChargerTile from './EVChargerTile.vue';
-import EventTile from './EventTile.vue';
-import FanTile from './FanTile.vue';
-import GenericDeviceTile from './GenericDeviceTile.vue';
-import LightTile from './LightTile.vue';
-import MediaPlayerTile from './MediaPlayerTile.vue';
-import SensorTile from './SensorTile.vue';
-import SwitchTile from './SwitchTile.vue';
-import VehicleTile from './VehicleTile.vue';
+import { useRoomsStore } from '@/stores/rooms';
+import { formatChildSummaryBadges } from '@/utils/deviceGroups';
+import { effectiveDisplayType, isControllableActive } from '@/utils/deviceMeta';
+import { playback } from '@/utils/media';
+import { rgbStr } from '@/utils/colorTemp';
+import { lampColor, lampContrast, tileIcon, tileLevel, tileStatus, tileValue } from './tileState';
+import { useTileDrag } from './useTileDrag';
 
-const props = withDefaults(
-  defineProps<{
-    device: Device;
-    context?: 'home' | 'room';
-    forcePending?: boolean;
-    forceOffline?: boolean;
-    forceError?: boolean;
-  }>(),
-  {
-    context: 'room',
-    forcePending: undefined,
-    forceOffline: undefined,
-    forceError: undefined,
-  },
-);
+const props = withDefaults(defineProps<{
+  device: Device;
+  wide?: boolean;
+  showRoom?: boolean;
+  context?: 'home' | 'room';
+  forcePending?: boolean;
+  forceOffline?: boolean;
+  forceError?: boolean;
+}>(), { forcePending: undefined, forceOffline: undefined, forceError: undefined });
+const emit = defineEmits<{ open: [alias: string]; edit: [] }>();
+const devices = useDevicesStore();
+const rooms = useRoomsStore();
+const device = toRef(props, 'device');
+const flashing = ref(false);
+let flashTimer: ReturnType<typeof setTimeout>;
+watch(() => 'last_event_at' in device.value && device.value.last_event_at, at => {
+  if (!at || offline.value || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  flashing.value = true;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { flashing.value = false; }, 1000);
+});
+onUnmounted(() => clearTimeout(flashTimer));
+const pending = computed(() => props.forcePending ?? devices.isDevicePending(device.value.alias));
+const unknown = computed(() => {
+  const d = device.value;
+  if ('mode' in d) return !d.mode || ['unknown', 'unavailable'].includes(d.mode);
+  if ('position' in d) return !d.moving && d.position == null && !['open', 'closed'].includes(d.state ?? '');
+  return 'on' in d && typeof d.on !== 'boolean';
+});
+const offline = computed(() => unknown.value || (props.forceOffline ?? devices.isDeviceOffline(device.value.alias)));
+const error = computed(() => props.forceError ?? devices.hasDeviceErrorFlash(device.value.alias));
+const { draft, adjustable, down, touchEnd, consumeClick } = useTileDrag(device, offline, props.context === 'home' ? () => emit('edit') : undefined);
+defineExpose({ draft });
+const level = computed(() => offline.value ? null : draft.value ?? tileLevel(device.value));
+const value = computed(() => offline.value ? '' : tileValue(device.value, level.value));
+const fault = computed(() => !offline.value && 'faults' in device.value &&
+  (device.value.faults.length > 0 || device.value.status?.includes('fault')));
+const active = computed(() => !offline.value && (draft.value != null ? draft.value > 0 :
+  flashing.value || fault.value || isControllableActive(device.value) || ('position' in device.value && device.value.state === 'open')));
+const lamp = computed(() => {
+  const d = device.value;
+  if (!active.value || effectiveDisplayType(d) !== 'light' || !('brightness' in d)) return;
+  const color = lampColor(d);
+  return { color: rgbStr(color), ...lampContrast(color) };
+});
+const tone = computed(() => {
+  const d = device.value;
+  if (!active.value || fault.value) return;
+  if ('mode' in d) {
+    const mode = d.hvac_action || d.mode;
+    if (mode === 'cooling' || mode === 'cool') return 'cool';
+    if (mode === 'heating' || mode === 'heat') return 'warm';
+  }
+  if (d.type === 'vehicle' || d.type === 'ev_charger') return 'ok';
+});
+const command = computed(() => {
+  const d = device.value;
+  if ('playing' in d) return playback(d);
+  if ('position' in d) {
+    const action = d.moving ? 'stop' : active.value ? 'close' : 'open';
+    return d.actions.includes(action) ? { action, label: d.moving ? '停止' : active.value ? '关闭' : '打开' } : null;
+  }
+  if (d.type === 'climate' ? d.actions.includes('set_mode') :
+    'on' in d && (d.actions.includes('toggle') || d.actions.includes(active.value ? 'turn_off' : 'turn_on'))) {
+    return { action: '', label: active.value ? '关闭' : '打开' };
+  }
+  return null;
+});
+const room = computed(() => props.context === 'home' ? rooms.roomById(device.value.room)?.name ?? '未分配' : '');
+const status = computed(() => offline.value ? (unknown.value ? '状态未知' : '设备离线') :
+  tileStatus(device.value, active.value, value.value));
+const label = computed(() => [
+  !props.showRoom && room.value, props.showRoom ? device.value.name + ' ' + room.value : device.value.name,
+  status.value, !command.value && '只读',
+  pending.value && '同步中', error.value && '执行失败',
+  ...formatChildSummaryBadges(device.value.alias, devices.byAlias), '打开详情'].filter(Boolean).join('，'));
 
-const emit = defineEmits<{ open: [alias: string] }>();
-const devicesStore = useDevicesStore();
-
-const childSummary = computed(() =>
-  formatChildSummaryBadges(props.device.alias, devicesStore.byAlias),
-);
-provide(TILE_CHILD_SUMMARY_KEY, childSummary);
+function toggle() {
+  if (!command.value || offline.value) return;
+  if (command.value.action) void devices.dispatchAction(device.value.alias, command.value.action);
+  else void devices.toggleDevicePower(device.value.alias);
+}
 </script>
 
 <template>
-  <LightTile
-    v-if="device.type === 'light'"
-    :device="device as LightDevice"
-    :context="context"
-    :force-pending="forcePending"
-    :force-offline="forceOffline"
-    :force-error="forceError"
-    @open="emit('open', $event)"
-  />
-  <SwitchTile
-    v-else-if="device.type === 'switch'"
-    :device="device as SwitchDevice"
-    :context="context"
-    :force-pending="forcePending"
-    :force-offline="forceOffline"
-    :force-error="forceError"
-    @open="emit('open', $event)"
-  />
-  <ClimateTile
-    v-else-if="device.type === 'climate'"
-    :device="device as ClimateDevice"
-    :context="context"
-    :force-pending="forcePending"
-    :force-offline="forceOffline"
-    :force-error="forceError"
-    @open="emit('open', $event)"
-  />
-  <CoverTile
-    v-else-if="device.type === 'cover'"
-    :device="device as CoverDevice"
-    :context="context"
-    :force-pending="forcePending"
-    :force-offline="forceOffline"
-    :force-error="forceError"
-    @open="emit('open', $event)"
-  />
-  <FanTile
-    v-else-if="device.type === 'fan'"
-    :device="device as FanDevice"
-    :context="context"
-    :force-pending="forcePending"
-    :force-offline="forceOffline"
-    :force-error="forceError"
-    @open="emit('open', $event)"
-  />
-  <EVChargerTile
-    v-else-if="device.type === 'ev_charger'"
-    :device="device as EVChargerDevice"
-    :context="context"
-    :force-pending="forcePending"
-    :force-offline="forceOffline"
-    :force-error="forceError"
-    @open="emit('open', $event)"
-  />
-  <VehicleTile
-    v-else-if="device.type === 'vehicle'"
-    :device="device as VehicleDevice"
-    :context="context"
-    :force-pending="forcePending"
-    :force-offline="forceOffline"
-    :force-error="forceError"
-    @open="emit('open', $event)"
-  />
-  <MediaPlayerTile
-    v-else-if="device.type === 'media_player'"
-    :device="device as MediaPlayerDevice"
-    :context="context"
-    :force-pending="forcePending"
-    :force-offline="forceOffline"
-    :force-error="forceError"
-    @open="emit('open', $event)"
-  />
-  <SensorTile
-    v-else-if="device.type === 'sensor'"
-    :device="device as SensorDevice"
-    :context="context"
-    :force-offline="forceOffline"
-    @open="emit('open', $event)"
-  />
-  <BinarySensorTile
-    v-else-if="device.type === 'binary_sensor'"
-    :device="device as BinarySensorDevice"
-    :context="context"
-    :force-offline="forceOffline"
-    @open="emit('open', $event)"
-  />
-  <EventTile
-    v-else-if="device.type === 'event'"
-    :device="device as EventDevice"
-    :context="context"
-    :force-offline="forceOffline"
-    @open="emit('open', $event)"
-  />
-  <GenericDeviceTile
-    v-else
-    :device="device"
-    :context="context"
-    :force-offline="forceOffline"
-    @open="emit('open', $event)"
-  />
+  <article class="tile" :class="{ wide }" :data-type="effectiveDisplayType(device)" :data-alias="device.alias"
+    :data-on="active || undefined" :data-level="level != null && level > 0 || undefined"
+    :data-lamp="lamp ? lamp.pale ? 'pale' : 'lit' : undefined" :data-tone="tone"
+    :data-reading="!command && !['vehicle','ev_charger'].includes(device.type) || undefined"
+    :data-pending="pending && !offline || undefined" :data-error="error && !offline || undefined"
+    :data-offline="offline" :data-fault="fault || undefined"
+    :data-dragging="draft != null || undefined" :data-adjustable="adjustable || undefined"
+    :style="{ '--v': (level ?? 0) + '%', '--c': lamp?.color, '--on-lamp': lamp?.ink }"
+    @pointerdown="down" @touchend="touchEnd" @contextmenu.prevent>
+    <button class="tile-open-btn" :aria-label="label" @click="!consumeClick() && emit('open', device.alias)" />
+    <div v-for="layer in 2" :key="layer" aria-hidden="true" class="tile-text" :class="{ 'tile-fill': layer === 2 }">
+      <span class="tile-value">{{ value }}</span>
+      <span :class="layer === 1 ? 'tile-name' : 'fill-name'">{{ device.name }}<span v-if="showRoom" class="tile-room">{{ ' ' + room }}</span></span>
+    </div>
+    <button v-if="command" class="tile-icon tile-power-btn" :aria-pressed="!!active"
+      :aria-label="command.label + device.name + (room ? '，' + room : '')"
+      :disabled="offline || (device.type === 'media_player' && pending)" @click="!consumeClick() && toggle()">
+      <MdiIcon :path="tileIcon(device)" />
+    </button>
+    <span v-else class="tile-icon" data-plain><MdiIcon :path="tileIcon(device)" /></span>
+  </article>
 </template>
+
+<style scoped src="./tile.css"></style>
+<style scoped>
+[data-kiosk="true"] .tile {
+  --tile-h: var(--wall-height, 168px);
+  --tile-pad: 18px 22px 20px 18px;
+  --tile-icon: var(--wall-icon, 56px);
+  --glyph: 30px;
+  --tile-value: 1.75rem;
+  --tile-name: 1.25rem;
+  --name-inset: 2px;
+  --icon-x: 18px;
+}
+[data-kiosk="true"] .dense .tile {
+  height: var(--tile-h); --tile-pad: 14px 20px 14px 16px; --icon-x: 14px;
+}
+[data-kiosk="true"][data-circadian="night"] .tile[data-lamp] .tile-fill,
+[data-kiosk="true"][data-circadian="night"] .tile[data-on] .tile-icon { filter: brightness(.82); }
+.tile[data-tone="cool"] { --icon-bg: var(--color-cool); }
+.tile[data-tone="warm"] { --icon-bg: var(--color-warm); }
+.tile[data-tone="ok"] { --icon-bg: var(--color-ok); }
+.tile-icon[data-plain] { pointer-events: none; }
+.tile .tile-value { max-width: calc(100% - var(--tile-icon) - 3px); overflow: hidden; text-overflow: ellipsis; }
+.tile .tile-icon { touch-action: pan-y; }
+.tile-value { justify-self: end; align-self: center; font: 500 var(--tile-value)/1 var(--font-digits); letter-spacing: -.01em; white-space: nowrap; }
+.tile-room { font-size: 15px; opacity: .7; }
+.tile-text:not(.tile-fill) { clip-path: inset(0 0 0 var(--v)); transition: clip-path var(--duration-base) var(--ease-out); }
+.tile-fill { clip-path: inset(0 calc(100% - var(--v)) 0 0 round 0 10px 10px 0); transition: clip-path var(--duration-base) var(--ease-out); }
+.tile[data-dragging] .tile-text { transition: none; }
+.tile[data-on] { background: var(--color-surface-active); }
+.tile[data-on] .tile-icon { background: var(--icon-bg, var(--color-ink)); color: var(--icon-ink, var(--color-accent-ink)); box-shadow: none; }
+.tile[data-on][data-level] { background: var(--color-surface); }
+.tile[data-level] .tile-fill { background: var(--color-surface-active); }
+.tile[data-lamp] { background: color-mix(in oklab, var(--c) var(--lamp-mix), var(--lamp-ground)); }
+.tile[data-lamp] .tile-fill { color: var(--on-lamp); background: linear-gradient(color-mix(in oklab, var(--c) 84%, var(--lamp-highlight)), var(--c)); }
+.tile[data-lamp] .tile-icon { background: color-mix(in oklab, var(--c) 48%, var(--lamp-highlight)); color: var(--lamp-ink); box-shadow: none; }
+.tile[data-lamp='pale'] .tile-icon { background: color-mix(in oklab, var(--c) 88%, var(--lamp-ink)); }
+.tile-icon[data-plain] { background: var(--glass-chip); color: var(--color-ink); box-shadow: none; }
+.tile[data-reading] .tile-icon { background: none; color: var(--color-ink-muted); box-shadow: none; justify-items: start; padding-left: 4px; }
+.tile[data-pending]:not([data-lamp]):not([data-on]) .tile-icon::after { border-color: var(--color-ink); }
+.tile[data-pending][data-lamp] .tile-icon::after { border-color: color-mix(in oklab, var(--c) 30%, var(--lamp-ink)); }
+.tile[data-error]::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  border: 2px solid var(--color-danger);
+}
+.tile[data-offline="true"] { background: color-mix(in srgb, var(--color-surface) 60%, transparent); color: var(--color-ink-muted); box-shadow: inset 0 0 0 1px var(--glass-ring); }
+.tile[data-offline="true"] .tile-icon { background: none; color: var(--color-ink-muted); box-shadow: none; }
+.tile[data-offline="true"] .tile-icon::before { content: ''; position: absolute; width: calc(var(--glyph) * 1.35); height: 2px; border-radius: 1px; background: currentColor; rotate: 45deg; box-shadow: 0 2.5px 0 var(--offline-cut, var(--color-bg)); }
+.tile[data-fault] .tile-icon { background: var(--color-danger); color: var(--color-accent-ink); }
+.tile[data-fault] .tile-value { color: var(--color-danger); font-family: inherit; font-size: var(--text-sm); white-space: normal; line-height: 1.1; text-align: right; }
+.tile.wide { --tile-h: 72px; --tile-icon: 48px; --icon-x: 12px; height: var(--tile-h); }
+[data-kiosk="true"] .tile.wide { --tile-h: 92px; --tile-icon: 68px; --glyph: 34px; }
+.tile.wide .tile-text {
+  padding: 0 16px 0 calc(var(--tile-icon) + 26px); align-items: center; gap: 6px;
+  grid-template: 1fr / minmax(0,1fr) auto;
+}
+.wide .tile-value { grid-area: 1 / 2; max-width: none; }
+.wide :is(.tile-name,.fill-name) { padding: 0; margin: 0; align-self: center; }
+</style>

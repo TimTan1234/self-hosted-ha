@@ -387,7 +387,7 @@ export const useDevicesStore = defineStore('devices', () => {
     if (options.flash !== false) {
       triggerErrorFlash(alias);
     }
-    useUiStore().pushToast(message, options.variant ?? 'error');
+    useUiStore().pushToast((byAlias.value[alias]?.name ?? '设备') + '：' + message, options.variant ?? 'error');
   }
 
   function isExternalDriverDevice(device: Device): boolean {
@@ -548,6 +548,10 @@ export const useDevicesStore = defineStore('devices', () => {
     dragsByAlias.delete(alias);
 
     if (buffered) applyDeviceUpdate(alias, buffered);
+    else if (!isDevicePending(alias)) {
+      const reading = confirmed.get(alias);
+      if (reading) byAlias.value[alias] = reading;
+    }
   }
 
   function handleActionResult(msg: WsActionResultMessage): void {
@@ -619,8 +623,11 @@ export const useDevicesStore = defineStore('devices', () => {
       return { accepted: false, requestId: null };
     }
     let ticket: string | undefined;
+    if (action === 'toggle') {
+      const next = 'on' in current && !current.on ? 'turn_on' : 'turn_off';
+      if (current.protect_power || ('on' in current && current.actions.includes(next))) action = next;
+    }
     if (current.protect_power) {
-      if (action === 'toggle') action = 'on' in current && !current.on ? 'turn_on' : 'turn_off';
       if (action === 'turn_off') {
         ticket = await askPowerOff(current);
         if (!ticket || byAlias.value[alias] !== current || isDeviceOffline(alias)) {

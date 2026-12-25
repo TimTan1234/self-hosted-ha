@@ -130,7 +130,6 @@ export const useSchedulesStore = defineStore('schedules', () => {
     const before = schedules.value;
     const created = await apiCreateSchedule(body);
     if (schedules.value === before) upsertSchedule(created);
-    useUiStore().pushToast('定时已创建', 'success');
     return created;
   }
 
@@ -142,7 +141,6 @@ export const useSchedulesStore = defineStore('schedules', () => {
     const previous = scheduleById(id);
     const updated = await apiUpdateSchedule(id, body, version);
     if (scheduleById(id) === previous) upsertSchedule(updated);
-    useUiStore().pushToast('定时已保存', 'success');
     return updated;
   }
 
@@ -158,7 +156,6 @@ export const useSchedulesStore = defineStore('schedules', () => {
         method: 'PUT', body: { enabled },
       });
       if (scheduleById(schedule.id) === schedule) upsertSchedule(updated);
-      ui.pushToast(`${updated.name} 已${enabled ? '启用' : '暂停'}`, 'success');
       return true;
     } catch (err) {
       ui.pushToast(err instanceof Error ? err.message : '更新定时状态失败', 'error');
@@ -174,7 +171,6 @@ export const useSchedulesStore = defineStore('schedules', () => {
     const previous = scheduleById(id);
     await apiDeleteSchedule(id, version);
     if (scheduleById(id) === previous) schedules.value = schedules.value.filter((s) => s.id !== id);
-    useUiStore().pushToast('定时已删除', 'success');
   }
 
   async function runNow(id: string, version?: string, scope?: ScheduleRunScope): Promise<ScheduleRunResponse | null> {

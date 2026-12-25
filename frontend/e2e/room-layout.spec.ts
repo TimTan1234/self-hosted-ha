@@ -2,35 +2,36 @@ import { test, expect } from '@playwright/test';
 
 test('room shortcuts stay local and cross-room scenes need confirmation', async ({ page }) => {
   await page.goto('/?token=dev-token');
-  await expect(page.locator('.rail-status:visible')).toContainText('已连接');
-  await page.locator('.room-filter-track').getByRole('button', {name:'客厅', exact: true}).waitFor();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-conn', 'connected');
+  await page.getByRole('link', { name: '房间', exact: true }).waitFor();
   if (process.env.HA_UI_PREVIEW) await page.screenshot({ path: 'screenshots/overview-day.png' });
-  await page.locator('.room-filter-track').getByRole('button', { name: '客厅', exact: true }).click();
+  await page.getByRole('link', { name: '房间', exact: true }).click();
+  await page.locator('.room-tabs').getByRole('link', { name: '客厅' }).click();
   await expect(page.locator('.scene-chip-run', { hasText: '回家' })).toHaveCount(1);
   await expect(page.locator('.scene-chip-run', { hasText: '离家' })).toHaveCount(0);
   await page.goto('/room/living_room');
-  await expect(page.locator('.room-header h1')).toHaveText('客厅');
-  await expect(page.locator('.room-art')).toBeVisible();
+  await expect(page.locator('.room-tabs a[aria-current]')).toHaveText('客厅');
+  await expect(page.locator('.tile-grid')).toBeVisible();
   if (process.env.HA_UI_PREVIEW) await page.screenshot({ path: 'screenshots/living-day.png' });
-  await page.getByRole('button', { name: '简洁视图' }).click();
+  await page.evaluate(() => localStorage.setItem('ha_room_layout', 'classic'));
   await page.reload();
   await expect(page.locator('.room-art')).toHaveCount(0);
-  await page.getByRole('button', { name: '空间视图' }).click();
+  await expect(page.locator('.tile-grid')).toBeVisible();
   await page.goto('/scenes');
-  const run = page.getByRole('button', { name: '执行场景 离家', exact: true });
+  const run = page.getByRole('button', { name: '执行 离家', exact: true });
   const sent: string[] = [];
   page.on('request', req => {
     if (req.method() === 'POST' && req.url().includes('/scenes/away')) sent.push(req.url());
   });
   await run.click();
-  const review = page.locator('.review-panel');
+  const review = page.getByRole('alertdialog', { name: /^执行“/ });
   await expect(review).toContainText('主卧');
   if (process.env.HA_UI_PREVIEW) await page.screenshot({ path: 'screenshots/scene-confirm.png' });
   await review.getByText('取消').click();
   await expect(review).toBeHidden();
   expect(sent).toHaveLength(0);
   await run.click();
-  await review.getByRole('button', {name:'确认执行'}).click();
+  await review.getByRole('button', {name:'执行'}).click();
   await expect.poll(() => sent.length).toBe(1);
 });
 
@@ -52,17 +53,17 @@ test('game room shows state from a simulated snapshot and disables stale actions
       schedules: [] }));
   });
   await page.goto('/room/gaming_room?token=dev-token');
-  await expect(page.locator('.room-header h1')).toHaveText('游戏室');
-  await expect(page.locator('.room-art')).toHaveClass(/lit/);
+  await expect(page.locator('.room-tabs a[aria-current]')).toHaveText('游戏室');
+  await expect(page.locator('.ambient')).toBeVisible();
   await expect(page.locator('.scene-chip-run')).toHaveCount(2);
   await expect(page.locator('.scene-chip-run').first()).toBeEnabled();
   if (process.env.HA_UI_PREVIEW) await page.screenshot({ path: 'screenshots/gaming-night.png' });
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await expect(page.locator('.room-header')).toBeInViewport();
+  await expect(page.locator('.room-tabs')).toBeInViewport();
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
   disconnect();
   await expect(page.locator('.scene-chip-run').first()).toBeDisabled();
-  await expect(page.locator('.room-art')).not.toHaveClass(/lit/);
+  await expect(page.locator('.ambient')).toHaveCount(0);
 });
 
 test('wall panel counts only confirmed changes and keeps exceptions visible', async ({ page }) => {
@@ -93,12 +94,12 @@ test('wall panel counts only confirmed changes and keeps exceptions visible', as
   });
   await page.goto('/?token=dev-token&kiosk=1&room=room');
   await page.locator('.scene-all-off').click();
-  const summary = page.locator('.batch-result');
+  const summary = page.locator('.toast-card').filter({ hasText: '已确认关闭' });
   await expect(summary).toContainText('已确认关闭 3 台');
   await expect(summary).toContainText('未确认：风扇插座');
   await expect(summary).toContainText('跳过：落地灯');
   expect(sent).toHaveLength(4);
   expect(sent).not.toContain('room.socket4');
-  await summary.click();
+  await summary.getByRole('button', { name: '关闭通知' }).click();
   await expect(summary).toBeHidden();
 });

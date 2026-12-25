@@ -5,7 +5,6 @@ import { useDevicesStore } from '@/stores/devices';
 import { computed, defineAsyncComponent, defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { RouterView, useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
 import BareShell from '@/components/BareShell.vue';
-import ToastHost from '@/components/ToastHost.vue';
 import { useAssistantStore } from '@/stores/assistant';
 import { useUiStore } from '@/stores/ui';
 
@@ -52,7 +51,7 @@ const DrawerVeil = defineComponent({
     veilOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     onMounted(() => { drawerLoading.value = true; });
     onUnmounted(() => { drawerLoading.value = false; });
-    return () => h('div', { style: 'position:fixed;inset:0;z-index:40;background:rgb(8 18 27 / 48%)' });
+    return () => h('div', { style: 'position:fixed;inset:0;z-index:40;background:var(--color-overlay)' });
   },
 });
 watch(background, (now, prev) => {
@@ -71,6 +70,7 @@ onMounted(() => {
 });
 const scenes = useScenesStore();
 const devices = useDevicesStore();
+const ToastHost = defineAsyncComponent(() => import('@/components/ToastHost.vue'));
 const SceneReview = defineAsyncComponent(() => import('@/components/SceneReview.vue'));
 const PowerReview = defineAsyncComponent(() => import('@/components/PowerReview.vue'));
 const ui = useUiStore();
@@ -82,6 +82,9 @@ watch(() => ui.screensaverActive, active => {
 });
 watch(() => router.currentRoute.value.fullPath, () => devices.answerPowerReview());
 const assistantStore = useAssistantStore();
+const chatMounted = ref(false);
+watch(() => assistantStore.panelOpen, open => { if (open) chatMounted.value = true; }, { immediate: true });
+const PerfTest = new URLSearchParams(location.search).get('perf') === '1' && defineAsyncComponent(() => import('@/components/PerfTest.vue'));
 const KioskOverlay = defineAsyncComponent(() => import('@/components/KioskOverlay.vue'));
 const AssistantChatDialog = defineAsyncComponent(
   () => import('@/components/assistant/AssistantChatDialog.vue'),
@@ -90,13 +93,14 @@ const AssistantChatDialog = defineAsyncComponent(
 
 <template>
   <BareShell v-if="settled && bare"><RouterView /></BareShell>
-  <AppShell v-else-if="settled" :background="background" :inert="drawerLoading">
+  <AppShell v-else-if="settled" :background="background" :inert="drawerLoading || !!PerfTest">
     <RouterView :route="background" />
   </AppShell>
   <DeviceDrawer v-if="background" />
   <SceneReview v-if="scenes.review" />
   <PowerReview v-if="devices.powerReview" />
   <ToastHost />
-  <KioskOverlay v-if="ui.kioskMode" />
-  <AssistantChatDialog v-if="assistantStore.enabled && assistantStore.panelOpen" />
+  <PerfTest v-if="PerfTest && !bare && settled" />
+  <KioskOverlay v-else-if="ui.kioskMode" />
+  <AssistantChatDialog v-if="chatMounted" @closed="chatMounted = assistantStore.panelOpen" />
 </template>

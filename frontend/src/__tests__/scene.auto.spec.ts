@@ -9,7 +9,13 @@ import type {
   Scene,
   SensorDevice,
 } from '@/api/types';
+import DeviceActionPicker from '@/components/controls/DeviceActionPicker.vue';
+import SceneChip from '@/components/tiles/SceneChip.vue';
+import SceneDetailDialog from '@/components/tiles/SceneDetailDialog.vue';
+import { automaticScheduleName } from '@/utils/actionSchema';
 import SceneEditorSheet from '@/components/controls/SceneEditorSheet.vue';
+import { useConnectionStore } from '@/stores/connection';
+import * as http from '@/api/http';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
@@ -100,6 +106,94 @@ describe('§13.11 scene auto-trigger editor and scene list badges', () => {
     document.body.innerHTML = '';
   });
 
+  it('keeps the complete action after a shortened, whitespace-normalized device name', () => {
+    const light = makeLight({ name: 'Mijia Air Conditioner Pro Eco 1 HP  Air Conditioner' });
+    const target = { device: light.alias, action: 'turn_off', params: {} };
+    const name = () => automaticScheduleName(target, { [light.alias]: light }, {});
+    expect(name()).toBe('Mijia Air Condition… 关闭');
+    light.name = '书房  台灯';
+    expect(name()).toBe('书房 台灯 关闭');
+    light.name = '灯'.repeat(18) + '💡灯灯';
+    expect(name()).toBe('灯'.repeat(18) + '💡… 关闭');
+    light.name = '💡'.repeat(22);
+    expect(name()).toBe('💡'.repeat(18) + '… 关闭');
+    expect(name().length).toBe(40);
+  });
+
+  it.each([true, false])('suppresses the touch click only on a held scene (%s)', held => {
+    vi.useFakeTimers();
+    const scene = { id: 'a', name: '回家', icon: null, actions: [] };
+    const chip = mount(SceneChip, { props: { scene } });
+    try {
+      const button = chip.get('button').element;
+      button.dispatchEvent(new MouseEvent('pointerdown', { button: 0 }));
+      vi.advanceTimersByTime(held ? 550 : 100);
+      button.dispatchEvent(new MouseEvent('pointerup'));
+      const end = new Event('touchend', { cancelable: true });
+      button.dispatchEvent(end);
+      expect(end.defaultPrevented).toBe(held);
+    } finally {
+      chip.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses live scene outcomes including replacements before saved failures', async () => {
+    const light = makeLight();
+    useDevicesStore().applySnapshot({ [light.alias]: light });
+    const scene: Scene = { id: 'a', name: '回家', icon: null,
+      actions: [{ device: light.alias, action: 'turn_on', params: {} }],
+      last_run: { id: 1, at: '', ok: false, failures: [{ alias: light.alias, action: 'turn_on', error: 'timeout' }] } };
+    const view = mount(SceneDetailDialog, { props: { scene, open: true, disabled: false, running: false },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+    await flushPromises();
+    const error = () => document.querySelector('.sheet a .list-error')?.textContent;
+    expect(error()).toContain('等待响应超时');
+    const scenes = useScenesStore();
+    scenes.lastResults.a = { scene: 'a', ok: false, results: [{ alias: light.alias, action: 'turn_on',
+      ok: true, superseded: true, message: null, error: null, context_id: null }] };
+    await flushPromises();
+    expect(error()).toContain('已替代');
+    scenes.lastResults.a = { scene: 'a', ok: true, results: [] };
+    await flushPromises();
+    expect(error()).toBeUndefined();
+    view.unmount();
+  });
+
+  it('omits the optional fan preset through the same selector', async () => {
+    const fan = { ...makeLight(), type: 'fan' as const, actions: ['turn_on', 'set_preset_mode'],
+      percentage: null, percentage_step: null, preset_mode: null, preset_modes: ['Night'],
+      oscillating: null, direction: null };
+    const action = { device: fan.alias, action: 'turn_on', params: { preset_mode: 'Night' } };
+    const picker = mount(DeviceActionPicker, { props: { devices: [fan], modelValue: action, idPrefix: 'a' } });
+    expect(picker.findAll('select[aria-label="开启风扇预设模式"]')).toHaveLength(1);
+    const select = picker.get('#a-fan-on-preset');
+    expect(select.get('option').text()).toBe('不指定');
+    await select.setValue('');
+    expect(picker.emitted('update:modelValue')?.[0]).toEqual([{ ...action, params: {} }]);
+    picker.unmount();
+  });
+
+  it('starts collapsed and moves the expanded action with the keyboard', async () => {
+    const light = makeLight();
+    useDevicesStore().applySnapshot({ [light.alias]: light });
+    const scene = { id: 'a', name: '回家', icon: null,
+      actions: ['turn_on', 'turn_off'].map(action => ({ device: light.alias, action, params: {} })) };
+    const view = mount(SceneEditorSheet, { props: { scene, open: true } });
+    try {
+      await flushPromises();
+      expect(document.querySelector('#scene-act-0-device')).toBeNull();
+      document.querySelector<HTMLButtonElement>('.editor-form .summary')!.click();
+      await flushPromises();
+      expect(document.querySelector('#scene-act-0-device')).toBeTruthy();
+      document.querySelector('.editor-form .handle')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+      await flushPromises();
+      expect(document.querySelector('.summary')?.textContent).toContain('关闭');
+      expect(document.querySelector<HTMLSelectElement>('#scene-act-1-action')?.value).toBe('turn_on');
+      expect(document.activeElement).toBe(document.querySelectorAll('.handle')[1]);
+    } finally { view.unmount(); }
+  });
+
   it('switches trigger fields between binary state and numeric thresholds and surfaces per-row 422 errors', async () => {
     const devicesStore = useDevicesStore();
     const presence = makePresenceSensor();
@@ -132,7 +226,7 @@ describe('§13.11 scene auto-trigger editor and scene list badges', () => {
 
     // Enable auto-trigger master switch
     const masterSwitch = document.body.querySelector(
-      '[aria-label="启用自动触发"]',
+      '[aria-label="启用自动执行"]',
     ) as HTMLButtonElement;
     masterSwitch.click();
     await flushPromises();
@@ -243,7 +337,7 @@ describe('§13.11 scene auto-trigger editor and scene list badges', () => {
     expect(capturedBodies[0]!.name).toBe('离开游戏室2');
     w.unmount();
 
-    // Explicitly clicking 清除自动触发配置 sends auto: null
+    // Explicitly clicking 清除自动执行配置 sends auto: null
     const w2 = mount(SceneEditorSheet, {
       props: { open: true, scene: existingScene },
       global: { stubs: { Dialog: false } },
@@ -263,7 +357,61 @@ describe('§13.11 scene auto-trigger editor and scene list badges', () => {
     w2.unmount();
   });
 
-  it('renders 自动 badge, natural Chinese summary, and last auto_status on ScenesView', async () => {
+  it('shows a pending tile until the single execution returns', async () => {
+    const connection = useConnectionStore();
+    connection.setWsStatus('connected');
+    connection.setHaConnected(true);
+    connection.markLiveSnapshot();
+    const scenes = useScenesStore();
+    scenes.applyScenes([{ id: 'home', name: '回家', icon: null, actions: [] }]);
+    let finish!: () => void;
+    const run = vi.spyOn(http, 'runScene').mockImplementation(() => new Promise(resolve => {
+      finish = () => resolve({ scene: 'home', ok: true, results: [] });
+    }));
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/scenes', component: ScenesView }] });
+    await router.push('/scenes');
+    const view = mount(ScenesView, { global: { plugins: [router] } });
+    const icon = view.get('[aria-label="执行 回家"]');
+    await icon.trigger('click');
+    expect(view.find('.tile[data-pending]').exists()).toBe(true);
+    expect(icon.attributes('aria-disabled')).toBe('true');
+    await icon.trigger('click');
+    expect(run).toHaveBeenCalledTimes(1);
+    finish();
+    await flushPromises();
+    expect(view.find('.tile[data-pending]').exists()).toBe(false);
+    expect(icon.attributes('aria-disabled')).toBe('false');
+    view.unmount();
+  });
+
+  it('excludes reviewed failures and saves keyboard moves only on drop', async () => {
+    const scenes = useScenesStore();
+    const scene: Scene = { id: 'first', name: '回家', icon: null, actions: [], last_run: {
+      id: 12, at: '2026-12-01', ok: false, reviewed: ['a'],
+      failures: ['a','b'].map(alias => ({ alias, action: 'turn_off', error: 'timeout' })),
+    } };
+    scenes.applyScenes([scene, { id: 'second', name: '离家', icon: null, actions: [] }]);
+    const save = vi.spyOn(scenes, 'reorderScenes').mockResolvedValue([]);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/scenes', component: ScenesView }] });
+    await router.push('/scenes');
+    const w = mount(ScenesView, { global: { plugins: [router] } });
+    expect(w.get('#scene-first .list-error').text()).toBe('1 项未完成');
+    await w.get('[aria-label=调整顺序]').trigger('click');
+    const key = (key: string) => w.get('#scene-first button').trigger('keydown', { key });
+    await key(' ');
+    await key('ArrowRight');
+    expect(w.findAll('.tile')[1].attributes('id')).toBe('scene-first');
+    await key('Escape');
+    expect(w.findAll('.tile')[0].attributes('id')).toBe('scene-first');
+    expect(save).not.toHaveBeenCalled();
+    await key(' ');
+    await key('ArrowRight');
+    await key(' ');
+    expect(save).toHaveBeenCalledExactlyOnceWith(['second', 'first']);
+    w.unmount();
+  });
+
+  it('renders automatic execution, the detail summary and last failure', async () => {
     const devicesStore = useDevicesStore();
     const scenesStore = useScenesStore();
     const presence = makePresenceSensor();
@@ -310,9 +458,11 @@ describe('§13.11 scene auto-trigger editor and scene list badges', () => {
     });
     await flushPromises();
 
-    expect(w.find('.scene-auto-badge').text()).toBe('自动');
-    expect(w.find('.scene-auto-summary').text()).toContain('游戏室存在传感器无人 10 分钟');
-    expect(w.find('.scene-auto-status').text()).toContain('智能家居中枢未连接');
+    expect(w.get('.status .list-error').text()).toBe('自动执行失败');
+    await w.get('.tile-open-btn').trigger('click');
+    await flushPromises();
+    expect(document.body.textContent).toContain('游戏室存在传感器无人 10 分钟');
+    expect(w.get('.tile').text()).toContain('智能家居中枢未连接');
     w.unmount();
   });
 });

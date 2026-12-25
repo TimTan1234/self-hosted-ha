@@ -1,29 +1,16 @@
 import type {
   BinarySensorDevice,
-  ClimateDevice,
-  CoverDevice,
   Device,
-  EVChargerDevice,
-  FanDevice,
   KioskLayout,
   KioskLayoutPayload,
   KioskReading,
   KioskScreensaverConfig,
-  LightDevice,
-  MediaPlayerDevice,
   ScheduleTarget,
   SensorDevice,
-  VehicleDevice,
   WeeklySchedule,
 } from '@/api/types';
-import { mediaStatus, mediaVolume } from './media';
-import { kelvinToRgb, mixRgb } from './colorTemp';
 import {
-  effectiveDisplayType,
   formatBinarySensorState,
-  formatChargerStatus,
-  formatClimateTarget,
-  formatHvacMode,
   isControllableActive,
 } from './deviceMeta';
 
@@ -97,21 +84,10 @@ export interface FormattedKioskReading {
   key: string;
   valueText: string;
   unitText: string;
+  pm25Level?: string;
+  shortLabel?: string;
   label: string;
   tone: 'default' | 'good' | 'warn' | 'danger';
-}
-
-export interface KioskTileVisual {
-  tint: string;
-  glow: string;
-  pillInk: string;
-}
-
-export interface KioskTilePresentation {
-  pill: string;
-  subtitle: string;
-  progressPct: number | null;
-  canQuickToggle: boolean;
 }
 
 export interface NextKioskScheduleInfo {
@@ -370,7 +346,7 @@ export function selectNextKioskSchedule(
   return {
     schedule: best,
     hhmm,
-    text: `${hhmm} 自动运行「${best.name}」`,
+    text: `${hhmm} 自动运行“${best.name}”`,
   };
 }
 
@@ -455,6 +431,7 @@ export function formatKioskReading(
           valueText: String(Math.round(val)),
           unitText: '',
           label: `PM2.5 · ${level}`,
+          pm25Level: level,
           tone,
         };
       }
@@ -494,6 +471,7 @@ export function formatKioskReading(
     key,
     valueText,
     unitText: matchedSpec?.unit ?? '',
+    shortLabel: matchedSpec?.unit === '°C' ? '' : matchedSpec?.label || shortName,
     label: matchedSpec ? `${shortName} · ${matchedSpec.label}` : shortName,
     tone: 'default',
   };
@@ -548,200 +526,17 @@ export function availableReadingOptions(
   return options;
 }
 
-function lightPillInk(r: number, g: number, b: number): string {
-  // Compare black and white on the actual RGB tint, including saturated lights.
-  const linear = (channel: number) => {
-    const v = channel / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  const y = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-  return (y + 0.05) / 0.05 >= 1.05 / (y + 0.05) ? '#000' : '#fff';
-}
-
-export function resolveKioskTileVisual(device: Device): KioskTileVisual {
-  const visualType = effectiveDisplayType(device);
-  if (visualType === 'light') {
-    const light = device as Partial<LightDevice>;
-    if (Array.isArray(light.rgb) && light.rgb.length === 3) {
-      const [r, g, b] = light.rgb.map((n) => Math.max(0, Math.min(255, Math.round(Number(n)))));
-      const safe = mixRgb({ r: r ?? 236, g: g ?? 160, b: b ?? 67 }, { r: 255, g: 245, b: 235 }, 0.12);
-      return {
-        tint: `rgb(${safe.r}, ${safe.g}, ${safe.b})`,
-        glow: `rgba(${safe.r}, ${safe.g}, ${safe.b}, 0.24)`,
-        pillInk: lightPillInk(safe.r, safe.g, safe.b),
-      };
-    }
-    const rgb = kelvinToRgb(light.color_temp_k ?? 3000);
-    return {
-      tint: `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`,
-      glow: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.22)`,
-      pillInk: lightPillInk(rgb.r, rgb.g, rgb.b),
-    };
+export function defaultVehicleTiles(tiles: string[], room: Device[], customized: boolean) {
+  if (customized) return tiles;
+  const vehicles = room.filter(d => d.type === 'vehicle' && !tiles.includes(d.alias));
+  if (!vehicles.length) return tiles;
+  const charger = room.find(d => d.type === 'ev_charger' && tiles.includes(d.alias));
+  const result = [...tiles];
+  while (result.length + vehicles.length > MAX_KIOSK_TILES && result.length > 1) {
+    result.splice(result.at(-1) === charger?.alias ? -2 : -1, 1);
   }
-
-  let tone = 'accent';
-  if (device.type === 'climate') {
-    const mode = 'mode' in device ? device.mode : null;
-    tone = mode === 'cool' ? 'cool' : mode === 'heat' ? 'warm' : 'ok';
-  } else if (visualType === 'fan') {
-    tone = 'cool';
-  } else if (visualType === 'purifier' || visualType === 'ev_charger' || visualType === 'vehicle') {
-    tone = 'ok';
-  } else if (visualType === 'heater') {
-    tone = 'warm';
-  }
-  return {
-    tint: 'var(--color-' + tone + ')',
-    glow: 'var(--color-' + tone + '-soft)',
-    pillInk: 'var(--color-accent-ink)',
-  };
-}
-
-export function formatKioskTilePresentation(
-  device: Device,
-  offline: boolean,
-  pending: boolean,
-): KioskTilePresentation {
-  const active = isControllableActive(device);
-  const canQuickToggle =
-    device.type === 'light' ||
-    device.type === 'switch' ||
-    device.type === 'fan' ||
-    device.type === 'climate' ||
-    device.type === 'cover';
-
-  if (offline) {
-    return { pill: '离线', subtitle: '设备离线', progressPct: null, canQuickToggle };
-  }
-  if (device.type === 'media_player') {
-    const player = device as MediaPlayerDevice;
-    const volume = mediaVolume(player);
-    return {
-      pill: pending ? '同步中' : mediaStatus(player),
-      subtitle: pending ? '等待设备回报' : volume === null ? '查看详情' : '音量 ' + volume + '%',
-      progressPct: pending ? null : volume,
-      canQuickToggle: false,
-    };
-  }
-  if (pending) {
-    return {
-      pill: active ? '开' : '关',
-      subtitle: '同步中…',
-      progressPct: null,
-      canQuickToggle,
-    };
-  }
-
-  switch (device.type) {
-    case 'light': {
-      const l = device as LightDevice;
-      if (!l.on) return { pill: '关', subtitle: '已关闭', progressPct: null, canQuickToggle };
-      const parts: string[] = [];
-      if (typeof l.brightness === 'number') parts.push(`${Math.round(l.brightness)}%`);
-      if (Array.isArray(l.rgb) && l.rgb.length === 3) {
-        parts.push('彩光');
-      } else if (typeof l.color_temp_k === 'number') {
-        const k = Math.round(l.color_temp_k);
-        const desc = k <= 3300 ? '暖光' : k >= 5000 ? '冷白光' : '自然光';
-        parts.push(`${desc} ${k}K`);
-      }
-      return {
-        pill: '开',
-        subtitle: parts.length ? parts.join(' · ') : '已开启',
-        progressPct: typeof l.brightness === 'number' ? Math.max(0, Math.min(100, l.brightness)) : null,
-        canQuickToggle,
-      };
-    }
-    case 'fan': {
-      const f = device as FanDevice;
-      if (!f.on) return { pill: '关', subtitle: '已关闭', progressPct: null, canQuickToggle };
-      const parts: string[] = [];
-      if (typeof f.percentage === 'number') parts.push(`风速 ${Math.round(f.percentage)}%`);
-      if (f.preset_mode) parts.push(f.preset_mode);
-      return {
-        pill: '开',
-        subtitle: parts.length ? parts.join(' · ') : '运行中',
-        progressPct: typeof f.percentage === 'number' ? Math.max(0, Math.min(100, f.percentage)) : null,
-        canQuickToggle,
-      };
-    }
-    case 'switch': {
-      const visual = effectiveDisplayType(device);
-      const onWord = visual === 'purifier' ? '净化中' : visual === 'heater' ? '加热中' : visual === 'plug' ? '通电中' : '已开启';
-      return {
-        pill: active ? '开' : '关',
-        subtitle: active ? onWord : '已关闭',
-        progressPct: null,
-        canQuickToggle,
-      };
-    }
-    case 'climate': {
-      const c = device as ClimateDevice;
-      if (!c.mode || c.mode === 'off') {
-        return { pill: '关', subtitle: '已关闭', progressPct: null, canQuickToggle };
-      }
-      return {
-        pill: formatHvacMode(c.mode),
-        subtitle: `目标 ${formatClimateTarget(c)}${typeof c.current_temp === 'number' ? ` · 室温 ${c.current_temp}°` : ''}`,
-        progressPct: null,
-        canQuickToggle,
-      };
-    }
-    case 'cover': {
-      const cov = device as CoverDevice;
-      const pct = typeof cov.position === 'number' ? Math.max(0, Math.min(100, cov.position)) : null;
-      return {
-        pill: cov.moving ? (cov.state === 'closing' ? '关闭中' : '开启中') : pct === 0 ? '已关' : '已开',
-        subtitle: pct !== null ? `开合 ${Math.round(pct)}%` : (cov.state ?? '窗帘'),
-        progressPct: pct,
-        canQuickToggle,
-      };
-    }
-    case 'ev_charger': {
-      const ev = device as EVChargerDevice;
-      const power = typeof ev.power_kw === 'number' && ev.power_kw > 0 ? ` · ${ev.power_kw.toFixed(1)} kW` : '';
-      return {
-        pill: formatChargerStatus(ev.status),
-        subtitle: `${formatChargerStatus(ev.status)}${power}`,
-        progressPct: null,
-        canQuickToggle: false,
-      };
-    }
-    case 'vehicle': {
-      const v = device as VehicleDevice;
-      return {
-        pill: typeof v.soc === 'number' ? `${Math.round(v.soc)}%` : '—',
-        subtitle: `${typeof v.range_km === 'number' ? `${Math.round(v.range_km)} km` : '续航未知'}${v.charging === true ? ' · 充电中' : ''}`,
-        progressPct: typeof v.soc === 'number' ? Math.max(0, Math.min(100, v.soc)) : null,
-        canQuickToggle: false,
-      };
-    }
-    case 'sensor': {
-      const s = device as SensorDevice;
-      return {
-        pill: '读数',
-        subtitle: s.value !== null && s.value !== undefined ? `${s.value}${s.unit ?? ''}` : '--',
-        progressPct: null,
-        canQuickToggle: false,
-      };
-    }
-    case 'binary_sensor': {
-      const b = device as BinarySensorDevice;
-      return {
-        pill: b.active ? '触发' : '正常',
-        subtitle: formatBinarySensorState(b),
-        progressPct: null,
-        canQuickToggle: false,
-      };
-    }
-    default:
-      return {
-        pill: active ? '开' : '关',
-        subtitle: active ? '已开启' : '已关闭',
-        progressPct: null,
-        canQuickToggle: device.actions.includes('toggle') || device.actions.includes('turn_off'),
-      };
-  }
+  result.splice(charger ? result.indexOf(charger.alias) + 1 : result.length, 0, ...vehicles.map(d => d.alias));
+  return result.slice(0, MAX_KIOSK_TILES);
 }
 
 export function offActionForKioskDevice(

@@ -11,7 +11,7 @@ describe('household controls', () => {
   const agent = createAgent({ allow: step => !step.confirm || approve });
 
   it('requires human approval before an agent can confirm power loss', async () => {
-    const title = '关闭「书房插座」？';
+    const title = '关闭“书房插座”？';
     const dialog = mount(ConfirmationDialog, {
       attachTo: document.body, props: { title, description: '这会立即切断电源。', confirmLabel: '确认断电' },
     });
@@ -46,7 +46,7 @@ describe('household controls', () => {
       expect(agent.snapshot().map(item => item.label)).toContain('定时 阅读灯');
       await wrapper.get('[role="switch"]').trigger('click');
       await flushPromises();
-      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('结束动作都会暂停');
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('全家的手机和墙屏都会停用。已经打开的设备不会自动关。');
       connection.setWsStatus('disconnected');
       await flushPromises();
       expect(document.querySelector('[role="alertdialog"]')).toBeNull();

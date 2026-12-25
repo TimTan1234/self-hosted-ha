@@ -1,5 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { enableSpatial, spatialDevices } from '../e2e/spatial';
 import axe from 'axe-core';
 import { homeSample } from '../e2e/homeSample';
 
@@ -10,22 +11,26 @@ declare global {
 const screens = [
   ['login', '/login', '#login-heading'],
   ['home', '/', '.lights-trigger'],
-  ['room', '/room/gaming_room', '.room-art'],
+  ['room', '/room/gaming_room', '.room-page .tile'],
   ['insights', '/insights', '.uplot canvas'],
   ['scenes', '/scenes', '.scenes-page'],
-  ['rules', '/automations', '.rule-card'],
+  ['rules', '/automations', '.rule-row'],
   ['activity', '/activity', '.entry-item'],
   ['settings', '/settings', '.settings-page'],
   ['discovery', '/discovery', '.discovery-page'],
-  ['light', '/device/gaming_room.light_strip', '.hero-card'],
-  ['fan', '/device/gaming_room.fan', '.hero-card'],
-  ['purifier', '/device/living_room.purifier', '.readings'],
+  ['light', '/device/gaming_room.light_strip', '.detail-value'],
+  ['fan', '/device/gaming_room.fan', '.detail-value'],
+  ['purifier', '/device/living_room.purifier', '.detail-note span'],
   ['wall', '/?kiosk=1&room=gaming_room', '.kiosk-tile'],
+  ['home3d', '/', '.models canvas[data-frames]'],
+  ['room3d', '/room/living_room', '.room-stage canvas[data-frames]'],
+  ['garage3d', '/room/garage', '.garage[data-state=charging] canvas[data-frames]'],
+  ['more', '/', '.mobile-more-menu'],
 ] as const;
 
 for (const theme of ['dark', 'light']) {
   test('desktop release ' + theme, async ({ page }, info) => {
-    test.setTimeout(120000);
+    test.setTimeout(240000);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     const now = new Date(2026, 11, 16, theme === 'dark' ? 22 : 10, 24);
@@ -56,12 +61,25 @@ for (const theme of ['dark', 'light']) {
     }}));
     const results = [];
     for (const [name,path,selector] of screens) {
+      if (name === 'home3d') {
+        await enableSpatial(page);
+        await page.addInitScript(() => {
+          localStorage.setItem('ha_view','3d');
+          localStorage.setItem('ha_home_view','3d');
+        });
+        for (const d of Object.values(spatialDevices())) devices[d.alias] = d;
+        if (!snapshot.rooms.some((r: {id:string}) => r.id === 'garage')) snapshot.rooms.push({id:'garage',name:'车库'});
+      }
+      if (name === 'more') await page.setViewportSize({width:390,height:844});
       await page.goto(path + (name==='login' ? '' : (path.includes('?') ? '&' : '?')+'token=dev-token'));
-      await expect(page.locator(selector).first()).toBeVisible();
+      if (name === 'more') await page.locator('.mobile-more summary').click();
+      await expect(page.locator(selector).first()).toBeVisible({timeout:60000});
       await expect(page.locator('.loading-rows')).toHaveCount(0);
       await page.evaluate(() => document.fonts.ready);
       await page.addScriptTag({ content: axe.source });
-      for (const [width,height] of [[1280,800],[1920,1080]]) {
+      const sizes = name === 'more' ? [] : [[1280,800],[1920,1080]];
+      if (name.endsWith('3d') || name === 'more' || name === 'home' || name === 'room') sizes.push([390,844]);
+      for (const [width,height] of sizes) {
         await page.setViewportSize({width,height});
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const report = await page.evaluate(async () => {
@@ -77,23 +95,47 @@ for (const theme of ['dark', 'light']) {
         }
         expect.soft(report.failures.map(r=>r.id),name).toEqual([]);
         if (name === 'wall') {
-          // axe can skip text inside gradient tiles. Active status labels
-          // have their own solid fill, so check the final colour pair directly.
-          const contrasts = await page.locator('.kiosk-tile[data-on="true"] .tile-pill').evaluateAll(pills => {
-            function luminance(color: string) {
-              const [r, g, b] = color.match(/\d+/g)!.map(value => {
-                const v = Number(value) / 255;
-                return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-              });
-              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          // 两层文字由亮度裁切。分别拍下实际底色和文字实色，保留渐变与夜间滤镜。
+          const labels = page.locator('.kiosk-tile[data-on] .tile-value');
+          const bounds = await labels.evaluateAll(items => items.filter(el => el.textContent?.trim()).map(el => {
+            const {x,y,width,height} = el.getBoundingClientRect();
+            return {x,y,width,height};
+          }));
+          async function capture(css: string) {
+            const style = await page.addStyleTag({content:'.kiosk-tile .tile-value {' + css + '}'});
+            const shot = await page.screenshot({fullPage:true,scale:'css'});
+            await style.evaluate(el => el.parentNode!.removeChild(el));
+            return shot.toString('base64');
+          }
+          const background = await capture('visibility:hidden');
+          const foreground = await capture('background:currentColor');
+          const contrasts = await page.evaluate(async ({background,foreground,bounds}) => {
+            async function pixels(data: string) {
+              const img = new Image();
+              img.src = 'data:image/png;base64,' + data;
+              await img.decode();
+              const canvas = document.createElement('canvas');
+              canvas.width = img.width;
+              canvas.height = img.height;
+              const ctx = canvas.getContext('2d')!;
+              ctx.drawImage(img,0,0);
+              return ctx.getImageData(0,0,img.width,img.height);
             }
-            return pills.map(pill => {
-              const style = getComputedStyle(pill);
-              const fg = luminance(style.color);
-              const bg = luminance(style.backgroundColor);
-              return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
-            });
-          });
+            const bg = await pixels(background), fg = await pixels(foreground);
+            function luminance(image: ImageData, x: number, y: number) {
+              const offset = (y*image.width+x)*4;
+              const [r,g,b] = Array.from(image.data.slice(offset,offset+3), value => {
+                const v = value/255;
+                return v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4;
+              });
+              return .2126*r+.7152*g+.0722*b;
+            }
+            return bounds.flatMap(box => [.2,.5,.8].map(t => {
+              const x = Math.floor(box.x+box.width*t), y = Math.floor(box.y+box.height*.5);
+              const a = luminance(bg,x,y), b = luminance(fg,x,y);
+              return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+            }));
+          }, {background,foreground,bounds});
           expect(contrasts.length).toBeGreaterThan(0);
           expect.soft(Math.min(...contrasts), 'active wall status contrast').toBeGreaterThanOrEqual(4.5);
         }
@@ -101,21 +143,19 @@ for (const theme of ['dark', 'light']) {
         if (process.env.HA_UI_PREVIEW) await page.screenshot({path:'test-results/release/'+name+'-'+theme+'-'+width+'.png', animations:'disabled'});
       }
       await page.setViewportSize({width:1280,height:800});
-      if (name === 'home') {
-        const all = page.getByRole('tab', { name: '全部' });
-        await all.focus();
-        await page.keyboard.press('ArrowRight');
-        const next = page.getByRole('tab', { name: 'Living Room' });
-        await expect(next).toBeFocused();
-        await expect(next).toHaveAttribute('aria-selected','true');
-        await page.keyboard.press('End');
-        await expect(page.getByRole('tab').last()).toBeFocused();
-        await page.keyboard.press('Home');
-        await expect(all).toBeFocused();
-        await expect(all).toHaveAttribute('aria-selected','true');
+      if (name === 'home3d') {
+        const model = page.getByRole('radio',{name:'3D 视图'});
+        const cards = page.getByRole('radio',{name:'卡片视图'});
+        await model.focus();
+        for (const [key,target] of [['ArrowRight',cards],['ArrowLeft',model],['End',cards],['Home',model]] as const) {
+          await page.keyboard.press(key);
+          await expect(target).toBeFocused();
+          await expect(target).toBeChecked();
+          expect(await target.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none')).toBe(true);
+        }
       }
       if (name !== 'wall' && name !== 'login') {
-        const link = page.locator('.rail-link').first();
+        const link = page.locator('.bottom-tabbar .tab-link').first();
         await page.keyboard.press('Tab');
         await link.focus();
         expect.soft(await link.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'),name).toBe(true);

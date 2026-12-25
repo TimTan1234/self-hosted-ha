@@ -1,0 +1,23 @@
+{
+  "length": 4.55,
+  "front": "-x",
+  "port": {"x": 1.62, "y": 0.98, "side": "right"},
+  "crease": 38,
+  "roles": [
+    ["hide", "Object_12/|Object_13/|Object_11/|Object_35/|Object_37/"],
+    ["tail", "/HL_rear"],
+    ["glass", "/glass|/material$"],
+    ["rim", "/wheels|/HL_mirror"],
+    ["rubber", "/tires"],
+    ["paint", "/Default|/inox"],
+    ["trim", "."]
+  ],
+  "paint": {"dark": "#1C3056", "light": "#16243C", "metalness": 0.55, "roughness": 0.3},
+  "remove": [
+    ["^Object_7$", [-2100, -60, -130, -1700, 120, 130]],
+    ["^Object_7$", [1650, 60, -130, 2200, 240, 130]],
+    ["^Object_4$", [-2100, 690, -2000, 2100, 1000, 2000]],
+    ["^Object_6$", [-2100, 640, -2000, 2100, 1000, 2000]],
+    ["^Object_39$", [-2100, -900, -2000, 0, 900, 2000]]
+  ]
+}

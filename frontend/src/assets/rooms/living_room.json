@@ -1,0 +1,13 @@
+{
+  "room": "living_room",
+  "size": [5, 2.7, 4],
+  "wall": {"azimuth": 34, "elevation": 32},
+  "phone": {"azimuth": 34, "elevation": 40},
+  "devices": [
+    {"alias": "living_room.ceiling_light", "at": [2.35, 1.93, 1.95], "layers": {"pendant": 1.9}},
+    {"alias": "living_room.decor_lights", "at": [2.785, 1.674, 0.64], "layers": {"arc": 1.7}, "kelvin": 2700, "level": 60, "tap": true},
+    {"alias": "living_room.hvac", "at": [4.3, 1.96, 0.235], "show": "temperature", "air": {"at": [4.3, 2.215, 0.235], "width": 0.78, "to": [0, -1.15, 1.25]}},
+    {"alias": "living_room.ecobee", "at": [4.62, 1.42, 0.02]},
+    {"alias": "living_room.curtain", "at": [0.13, 1.35, 3.18], "morph": "curtain"}
+  ]
+}

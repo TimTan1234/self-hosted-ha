@@ -2,6 +2,7 @@ import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig, loadEnv } from 'vite';
 
+const spatialChunks = ['PerfTest', 'spatial', 'roomWorker', 'HomeRooms', 'RoomStage', 'GarageCanvas', 'useSpatialCanvas', 'useRoomLighting', 'room3d', 'glow'];
 const srcDir = decodeURIComponent(new URL('./src', import.meta.url).pathname);
 
 export default defineConfig(({ mode }) => {
@@ -36,8 +37,8 @@ export default defineConfig(({ mode }) => {
           lang: 'zh-CN',
           display: 'standalone',
           orientation: 'any',
-          theme_color: '#8C8276',
-          background_color: '#8C8276',
+          theme_color: '#0A0B0D',
+          background_color: '#EEF0F3',
           start_url: '/',
           scope: '/',
           icons: [
@@ -62,10 +63,16 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
+          globIgnores: spatialChunks.map(name => '**/' + name + '-*'),
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/ws/, /^\/health/],
           runtimeCaching: [
+            {
+              urlPattern: new RegExp('/assets/(?:(?:' + spatialChunks.join('|') + ')-[\\w-]+\\.(?:js|css)|[\\w-]+\\.bin)$'),
+              handler: 'CacheFirst',
+              options: { cacheName: 'spatial', expiration: { maxEntries: 24 } },
+            },
             {
               urlPattern: ({ url }) =>
                 url.pathname.startsWith('/api/') ||
@@ -86,6 +93,8 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.endsWith('/src/utils/glow.ts')) return 'glow';
+            if (id.includes('/node_modules/three/') || id.includes('/src/spatial/')) return 'spatial';
             if (
               id.includes('/node_modules/vue/') ||
               id.includes('/node_modules/@vue/') ||

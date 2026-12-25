@@ -2,9 +2,9 @@
 import { computed, watch } from 'vue';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
-import { formatActionChinese } from '@/utils/deviceMeta';
+import { scheduleSummary } from '@/utils/actionSchema';
 import { sceneImpact } from '@/utils/sceneImpact';
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle, DialogDescription } from '@ui-sdk/vue/dialog';
+import ConfirmationDialog from './ConfirmationDialog.vue';
 import { useScenesStore } from '@/stores/scenes';
 import { useConnectionStore } from '@/stores/connection';
 const scenes = useScenesStore();
@@ -22,7 +22,8 @@ const groups = computed(() => {
     const room = d?.room ?? '';
     if (!byRoom.has(room)) byRoom.set(room, []);
     byRoom.get(room)!.push({
-      name: d?.name ?? '设备已移除', action: formatActionChinese(action.action, action.params, d?.type),
+      name: d?.name ?? '设备已移除',
+      action: scheduleSummary(action, devices.byAlias, {}, action.device),
       status: sceneImpact(action, d, !devices.isDeviceOffline(action.device) && !devices.isDevicePending(action.device)),
     });
   }
@@ -31,46 +32,31 @@ const groups = computed(() => {
 </script>
 
 <template>
-  <Dialog :open="!!scenes.review" @update:open="open => { if (!open) scenes.review = null }">
-    <DialogBackdrop class="review-backdrop" />
-    <DialogContent class="review-panel">
-      <DialogTitle>确认执行「{{ scenes.review?.name }}」？</DialogTitle>
-      <DialogDescription>请核对影响范围，确认其他家人没有在使用这些设备。</DialogDescription>
+  <ConfirmationDialog v-if="scenes.review" positive :title="'执行“' + scenes.review.name + '”？'"
+    description="其他房间的设备也会变化。" confirm-label="执行" :agent-confirm="'执行跨房间场景' + scenes.review.name"
+    :disabled="connection.controlsBlocked || !scene" @answer="$event ? scenes.confirmReview() : scenes.review = null">
       <div class="review-rooms" tabindex="0" role="region" aria-label="受影响的房间">
         <section v-for="group in groups" :key="group.room">
           <h3>{{ group.name }}</h3>
           <ol>
             <li v-for="(item, i) in group.items" :key="i">
-              <span>{{ item.name }} · {{ item.action }}</span>
+              <span class="list-name">{{ item.name }}<span>{{ item.action }}</span></span>
               <strong :class="{ unknown: item.status === '无法确认' }">{{ item.status }}</strong>
             </li>
           </ol>
         </section>
       </div>
-      <footer>
-        <button autofocus @click="scenes.review = null">取消</button>
-        <button :data-agent-confirm="'执行跨房间场景' + scenes.review?.name" :disabled="connection.controlsBlocked || !scene" @click="scenes.confirmReview()">确认执行</button>
-      </footer>
-    </DialogContent>
-  </Dialog>
+  </ConfirmationDialog>
 </template>
 
 <style scoped>
-.review-backdrop { position: fixed; inset: 0; background: #080f17aa; z-index: 1500; }
-.review-panel {
-  position: fixed; z-index: 1501; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: min(520px, 94vw); padding: 28px; border-radius: 22px;
-  background: var(--color-surface-elevated); color: var(--color-ink);
-  display: grid; gap: 16px; max-height: 90dvh; grid-template-rows: auto auto minmax(0, 1fr) auto;
-}
-.review-rooms { overflow: auto; overscroll-behavior: contain; padding: 2px; }
-h3 { font-size: 16px; margin-top: 12px; overflow-wrap: anywhere; }
-li { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; }
-strong { font-weight: 500; flex: none; color: var(--color-ink-muted); }
+.review-rooms { overflow: auto; overscroll-behavior: contain; outline-offset: -2px; }
+h3, strong { font-size: 15px; font-weight: 500; color: var(--color-ink-muted); }
+section + section { margin-top: 10px; }
+li { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 17px; }
+li + li { border-top: 1px solid var(--color-border); }
+.list-name span { margin-left: 12px; color: var(--color-ink-muted); }
+strong { flex: none; margin-left: auto; }
 .unknown { color: var(--color-danger); }
 ol { padding: 0; list-style: none; }
-li { padding: 10px 0; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
-footer { display: flex; gap: 12px; }
-button { border: 0; flex: 1; min-height: 48px; border-radius: 12px; background: var(--color-bg); }
-button:last-child { background: var(--color-accent); color: var(--color-accent-ink); }
 </style>

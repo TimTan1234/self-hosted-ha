@@ -1,271 +1,243 @@
 ---
-name: "家 — 智能家居控制面板"
-description: "暖木声学与器物志 — 基于 Headless HA 的家庭日常控制面板设计系统"
+name: "家"
+description: "灯把房间照亮，界面只负责让开"
 colors:
-  hearth-terracotta: "#E85D2A"
-  hearth-terracotta-hover: "#F06D3D"
-  hearth-terracotta-text: "#F48358"
-  kiln-ember: "#C2410C"
-  kiln-ember-hover: "#A83709"
-  kiln-ember-text: "#A53408"
-  walnut-charcoal: "#151311"
-  espresso-subtle: "#1D1A17"
-  espresso-surface: "#221F1C"
-  espresso-surface-active: "#2B2622"
-  espresso-elevated: "#27231F"
-  walnut-hairline: "#38322C"
-  walnut-control-border: "#73685D"
-  oat-parchment: "#F5F0E8"
-  stone-muted: "#B8AEA1"
-  stone-subtle: "#9A8F82"
-  warm-oat: "#F3EFE7"
-  stoneware-subtle: "#E9E3D8"
-  stoneware-surface: "#FDFBF7"
-  stoneware-surface-active: "#FFFFFF"
-  stoneware-hairline: "#DDD5C8"
-  stoneware-control-border: "#8C8276"
-  charcoal-ink: "#1C1916"
-  umber-muted: "#574F46"
-  umber-subtle: "#5F574D"
-  cool-glaze: "#4FAEC2"
-  deep-glaze: "#156E82"
-  amber-heat: "#ECA043"
-  ochre-heat: "#A85C08"
-  sage-ok: "#4BB57D"
-  forest-ok: "#16663F"
-  honey-warn: "#E6A832"
-  bronze-warn: "#7D4D00"
-  vermilion-danger: "#F57B72"
-  crimson-danger: "#B0241B"
-  circadian-night-bg: "#110F0D"
-  circadian-night-accent: "#DC5827"
-  circadian-light-bg: "#EAE3D5"
+  bg: "#0A0B0D"
+  bg-light: "#EEF0F3"
+  ink: "#F4F5F7"
+  ink-light: "#121417"
+  ink-muted: "#A3A8B0"
+  ink-muted-light: "#5B616A"
+  ink-muted-float: "#B4B9C1"
+  ink-muted-float-light: "#50565F"
+  surface: "rgb(255 255 255 / 8%)"
+  surface-light: "rgb(255 255 255 / 42%)"
+  surface-active: "rgb(255 255 255 / 17%)"
+  surface-active-light: "#FFFFFF"
+  glass-float: "rgb(24 26 30 / 86%)"
+  glass-float-light: "rgb(250 251 252 / 90%)"
+  cool: "#9FD8FF"
+  cool-light: "#0B5F93"
+  warm: "#FFB27A"
+  warm-light: "#A2470B"
+  ok: "#5BE38A"
+  ok-light: "#12733A"
+  danger: "#FF8A7C"
+  danger-light: "#B3261E"
 typography:
-  kiosk-clock:
-    fontFamily: '"HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "5rem"
-    fontWeight: 500
-    lineHeight: 1.05
-    letterSpacing: "-0.03em"
-    fontFeature: '"tnum" 1'
   display:
-    fontFamily: '"HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "2.25rem"
-    fontWeight: 600
-    lineHeight: 1.1
-    letterSpacing: "-0.02em"
-    fontFeature: '"tnum" 1'
+    fontFamily: "Home Digits, HarmonyOS Sans SC, MiSans, PingFang SC, system-ui"
+    fontSize: "88px"
+    fontWeight: 300
+    lineHeight: 1
   headline:
-    fontFamily: '"HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "1.5rem"
+    fontFamily: "HarmonyOS Sans SC, MiSans, PingFang SC, Hiragino Sans GB, Noto Sans SC, Microsoft YaHei, system-ui"
+    fontSize: "28px"
     fontWeight: 600
     lineHeight: 1.25
   title:
-    fontFamily: '"HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "1.1875rem"
-    fontWeight: 600
-    lineHeight: 1.35
+    fontFamily: "HarmonyOS Sans SC, MiSans, PingFang SC, Hiragino Sans GB, Noto Sans SC, Microsoft YaHei, system-ui"
+    fontSize: "20px"
+    fontWeight: 500
   body:
-    fontFamily: '"HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "1rem"
+    fontFamily: "HarmonyOS Sans SC, MiSans, PingFang SC, Hiragino Sans GB, Noto Sans SC, Microsoft YaHei, system-ui"
+    fontSize: "17px"
     fontWeight: 400
     lineHeight: 1.45
   label:
-    fontFamily: '"HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "0.875rem"
-    fontWeight: 600
-    lineHeight: 1.3
-  mono:
-    fontFamily: '"SF Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace'
-    fontSize: "0.75rem"
+    fontFamily: "HarmonyOS Sans SC, MiSans, PingFang SC, Hiragino Sans GB, Noto Sans SC, Microsoft YaHei, system-ui"
+    fontSize: "15px"
     fontWeight: 500
-    lineHeight: 1.4
-    fontFeature: '"tnum" 1'
 rounded:
-  xs: "6px"
-  sm: "10px"
-  md: "16px"
-  lg: "22px"
-  xl: "28px"
+  sm: "12px"
+  md: "22px"
+  xl: "30px"
   pill: "9999px"
 spacing:
   xs: "4px"
   sm: "8px"
-  md: "12px"
-  base: "16px"
-  lg: "20px"
-  xl: "24px"
-  2xl: "32px"
-  3xl: "40px"
-  4xl: "48px"
+  md: "16px"
+  lg: "24px"
+  page-phone: "16px"
+  page-wall: "44px"
 components:
-  button-primary:
-    backgroundColor: "{colors.hearth-terracotta}"
-    textColor: "{colors.walnut-charcoal}"
-    typography: "label"
-    rounded: "{rounded.pill}"
-    padding: "0 18px"
-    height: "44px"
-  button-primary-hover:
-    backgroundColor: "{colors.hearth-terracotta-hover}"
-  button-ghost:
-    backgroundColor: "{colors.espresso-subtle}"
-    textColor: "{colors.oat-parchment}"
-    typography: "label"
-    rounded: "{rounded.pill}"
-    padding: "0 16px"
-    height: "44px"
-  device-tile:
-    backgroundColor: "{colors.espresso-surface}"
-    textColor: "{colors.oat-parchment}"
+  tile:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
     rounded: "{rounded.md}"
-    padding: "14px"
-  device-tile-active:
-    backgroundColor: "{colors.espresso-surface-active}"
-    textColor: "{colors.oat-parchment}"
+    height: "96px"
+  tile-on:
+    backgroundColor: "{colors.surface-active}"
+    textColor: "{colors.ink}"
     rounded: "{rounded.md}"
-    padding: "14px"
-  scene-chip:
-    backgroundColor: "{colors.espresso-surface}"
-    textColor: "{colors.oat-parchment}"
-    typography: "label"
+  tile-wall:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.md}"
+    height: "168px"
+  button-solid:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.ink-light}"
     rounded: "{rounded.pill}"
-    height: "44px"
-  nav-item:
-    backgroundColor: "{colors.espresso-surface}"
-    textColor: "{colors.oat-parchment}"
-    typography: "label"
-    rounded: "{rounded.sm}"
-    padding: "0 14px"
-    height: "44px"
-  input-field:
-    backgroundColor: "{colors.espresso-subtle}"
-    textColor: "{colors.oat-parchment}"
-    typography: "body"
-    rounded: "{rounded.sm}"
-    padding: "8px 12px"
-    height: "48px"
-  segmented-item-active:
-    backgroundColor: "{colors.espresso-surface-active}"
-    textColor: "{colors.oat-parchment}"
-    typography: "label"
-    rounded: "{rounded.xs}"
-    padding: "0 12px"
-    height: "44px"
-  slider-thumb:
-    backgroundColor: "{colors.hearth-terracotta}"
-    rounded: "{rounded.pill}"
-    width: "28px"
-    height: "28px"
+    height: "52px"
+  sheet:
+    backgroundColor: "{colors.glass-float}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.xl}"
+  list-row:
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    height: "52px"
 ---
 
-# Design System: 家 — 智能家居控制面板
+# 设计系统：家
+
+视觉来源是 `../FRONTEND_V2_PLAN.md` 第 3 节，数值来源是 `src/styles/tokens.css`。两者与本文不一致时，以 `tokens.css` 的实际值为准，并更新本文。
 
 ## Overview
 
-**Creative North Star: "暖木声学与器物志"**
+**Creative North Star：“灯把房间照亮，界面只负责让开。”**
 
-本系统以居家日常操控（Operate 模式）为唯一中心，把智能家居面板打造成一件贴合掌心或挂在墙面的哑光器物：夜间不刺眼、日间不发灰、待机状态自然退后，仅将当下正在点亮、制冷、制热或移动中的物理设备温和地推到视觉前景。
+这是 2 到 3 位家人每天要用很多次的控制界面，不是展示页，也不是后台。底色只有中性的黑和灰，画面里的彩色全部来自正在亮着的灯，以及四种状态：制冷、制热、充电、故障。没有灯亮的时候，界面就是安静的。
 
-界面不模仿极客运维后台，拒绝密集仪表盘、霓虹光环和无止境的数据堆砌；它服务于家中的每一位成员——在 1 秒内看清哪些灯开着、空调设在多少度、中枢是否在线，并在单指轻触后立即给出与物理设备一致的即时反馈与可信纠错。工程上采用原生 CSS 自定义属性、`@ui-sdk/vue` 无头原语桥接层与 Vue Scoped CSS，无 Tailwind 运行时依赖，全量初始入口产物控制在 80 KB gzip 以内。
+材质是薄玻璃：半透明底色、上沿一条高光、一圈极淡的描边。玻璃不是装饰，它说明“这一层可以操作”。
 
-**Key Characteristics:**
+**主要特征**
 
-- **双极温润材质**：深色采用核桃木炭底色（#151311），浅色采用温润陶石器面（#F3EFE7），并借助 CSS `light-dark()` 与显式 `[data-theme]` 同步切换。
-- **活跃聚焦（Active-Trace Emphasis）**：熄灭与待机设备沉入安静卡面，唯开启设备提亮至激活表面并叠加柔光或状态底色，让全屋状态一扫即明。
-- **米家式拆分热区（Split Hit Area）**：列表卡片整面点击进入二级物理级控制详情页，右上角独立圆形开关（`≥ 44px × 44px`）一键直控且绝不嵌套按钮。
-- **真实物理映射模型**：二级页内建灯光束光角、空调导风叶与扇形刻度弧、双开窗帘日照透光量、风扇叶片转速 SVG 模型，随拖拽平滑联动。
-- **壁挂 Kiosk 与夜间生理节律**：支持 `2–3m` 视距放大（`1.25×`）、防烧屏微幅漂移时钟屏保及深浅双主题夜间柔和衰减。
+- 状态先用光、颜色、图标、数字和位置表达，说不清才写字。
+- 图标就是开关，其他位置打开详情。同一个手势在全站含义相同。
+- 正常不写字。异常只写一次，用一句中文说明发生了什么。
+- 手机、平板、墙屏用同一套令牌，只有尺寸不同。
 
 ## Colors
 
-以低饱和暖灰阶铺陈安静底座，将炽陶橙留给主操作与活跃状态，将釉青与琥珀严格锁定为空调制冷/制热的物理热学语义。
+底色和文字都是中性色，深浅两套一一对应。状态色只在对应的状态出现，不能用来装饰。
 
 ### Primary
-- **Hearth Terracotta** (`hearth-terracotta`, `#E85D2A`): 深色主题下的核心主强调色，用于已开启设备开关按钮、高亮进度条、主提交按钮与灯光开启热源焦点；悬停态提升至 **Hearth Terracotta Hover** (`#F06D3D`)，正文级强调文本使用 **Hearth Terracotta Text** (`#F48358`) 确保深底对比度。
-- **Kiln Ember** (`kiln-ember`, `#C2410C`): 浅色陶石器主题下的深窑橙主强调色，保证白纸陶底与亮按钮上的 WCAG AA 文本对比度；悬停态收深至 **Kiln Ember Hover** (`#A83709`)，正文与链接文字采用 **Kiln Ember Text** (`#A53408`)。
 
-### Secondary
-- **Cool Glaze** (`cool-glaze`, `#4FAEC2`) / **Deep Glaze** (`deep-glaze`, `#156E82`): 专用于空调制冷模式（`mode === 'cool'` / `hvac_action === 'cooling'`）的风叶气流、刻度弧、温度滑轨与活跃芯片，严禁挪作普通按钮装饰。
-- **Amber Heat** (`amber-heat`, `#ECA043`) / **Ochre Heat** (`ochre-heat`, `#A85C08`): 专用于空调制热模式及暖色温预设点缀。
-- **Semantic Status** (`sage-ok` `#4BB57D` / `forest-ok` `#16663F`；`honey-warn` `#E6A832` / `bronze-warn` `#7D4D00`；`vermilion-danger` `#F57B72` / `crimson-danger` `#B0241B`): 专用于中枢在线点、部分失败提示、指令执行失败徽章与退出确认提示，深浅双套均满足 4.5:1 以上文本可读性。
+没有品牌色。主要操作是文字色的实心按钮（`--color-ink` 底，`--color-accent-ink` 字）。
+
+### 状态色
+
+- **制冷** `--color-cool`（#9FD8FF / #0B5F93）：空调正在制冷时的大数字、图标底色。
+- **制热** `--color-warm`（#FFB27A / #A2470B）：空调正在制热。提醒也用它（`--color-warn`）。
+- **充电** `--color-ok`（#5BE38A / #12733A）：充电中，操作成功的对勾。
+- **故障** `--color-danger`（#FF8A7C / #B3261E）：故障、失败、删除和退出。
+
+### 灯色
+
+灯亮时，方块的填充是这盏灯的真实颜色，宽度是亮度。填充上的文字用 `--lamp-ink`；灯色太暗时自动换成 `--lamp-highlight`。只有灯能发光，空调、电视和风扇开启时只让方块变亮。
 
 ### Neutral
-- **Walnut Charcoal** (`walnut-charcoal`, `#151311`) 与深棕分层（`espresso-subtle` `#1D1A17`、`espresso-surface` `#221F1C`、`espresso-surface-active` `#2B2622`、`espresso-elevated` `#27231F`）：构建深色环境零眩光的层级景深，线框采用 **Walnut Hairline** (`#38322C`)，交互控件描边提升至 **Walnut Control Border** (`#73685D`)。
-- **Warm Oat** (`warm-oat`, `#F3EFE7`) 与浅陶分阶（`stoneware-subtle` `#E9E3D8`、`stoneware-surface` `#FDFBF7`、`stoneware-surface-active` `#FFFFFF`、`stoneware-hairline` `#DDD5C8`）：构建强光下温润耐看的浅色界面，次要文本 **Umber Muted** (`#574F46`) 与 **Umber Subtle** (`#5F574D`) 在浅石器底上维持高对比度。
-- **Circadian Shifts** (`circadian-night-bg` `#110F0D`、`circadian-night-accent` `#DC5827`、`circadian-light-bg` `#EAE3D5`): 夜间生理柔光时段（`[data-circadian="night"]`）在深色与浅色模式下同步压低纸面刺眼白点与蓝光峰值。
+
+- **主文字** `--color-ink`、**次文字** `--color-ink-muted`；玻璃浮层里的次文字用 `--ink-muted-float`，保证最差情况下仍有 4.6:1。
+- **控件描边** `--color-border-control` 用在开关、选择框，满足 3:1。
+- **屏保文字** `--clock-ink`、`--clock-muted`，夜间换成偏暖的 `--clock-night-ink`、`--clock-night-muted`。
+
+### 写死的颜色
+
+组件里只允许物体本身的颜色：色温轨道、取色环、窗帘的布料和天空、照片屏保的暗角、充电光束的高光。每处都有一行注释说明原因，全站不超过 10 处。其他颜色一律用令牌。
 
 ### Named Rules
-- **The Active-Trace Emphasis Rule.** 首页与房间网格中的关闭或只读卡片保持扁平静置，唯开启中的灯光、运行中的空调、运动中的窗帘或运行中风扇启用激活表面与局部氛围光斑，且单屏高饱和强调色面积严格克制在 10% 以下。
-- **The Contrast-Locked Status Badge Rule.** 动态列表与 Toast 中的状态徽章绝不把低透明彩色字直接叠在同色浅底上产生糊边；失败卡片内的徽章固定回落至实心器皿表层背景（`var(--color-surface)`）搭配锁定对比度的语义文字色。
-- **The Circadian Attenuation Rule.** 生理柔光模式同时支持深色（降低峰值对比至 `#E5DDD2`/`#110F0D`）与浅色（收敛刺眼纯白至羊皮纸 `#EAE3D5`/`#F6F1E6`），确保夜间任何主题开关均产生可感降眩效果。
+
+**只有光有颜色。** 除灯色和四种状态色以外，不引入任何彩色。
+**颜色不单独说话。** 离线有斜线，故障有文字，开和关在读屏里有状态。
 
 ## Typography
 
-**Display Font:** `"HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
-**Body Font:** 同 Display Font（系统内建中文无衬线家族，零 WebFont 首屏阻塞）
-**Label / Mono Font:** `"SF Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace`
+**数字字体：** Home Digits（Inter 的子集，只含数字和单位，字重 200 到 600）
+**文字字体：** 各系统自带的中文字体，顺序见 `--font-sans`：鸿蒙、小米、苹果、思源黑体、微软雅黑
 
-**Character:** 以国产硬件系统字体（HarmonyOS Sans SC / MiSans / PingFang SC）展现中文方正稳重的现代器物比例，并强制所有温度、亮度、百分比、时钟与功耗数字启用 `font-variant-numeric: tabular-nums` 等宽数字特性。
+大数字细而大，是页面里唯一的“标题图”；其他文字只有四档。
 
 ### Hierarchy
-- **Kiosk Clock** (`500`, `5rem` / 屏保内响应式 `clamp(4.25rem, 8vw, 5.5rem)`, line-height `1.05`): 仅用于全屏壁挂 Kiosk 防烧屏时钟屏保主时刻。
-- **Display** (`600`, `2.25rem`, line-height `1.1`): 设备二级控制页物理读数核心（目标温度 `21.0°`、开合度 `70%`、灯光亮度 `72%`）。
-- **Headline** (`600`, `1.5rem`, line-height `1.25`): 页面主标题（`早上好`、`系统设置`、房间名称、设备名称）。
-- **Title** (`600`, `1.1875rem`, line-height `1.35`): 区块二级标题与对话框标题。
-- **Body** (`400`, `1rem`, line-height `1.45`): 设备名称、场景动作摘要、对话框正文。
-- **Label** (`600`, `0.875rem`, line-height `1.3`): 按钮标签、胶囊选项卡、副状态短句与指标说明；辅标签及刻度下限使用 `0.75rem`。
-- **Mono** (`500`, `0.75rem`, line-height `1.4`): Kiosk 访问 URL 与诊断明细项。
+
+- **Display**（300，52 / 88 / 124 / 176 px）：室外温度、灯的亮度和墙屏时间、手机电量、墙屏电量。没有读数时写 `--`。
+- **Headline**（600，28 px）：页面标题、弹层标题。超过 20 个字符的弹层标题用 22 px，最多四行。
+- **Title**（500，20 px）：墙屏上的正文和名称。
+- **Body**（400 到 600，17 px）：设备名、列表行、按钮。
+- **Label**（400 到 500，15 px）：分组小标题、第二行、时间。这是最小字号。
 
 ### Named Rules
-- **The Tabular Live-Readout Rule.** 所有会随滑动、计时或 WebSocket 推送高频变化的数字（室温、目标温度、亮度%、色温 K、开合%、时钟、功耗与诊断率）必须声明 `tabular-nums`，杜绝数值跳变引发左右抖动或核心指标布局偏移。
+
+**15 px 是下限。** 墙屏的下限是 20 px。输入框和选择框不小于 16 px，否则 iOS 会放大页面。
 
 ## Layout
 
-采用移动优先的无壳式渐进容器：`< 900px` 视口底部固定 `64px` 五栏导航栏；`≥ 900px` 切换为左侧固定 `220px` 导航轨（含品牌点阵与底部持久连接状态 pill），右侧主内容区设最大宽度 `1160px` 居中，内置跳转链接（`#main-content`）。首页在移动端与平板端采用上下单列流（常用场景横向滚动条附右侧渐变遮罩提示，常用设备 `2` 列 → `640px` 以上 `3` 列），在桌面端切换为 `1.15fr : 0.85fr` 非对称双栏（常用设备在左，房间概览与能耗入口在右）。设备二级详情页在移动端纵向堆叠，桌面端按 `1.05fr : 1fr` 并列排布物理交互舞台与能力控制卡片。进入壁挂终端模式（`?kiosk=1&room=<id>`）后隐藏侧轨与底栏，应用 `[data-kiosk="true"]` 将字体基准放大 `1.25×`、触控最小热区抬升至 `52px`、卡片最小高度锁定 `120px`。
-
-### Named Rules
-- **The Fixed-Cell State Glyphs Rule.** 卡片右上角电源按钮/状态位宽度与位置固定（`min-width: var(--touch-min)`，`flex-shrink: 0`），状态文字更新、Pending 呼吸印记（通过 `::after` 伪元素描边实现）或能力徽标切换绝不改变兄弟节点几何尺寸（实测核心路由 Lighthouse `CLS = 0`）。
-- **The Mi Home Split Hit-Area Rule.** 控制类设备卡片内部严格划分为两个平级 `<button>`——主信息区负责导航进入详情，右上角独立开关按钮（`@click.stop`）负责即时切换，严禁出现 `<button>` 内嵌 `<button>` 的非法语义或误触冲突。
+- 手机页边距 16 px，墙屏 44 px。方块在手机上两列、间距 10 px；墙屏四列、间距 16 px。
+- 手机底栏四项：首页、房间、车库、更多。960 px 以上换成左侧 64 px 宽的图标胶囊。墙屏没有导航。
+- 列表类页面（动态、设置、添加设备）在平板上是居中的 680 px 一栏，标题也在这一栏里。自动化只有在两边都有内容时才分两栏。
+- 宽度 959 px 以内时，3D 房间的视图切换放进标题行，读数排成一行。高度不超过 800 px 或宽度的 1.2 倍时，场景和“其他设备”再并排，把高度留给模型。换排法时模型不会突然变小。
+- 3D 房间里靠得太近的圆点自动错开，按钮大小不变。圆点移到墙沿上方时，用一条短线连回墙沿。
+- 触控区：手机不小于 44×44 px，墙屏不小于 52×52 px（`--touch-min`）。
+- 墙屏 22:00 到 7:00 固定用深色，并整体调暗；手机和平板只调暗，不换主题。
+- 弹层在手机上从底部升起，最高到离顶 60 px；平板和墙屏是右侧抽屉，左边的房间仍然看得见。
+- 内容不能露出半截。手机底栏上沿往上 16 px 开始渐隐到页面底色；弹层内容在底部 20 px 渐隐，滚到底时最后一行不受影响。
+- 平板上，场景圆钮的第一个和下面的方块左边对齐；名字比圆钮宽时向两侧伸出，保持一行。
 
 ## Elevation & Depth
 
-本系统采用「静置扁平分段，操作/聚焦轻浮起」的克制空间秩序：默认静止的卡片与分段框依赖色彩表面差异（`--color-bg` → `--color-bg-subtle` → `--color-surface`）和 `1px` 极细线框建立前后关系，不普遍投射重阴影；仅已开启的活跃设备卡片、固定悬浮的 Kiosk 退出条与弹出对话框启用柔和的环境光影以表达物理脱离层级。
-
-### Shadow Vocabulary
-- **Active Tile Dark** (`box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.45)`): 深色主题下活跃设备卡片及登录面板的环境底影。
-- **Active Tile Light** (`box-shadow: 0 8px 20px -10px rgba(28, 25, 22, 0.16)`): 浅色陶石器主题下激活卡片的微弱投影，避免白底灰脏。
-- **Sheet Elevation** (`box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.65)` 深色 / `0 20px 44px -14px rgba(28, 25, 22, 0.24)` 浅色): 模态对话框与底部弹出面板。
-- **Focus Ring** (`box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent)`): 全站统一双圈高可见焦点环，深浅与夜间主题下均保持清晰隔离度（登录输入框额外搭配透明 `2px` outline 适配系统高对比度模式）。
-
-### Named Rules
-- **The Tonal Calm Rule.** 静态信息卡、诊断折叠框、设置列表条目、次级胶囊在静止态不使用阴影，通过浅色层差与 `1px solid var(--color-border)` 维持器皿般的平整桌感。
+- **方块玻璃**：半透明底色加 `--glass-shadow`（上沿 1 px 高光、1 px 描边，浅色主题另加一层很淡的投影）。不做实时模糊。
+- **浮层玻璃**：`--glass-float` 加 26 px 模糊。只给底栏、弹层、视图切换和 3D 画面上的操控栏。一屏最多三层，模糊不参与动画。
+- **环境光**：页面背景最多两处很淡的光，颜色来自当前亮着的灯。没有灯亮就没有光。上面平铺一层 2% 的灰噪点（`assets/noise.png`），只为消除渐变的色带，放大也看不出颗粒。
+- 系统开启“降低透明度”时，全部换成不透明底色。
 
 ## Shapes
 
-圆角随容器尺寸递进收敛，建立一致的温润石器倒角轮廓：分段指示块使用微圆角 `6px`（`xs`）；表单输入、内嵌分组面板及导航条目使用 `10px`（`sm`）；普通设备卡片与周能耗卡片使用 `16px`（`md`）；房间氛围卡、二级详情物理舞台、模态弹窗使用 `22px`（`lg`）；局部强调容器可用 `28px`（`xl`）；所有独立行动按钮、开关、场景芯片、分段选项与状态胶囊统一使用全圆胶囊 `9999px`（`pill`）。所有真实接口边界描边为实线，唯有前端占位演示功能（“模拟数据 · 后端待扩”标签及“新建场景”按钮）明确使用虚线框标示，不误导成员。
+12 px（输入框、小块）、22 px（方块、列表组）、30 px（弹层、操控栏）、全圆（按钮、图标、分段控件）。大圆角里面的元素用更小的圆角，不出现尖角。
 
 ## Components
 
-- **Buttons**: 主行动按钮采用胶囊圆角（`9999px`）、高对比实心填充（`#E85D2A` 配 `#151311`，或浅色 `#C2410C` 配 `#FDFBF7`）、至少 `44px` 触控高（登录/保存核心提交钮提升至 `max(48px, var(--touch-min))`）；幽灵辅助按钮使用次级底面（`bg-subtle`）与清晰控件描边。
-- **Chips & Segmented Controls**: 常用场景芯片内置「左触发执行 + 右 `...` 详情弹窗」双热区，聚焦态禁裁阴影；设置页主题切换器使用 `@ui-sdk/vue/segmented-control` 并将滑动指示层绑定 `transform: translate3d(...)` 实现纯合成器过渡。
-- **Cards / Containers**: 设备瓷砖严格维持右上固定角标与左下标题/状态字对齐，顶部光晕（Lights/Climate）跟随状态或色彩变量过渡；故障态卡片使用语义红柔底与清晰边框标出“失败”并禁止只靠灰度表示离线。
-- **Inputs / Fields**: 密码/令牌输入框采用原生语义 `<label>` + `<input>`，外框高度 `48px`，内置 `44×44px` 明暗切换眼型按钮，错误信息经 `aria-describedby` 与 `role="alert"` 实时播报。
-- **Navigation**: 桌面端 `220px` 侧栏与移动端 `64px` 底部标签栏共享单组导航元信息，`aria-current="page"` 明确标出当前激活路由；房间切换条语义化为 `<nav>` 链接组。
-- **Hardware Stage SVGs & TickSlider**: 灯光台灯/吸顶灯模型改用无滤镜径向光罩渐变表现色温与 RGB；空调导风叶与风扇扇叶旋转在动画挂起与速度变化间通过 `animation-play-state` / `updatePlaybackRate()` 连续平滑过渡；所有 `TickSlider` 在拖拽回原点松手、窗口失焦或组件销毁时通过捕获阶段全局清理确保乐观锁 100% 释放。
-- **Motion & Reduced-Motion Discipline**: 全部微交互严格限定在 `140ms` / `200ms` / `240ms` 与 `cubic-bezier(0.16, 1, 0.3, 1)` 内，动画仅驱动 `transform` 与 `opacity`（不动画 `width`/`left`/`box-shadow`）；在 `@media (prefers-reduced-motion: reduce)` 下仅取消纯装饰持续运动（屏保漂移按钮隐藏、叶片/光晕平滑插值关闭、滑动/弹窗时长归零），保留状态色彩切换。
+| 组件 | 位置 | 规则 |
+|---|---|---|
+| 设备方块 | `tiles/DeviceTile.vue` | 点图标开关，点其他位置开详情，横向拖动调主数值。等待时图标外圈脉动，文字不动。离线变暗加斜线 |
+| 场景方块 | `views/ScenesView.vue`、`tiles/tile.css` | 点图标执行，点其他位置看详情。右上角只显示一样：N 项未完成、自动执行失败、自动图标 |
+| 弹层 | `components/Sheet.vue` | 标题、右侧动作、底部按钮三个插槽。同一时间只看得见一张：上面一张打开时下面那张淡出，遮罩始终一层。平板和墙屏从第二层起，左上角是返回箭头。关闭后焦点回到打开它的按钮 |
+| 提示条 | `components/ToastHost.vue` | 结果已经在画面上看得到时不提示，只报失败、部分失败和看不到结果的操作。永远在弹层和遮罩上面，点它不会关掉弹层；右侧抽屉打开时在左边剩下的区域居中；屏保盖着时不显示 |
+| 确认框 | `components/ConfirmationDialog.vue` | 只用于会断电、会影响全家、不能恢复的操作。标题是一个问句，正文一句后果。不算弹层，弹出时下面的弹层照常显示 |
+| 滑杆 | `controls/ValueSlider.vue` | 高度就是触控区。拖动时每 250 ms 最多发一次，松手时发最后一次。目标电量用 `commitOnly`：拖动时只预览，松手发一次。拖动被系统打断时，画面回到设备的真实值 |
+| 分段控件 | `.segments` | 两到四个互斥选项，立即生效 |
+| 预设按钮 | `details/detail.css` | 选中的那个填色。设备关着时只留一圈描边，因为它没有在运行 |
+| 选择行 | `controls/SelectRow.vue` | 整行可点的系统原生选择 |
+| 折叠 | `<details>` 加 `.list-row` | 右侧一个右箭头，展开时转 90°，样式在 `base.css` |
+| 视图切换 | `ViewSwitch.vue` | 两个图标：立方体是 3D，四宫格是卡片。房间和车库共用一个选择，首页单独记住，默认卡片 |
+| 页面类 | `styles/base.css` | `.control-page`、`.page-label`、`.page-group`、`.page-empty`、`.page-action`、`.page-error` |
+
+焦点环是 `--ring-focus`，两圈，任何底色上都看得见。
+
+## 3D 视图
+
+房间、车库和首页各有一个 3D 视图，与卡片视图功能相同。规则的完整版本在 `../FRONTEND_V2_PLAN.md` 第 4 到第 7 节，这里只写界面层面的约定。
+
+- **白模加真实的光。** 房间全部是哑光白，颜色只来自正在亮着的灯。只有车漆和玻璃有反射。
+- **白天也看得出灯开没开。** 深色主题的白天，日光和天空减到 35%，灯光减到 80%；浅色主题日光不减，灯光减到 55%。夜里两种主题都不减。
+- **设备是按钮，不是画上去的点。** 圆点实心是开，空心是关，斜线是离线，空调显示设定温度。手机不小于 44 px，墙屏不小于 52 px，点到两个之间时取最近的一个。
+- **点一下的含义固定。** 灯和风扇立即开关并选中；空调、窗帘、电视、音箱和带断电保护的插座只选中；长按任何设备都只选中。点空白处取消。
+- **数字和操控栏永远是普通界面。** 它们浮在画面上，用浮层玻璃，不画进 3D。操控栏没有选中设备时显示场景。墙屏上，只能开关的设备操控栏宽 420 px，居中。
+- **静止时不绘制。** 状态变了才画，画完就停。充电流动每秒最多 30 帧，屏保和后台完全停止。
+- **画不了就给卡片。** 没有布局文件、没有 WebGL 2 或只有软件渲染时直接显示卡片，不出现切换图标，也不弹错误。
+- 灯线就是电量刻度：从充电线一侧亮到车头，短横是目标电量。充电时变绿，故障时变红。只有车辆离线时，电量变灰，续航的位置写“离线”，不画目标短横。
+
+## Motion
+
+按下 90 ms，灯光和填充 280 ms，弹层 320 ms。先快后慢，不回弹。“减弱动态效果”开启时只保留 120 ms 的淡入淡出。静止的画面里没有任何循环动画；屏保每分钟换一次位置，其余时间不动。
+
+- 从首页的房间模型进入房间：同一个模型在 360 ms 内从原位长大，旧画面 120 ms 淡出，标记在最后淡入。只有这一种进入方式有转场；胶囊、底栏和返回都直接换页。转场不挡点击，新画面 250 ms 内没画出来就直接换页。
+- 屏保 400 ms 淡入，300 ms 淡出。
 
 ## Do's and Don'ts
 
-### Do:
-- **Do** 对所有交互控件强制保底 `min-height: var(--touch-min)`（日常 `44px`，Kiosk `52px`），长文本容器配置 `min-width: 0; overflow-wrap: anywhere;`。
-- **Do** 在离线（`ha_connected === false` 或 `available === false`）与失败态展示明确文本印记和可点击“重试/重新加载”路径，区分加载骨架、无数据和网络报错三类状态。
-- **Do** 为所有异步渲染图表（`SensorHistoryChart` uPlot）通过 DOM 探针解析 CSS `light-dark()` 变量，并监听主题、夜间模式与容器尺寸实时重绘。
-- **Do** 使用 `tabular-nums` 对齐所有数值、读数、时钟与百分比进度标签。
+**要**
 
-### Don't:
-- **Don't** 在卡片外层交互按钮内部嵌套另一个 `<button>`（如开关圆钮或场景细节热区）。
-- **Don't** 对整张离线卡片强加 `opacity: 0.48` 整体半透明导致名称与图标低于对比度下限；改用暗沉表面+虚线框配合柔和图标衰减。
-- **Don't** 在侧栏、底栏、设置卡片或卡片内容区使用截断重点信息或隐藏焦点的 `overflow: hidden`；焦点环必须完整可见。
-- **Don't** 使用 `border-left: 4px solid` 作为卡片/Toast 强调条纹，改用完整闭合描边与克制柔底色表达状态。
-- **Don't** 在生产源码中使用任何 `entity_id`、底层运维缩写或虚假连续轮询（全部动作经统一别名与能力表驱动）。
+- 写界面文字之前先问：光、颜色、图标、数字或位置能不能说明？
+- 失败时写清楚哪台设备、为什么，并给出下一步。
+- 读屏名称写完整的中文，包括设备、动作和状态。
+- 读数的名字用次要色，数值用正文色。按设备设置的精度显示；没有设置时最多两位小数，去掉末尾的 0。100 kWh 以上最多一位。照度、功率和电量的曲线在两次读数之间保持前一个数值，不画斜线。
+- 新页面先用现有的页面类和弹层拼，不够再加。
+
+**不要**
+
+- 不要均分的卡片加“图标、标题、副标题”三件套，不要彩色渐变、发光边框和徽章。
+- 不要解释性小字、欢迎语、状态标签、内部编号和英文字段名。
+- 不要在容器的悬停样式里用 `filter` 或 `transform`：它会让绝对定位的子元素换参照物，位置跳动。
+- 不要依赖 Chromium 114 和 Safari 17 之后才有的特性。
+- 不要用基础几何体拼家具或车身，不要在 3D 画面上写说明文字。

@@ -27,7 +27,7 @@ async function prepare(page: Page) {
   });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/automations?token=dev-token');
-  const panel = page.getByRole('region', { name: '常用模板' });
+  const panel = page.getByRole('button', { name: '新建', exact: true });
   await expect(panel).toBeVisible();
   return { panel, snapshot, sent, update: (alias: string, patch: object) => update(alias, patch),
     connection: (online: boolean) => connection(online) };
@@ -37,7 +37,7 @@ async function checkLayout(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.addScriptTag({ content: axe.source });
   const issues = await page.evaluate(async () => {
-    const result = await window.axe.run('#household-templates', {
+    const result = await window.axe.run('.sheet', {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
     });
     return result.violations.map(v => [v.id, v.nodes.map(n => [n.target, n.failureSummary])]);
@@ -62,21 +62,22 @@ test('vacancy draft selects actual same-room lights, confirms once and stays edi
     expect(route.request().headers()['if-match']).toContain('1');
     await route.fulfill({ json: { ...data, id: 'vacancy', version: '2', order: 30 } });
   });
-  await panel.getByRole('button', { name: '无人关灯' }).press('Enter');
-  const draft = panel.getByRole('form', { name: '无人关灯草稿' });
+  await panel.press('Enter');
+  await page.getByRole('button', { name: '没人时关灯' }).press('Enter');
+  const draft = page.getByRole('form', { name: '无人关灯草稿' });
   await expect(draft.getByRole('option')).toHaveCount(1);
   await expect(draft.getByRole('spinbutton')).toHaveValue('10');
   await expect(draft.getByRole('checkbox')).toHaveCount(8);
   await expect(draft).not.toContainText('电脑插座');
   await expect(draft).not.toContainText('彩灯');
-  const check = draft.getByRole('button', { name: '核对设置' });
+  const check = page.getByRole('button', { name: '核对设置' });
   await expect(check).toBeDisabled();
   await draft.getByLabel('场景名称').fill('游戏室无人关灯');
   await draft.getByLabel('桌沿灯带').check();
   await draft.getByRole('spinbutton').fill('0');
   await expect(check).toBeDisabled();
   await draft.getByRole('spinbutton').fill('10');
-  await panel.scrollIntoViewIfNeeded();
+  await draft.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('vacancy.png') });
   await checkLayout(page);
   await check.click();
@@ -92,7 +93,7 @@ test('vacancy draft selects actual same-room lights, confirms once and stays edi
   update(lamp, { room: 'gaming_room' });
   await check.click();
   await dialog.getByRole('button', { name: '确认保存并启用' }).click();
-  await expect(panel.getByRole('link', { name: '编辑场景' })).toHaveCount(0);
+  await expect(draft.getByRole('link', { name: '游戏室无人关灯' })).toHaveCount(0);
   await expect(draft).not.toBeVisible();
   expect(writes).toEqual([{
     name: '游戏室无人关灯', icon: 'mdi:lightbulb-off',
@@ -100,10 +101,9 @@ test('vacancy draft selects actual same-room lights, confirms once and stays edi
     auto: { enabled: true, vacancy_room: 'gaming_room', cooldown_minutes: 0,
       triggers: [{ device: sensor, kind: 'state', to: false, for_minutes: 10 }] },
   }]);
-  await panel.getByRole('button', { name: /无人关灯/ }).click();
-  await panel.getByRole('link', { name: '编辑场景' }).click();
-  await page.getByLabel('持续（分钟）').fill('15');
-  await page.getByRole('button', { name: '保存场景' }).click();
+  await page.getByRole('link', { name: '游戏室无人关灯' }).click();
+  await page.getByLabel('持续', { exact: true }).fill('15');
+  await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toMatchObject({ auto: { vacancy_room: 'gaming_room',
     triggers: [{ device: sensor, to: false, for_minutes: 15 }] } });
@@ -119,18 +119,19 @@ test('filter reminder is inclusive, clears on replacement, handles a competing e
     update(filter, { filter_threshold: data.threshold });
     await route.fulfill({ json: snapshot.devices[filter] });
   });
-  await panel.getByRole('button', { name: /滤芯提醒/ }).click();
-  const draft = panel.getByRole('form', { name: '滤芯提醒草稿' });
+  await panel.click();
+  await page.getByRole('button', { name: '滤芯提醒', exact: true }).click();
+  const draft = page.getByRole('form', { name: '滤芯提醒草稿' });
   await expect(draft.getByRole('option')).toHaveCount(1);
   await expect(draft.getByRole('spinbutton')).toHaveValue('10');
   await draft.getByRole('spinbutton').fill('101');
-  const check = draft.getByRole('button', { name: '核对设置' });
+  const check = page.getByRole('button', { name: '核对设置' });
   await expect(check).toBeDisabled();
   await draft.getByRole('spinbutton').fill('10');
   await checkLayout(page);
   await check.click();
   const dialog = page.getByRole('alertdialog');
-  await expect(dialog).toContainText('10% 及以下');
+  await expect(dialog).toContainText('剩余 10% 或更少时提醒全家。');
   await dialog.getByRole('button', { name: '确认保存并启用' }).click();
   await expect(draft).toHaveCount(0);
   expect(writes).toEqual([{ threshold: 10, previous: null }]);
@@ -141,7 +142,7 @@ test('filter reminder is inclusive, clears on replacement, handles a competing e
   await expect(low).toHaveCount(0);
   update(filter, { filter_level: 10 });
   await low.click();
-  await expect(page.getByText('滤芯剩余 10%（提醒值 10%）')).toBeVisible();
+  await expect(page.getByText('滤芯 10%')).toBeVisible();
   await page.screenshot({ path: info.outputPath('filter-low.png') });
   connection(false);
   await expect(low).toHaveCount(0);
@@ -151,7 +152,7 @@ test('filter reminder is inclusive, clears on replacement, handles a competing e
   await expect(low).toHaveCount(0);
   update(filter, { filter_level: 0, value: 0 });
   await low.click();
-  await page.getByRole('link', { name: '调整提醒' }).click();
+  await page.locator('.household-review').getByRole('link', { name: /滤芯 0%/ }).click();
   await expect(draft).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -168,7 +169,8 @@ test('filter reminder is inclusive, clears on replacement, handles a competing e
   await check.click();
   await dialog.getByRole('button', { name: '确认保存' }).click();
   await expect(draft).toHaveCount(0);
-  await panel.getByRole('button', { name: /滤芯提醒/ }).click();
+  await panel.click();
+  await page.getByRole('button', { name: '滤芯提醒', exact: true }).click();
   update(filter, { available: false, filter_level: null });
   await draft.getByRole('button', { name: '关闭提醒' }).click();
   await dialog.getByRole('button', { name: '确认关闭' }).click();

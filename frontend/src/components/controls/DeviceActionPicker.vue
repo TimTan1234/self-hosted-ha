@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SelectRow from './SelectRow.vue';
+import { Switch, SwitchThumb } from '@ui-sdk/vue/switch';
 import { computed } from 'vue';
 import type {
   ClimateDevice,
@@ -18,6 +20,7 @@ import {
 } from '@/utils/actionSchema';
 import {
   formatFanMode,
+  formatPresetMode,
   formatHvacMode,
   resolveColorTempRange,
   resolveTempRange,
@@ -119,14 +122,6 @@ const chargerCurrentChoices = computed(() => {
     : presets;
 });
 
-const maxChargerCurrent = computed(() => {
-  const limit =
-    selectedDevice.value?.type === 'ev_charger'
-      ? (selectedDevice.value as EVChargerDevice).current_limit_a
-      : null;
-  return typeof limit === 'number' && limit >= 1 ? Math.min(80, Math.round(limit)) : 80;
-});
-
 function updateDevice(alias: string): void {
   const dev = devicesByAlias.value[alias];
   if (!dev) {
@@ -173,74 +168,51 @@ function parseNum(raw: string, fallback: number): number {
 <template>
   <div class="action-picker">
     <div class="picker-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-device`" class="picker-label">设备</label>
-        <select
-          :id="`${idPrefix}-device`"
-          class="picker-control"
-          :value="modelValue.device"
-          :disabled="disabled"
-          @change="updateDevice(($event.target as HTMLSelectElement).value)"
-        >
-          <option v-if="!modelValue.device" value="" disabled>选择设备</option>
-          <option v-if="missingDeviceSelected" :value="modelValue.device">
-            未知设备 ({{ modelValue.device }})
-          </option>
-          <option v-for="dev in devices" :key="dev.alias" :value="dev.alias">
-            {{ dev.name }}
-          </option>
-        </select>
-      </div>
+      <SelectRow label="设备"
+        :id="`${idPrefix}-device`"
+        :value="modelValue.device"
+        :disabled="disabled"
+        @change="updateDevice(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-if="!modelValue.device" value="" disabled>选择设备</option>
+        <option v-if="missingDeviceSelected" :value="modelValue.device">
+          未知设备 ({{ modelValue.device }})
+        </option>
+        <option v-for="dev in devices" :key="dev.alias" :value="dev.alias">
+          {{ dev.name }}
+        </option>
+      </SelectRow>
 
-      <div class="picker-col">
-        <label :for="`${idPrefix}-action`" class="picker-label">动作</label>
-        <select
-          :id="`${idPrefix}-action`"
-          class="picker-control"
-          :value="modelValue.action"
-          :disabled="disabled || !selectedDevice"
-          @change="updateAction(($event.target as HTMLSelectElement).value)"
-        >
-          <option v-if="!modelValue.action" value="" disabled>选择动作</option>
-          <option v-if="unsupportedActionSelected" :value="modelValue.action">
-            {{ actionLabel(modelValue.action, selectedDevice?.type) }}（不可用）
-          </option>
-          <option v-for="act in availableActions" :key="act" :value="act">
-            {{ actionLabel(act, selectedDevice?.type) }}
-          </option>
-        </select>
-      </div>
+      <SelectRow label="动作"
+        :id="`${idPrefix}-action`"
+        :value="modelValue.action"
+        :disabled="disabled || !selectedDevice"
+        @change="updateAction(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-if="!modelValue.action" value="" disabled>选择动作</option>
+        <option v-if="unsupportedActionSelected" :value="modelValue.action">
+          {{ actionLabel(modelValue.action, selectedDevice?.type) }}（不可用）
+        </option>
+        <option v-for="act in availableActions" :key="act" :value="act">
+          {{ actionLabel(act, selectedDevice?.type) }}
+        </option>
+      </SelectRow>
     </div>
 
-    <!-- Light turn_on optional brightness / color_temp_k -->
     <div
       v-if="selectedDevice?.type === 'light' && modelValue.action === 'turn_on' && (supportsLightBriOn || supportsLightCtOn)"
       class="param-row"
     >
-      <div v-if="supportsLightBriOn" class="opt-param-item">
-        <label class="check-inline">
-          <input
-            type="checkbox"
-            :checked="currentParams.brightness !== undefined"
-            :disabled="disabled"
-            @change="
-              setParam(
-                'brightness',
-                ($event.target as HTMLInputElement).checked ? 80 : undefined,
-              )
-            "
-          />
-          <span>指定亮度 (%)</span>
-        </label>
+      <div v-if="supportsLightBriOn" class="list-row">
+        <span>亮度 %</span>
         <input
           v-if="currentParams.brightness !== undefined"
           :id="`${idPrefix}-turnon-bri`"
           aria-label="开启亮度百分比"
-          type="number"
+          type="number" inputmode="numeric"
           min="0"
           max="100"
           step="1"
-          class="picker-control param-num"
           :value="Number(currentParams.brightness)"
           :disabled="disabled"
           @input="
@@ -250,34 +222,22 @@ function parseNum(raw: string, fallback: number): number {
             )
           "
         />
+        <Switch class="sdk-switch" aria-label="指定亮度 (%)"
+          :checked="currentParams.brightness !== undefined"
+          :disabled="disabled"
+          @checked-change="setParam('brightness', $event ? 80 : undefined)"><SwitchThumb /></Switch>
       </div>
 
-      <div v-if="supportsLightCtOn" class="opt-param-item">
-        <label class="check-inline">
-          <input
-            type="checkbox"
-            :checked="currentParams.color_temp_k !== undefined"
-            :disabled="disabled"
-            @change="
-              setParam(
-                'color_temp_k',
-                ($event.target as HTMLInputElement).checked
-                  ? Math.max(lightCtRange[0], Math.min(lightCtRange[1], 4000))
-                  : undefined,
-              )
-            "
-          />
-          <span>指定色温 (K)</span>
-        </label>
+      <div v-if="supportsLightCtOn" class="list-row">
+        <span>色温 K</span>
         <input
           v-if="currentParams.color_temp_k !== undefined"
           :id="`${idPrefix}-turnon-ct`"
           aria-label="开启色温"
-          type="number"
+          type="number" inputmode="numeric"
           :min="lightCtRange[0]"
           :max="lightCtRange[1]"
           step="100"
-          class="picker-control param-num"
           :value="Number(currentParams.color_temp_k)"
           :disabled="disabled"
           @input="
@@ -287,20 +247,29 @@ function parseNum(raw: string, fallback: number): number {
             )
           "
         />
+        <Switch class="sdk-switch" aria-label="指定色温 (K)"
+          :checked="currentParams.color_temp_k !== undefined"
+          :disabled="disabled"
+          @checked-change="
+            setParam(
+              'color_temp_k',
+              $event
+                ? Math.max(lightCtRange[0], Math.min(lightCtRange[1], 4000))
+                : undefined,
+            )
+          "><SwitchThumb /></Switch>
       </div>
     </div>
 
-    <!-- Light set_brightness -->
     <div v-else-if="modelValue.action === 'set_brightness'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-bri`" class="picker-label">目标亮度 (0–100%)</label>
+      <div class="list-row">
+        <label :for="`${idPrefix}-bri`">亮度 %</label>
         <input
           :id="`${idPrefix}-bri`"
-          type="number"
+          type="number" inputmode="numeric"
           min="0"
           max="100"
           step="1"
-          class="picker-control"
           :value="Number(currentParams.brightness ?? 80)"
           :disabled="disabled"
           @input="
@@ -313,19 +282,15 @@ function parseNum(raw: string, fallback: number): number {
       </div>
     </div>
 
-    <!-- Light set_color_temp -->
     <div v-else-if="modelValue.action === 'set_color_temp'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-ct`" class="picker-label">
-          色温 ({{ lightCtRange[0] }}–{{ lightCtRange[1] }}K)
-        </label>
+      <div class="list-row">
+        <label :for="`${idPrefix}-ct`">色温 K</label>
         <input
           :id="`${idPrefix}-ct`"
-          type="number"
+          type="number" inputmode="numeric"
           :min="lightCtRange[0]"
           :max="lightCtRange[1]"
           step="100"
-          class="picker-control"
           :value="Number(currentParams.color_temp_k ?? 4000)"
           :disabled="disabled"
           @input="
@@ -338,37 +303,28 @@ function parseNum(raw: string, fallback: number): number {
       </div>
     </div>
 
-    <!-- Climate set_mode -->
     <div v-else-if="modelValue.action === 'set_mode'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-hvac-mode`" class="picker-label">运行模式</label>
-        <select
-          :id="`${idPrefix}-hvac-mode`"
-          class="picker-control"
-          :value="String(currentParams.mode ?? '')"
-          :disabled="disabled"
-          @change="setParam('mode', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="m in climateModes" :key="m" :value="m">
-            {{ formatHvacMode(m) }}
-          </option>
-        </select>
-      </div>
+      <SelectRow label="模式"
+        :id="`${idPrefix}-hvac-mode`"
+        :value="String(currentParams.mode ?? '')"
+        :disabled="disabled"
+        @change="setParam('mode', ($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="m in climateModes" :key="m" :value="m">
+          {{ formatHvacMode(m) }}
+        </option>
+      </SelectRow>
     </div>
 
-    <!-- Climate set_target_temp -->
     <div v-else-if="modelValue.action === 'set_target_temp'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-target-temp`" class="picker-label">
-          目标温度 ({{ climateTempRange[0] }}–{{ climateTempRange[1] }}°C)
-        </label>
+      <div class="list-row">
+        <label :for="`${idPrefix}-target-temp`">温度 °C</label>
         <input
           :id="`${idPrefix}-target-temp`"
-          type="number"
+          type="number" inputmode="decimal"
           :min="climateTempRange[0]"
           :max="climateTempRange[1]"
           step="0.5"
-          class="picker-control"
           :value="Number(currentParams.temperature ?? 24)"
           :disabled="disabled"
           @input="
@@ -378,17 +334,15 @@ function parseNum(raw: string, fallback: number): number {
       </div>
     </div>
 
-    <!-- Climate set_target_temp_range -->
-    <div v-else-if="modelValue.action === 'set_target_temp_range'" class="param-row two-col">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-temp-low`" class="picker-label">最低温度 (°C)</label>
+    <div v-else-if="modelValue.action === 'set_target_temp_range'" class="param-row">
+      <div class="list-row">
+        <label :for="`${idPrefix}-temp-low`">最低 °C</label>
         <input
           :id="`${idPrefix}-temp-low`"
-          type="number"
+          type="number" inputmode="decimal"
           :min="climateTempRange[0]"
           :max="climateTempRange[1]"
           step="0.5"
-          class="picker-control"
           :value="Number(currentParams.target_temp_low ?? 20)"
           :disabled="disabled"
           @input="
@@ -396,15 +350,14 @@ function parseNum(raw: string, fallback: number): number {
           "
         />
       </div>
-      <div class="picker-col">
-        <label :for="`${idPrefix}-temp-high`" class="picker-label">最高温度 (°C)</label>
+      <div class="list-row">
+        <label :for="`${idPrefix}-temp-high`">最高 °C</label>
         <input
           :id="`${idPrefix}-temp-high`"
-          type="number"
+          type="number" inputmode="decimal"
           :min="climateTempRange[0]"
           :max="climateTempRange[1]"
           step="0.5"
-          class="picker-control"
           :value="Number(currentParams.target_temp_high ?? 24)"
           :disabled="disabled"
           @input="
@@ -414,35 +367,28 @@ function parseNum(raw: string, fallback: number): number {
       </div>
     </div>
 
-    <!-- Climate set_fan_mode -->
     <div v-else-if="modelValue.action === 'set_fan_mode'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-fan-mode`" class="picker-label">空调风速</label>
-        <select
-          :id="`${idPrefix}-fan-mode`"
-          class="picker-control"
-          :value="String(currentParams.fan_mode ?? '')"
-          :disabled="disabled"
-          @change="setParam('fan_mode', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="fm in climateFanModes" :key="fm" :value="fm">
-            {{ formatFanMode(fm) }}
-          </option>
-        </select>
-      </div>
+      <SelectRow label="风速"
+        :id="`${idPrefix}-fan-mode`"
+        :value="String(currentParams.fan_mode ?? '')"
+        :disabled="disabled"
+        @change="setParam('fan_mode', ($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="fm in climateFanModes" :key="fm" :value="fm">
+          {{ formatFanMode(fm) }}
+        </option>
+      </SelectRow>
     </div>
 
-    <!-- Cover set_position -->
     <div v-else-if="modelValue.action === 'set_position'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-pos`" class="picker-label">开合度 (0 全关 – 100 全开)</label>
+      <div class="list-row">
+        <label :for="`${idPrefix}-pos`">开合 %</label>
         <input
           :id="`${idPrefix}-pos`"
-          type="number"
+          type="number" inputmode="numeric"
           min="0"
           max="100"
           step="1"
-          class="picker-control"
           :value="Number(currentParams.position ?? 50)"
           :disabled="disabled"
           @input="
@@ -455,7 +401,6 @@ function parseNum(raw: string, fallback: number): number {
       </div>
     </div>
 
-    <!-- Fan turn_on optional params -->
     <div
       v-else-if="
         selectedDevice?.type === 'fan' &&
@@ -465,30 +410,16 @@ function parseNum(raw: string, fallback: number): number {
       "
       class="param-row"
     >
-      <div v-if="selectedDevice.actions.includes('set_percentage')" class="opt-param-item">
-        <label class="check-inline">
-          <input
-            type="checkbox"
-            :checked="currentParams.percentage !== undefined"
-            :disabled="disabled"
-            @change="
-              setParam(
-                'percentage',
-                ($event.target as HTMLInputElement).checked ? 50 : undefined,
-              )
-            "
-          />
-          <span>指定风速 (%)</span>
-        </label>
+      <div v-if="selectedDevice.actions.includes('set_percentage')" class="list-row">
+        <span>风速 %</span>
         <input
           v-if="currentParams.percentage !== undefined"
           :id="`${idPrefix}-fan-on-pct`"
           aria-label="开启风速百分比"
-          type="number"
+          type="number" inputmode="numeric"
           min="0"
           max="100"
           :step="fanStep"
-          class="picker-control param-num"
           :value="Number(currentParams.percentage)"
           :disabled="disabled"
           @input="
@@ -498,51 +429,34 @@ function parseNum(raw: string, fallback: number): number {
             )
           "
         />
+        <Switch class="sdk-switch" aria-label="指定风速 (%)"
+          :checked="currentParams.percentage !== undefined"
+          :disabled="disabled"
+          @checked-change="setParam('percentage', $event ? 50 : undefined)"><SwitchThumb /></Switch>
       </div>
 
-      <div
-        v-if="selectedDevice.actions.includes('set_preset_mode') && fanPresets.length > 0"
-        class="opt-param-item"
+      <SelectRow label="预设"
+        v-if="selectedDevice.actions.includes('set_preset_mode') && fanPresets.length"
+        :id="`${idPrefix}-fan-on-preset`"
+        aria-label="开启风扇预设模式"
+        :value="String(currentParams.preset_mode ?? '')"
+        :disabled="disabled"
+        @change="setParam('preset_mode', ($event.target as HTMLSelectElement).value || undefined)"
       >
-        <label class="check-inline">
-          <input
-            type="checkbox"
-            :checked="currentParams.preset_mode !== undefined"
-            :disabled="disabled"
-            @change="
-              setParam(
-                'preset_mode',
-                ($event.target as HTMLInputElement).checked ? fanPresets[0] : undefined,
-              )
-            "
-          />
-          <span>指定预设模式</span>
-        </label>
-        <select
-          v-if="currentParams.preset_mode !== undefined"
-          :id="`${idPrefix}-fan-on-preset`"
-          aria-label="开启风扇预设模式"
-          class="picker-control"
-          :value="String(currentParams.preset_mode)"
-          :disabled="disabled"
-          @change="setParam('preset_mode', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="pm in fanPresets" :key="pm" :value="pm">{{ pm }}</option>
-        </select>
-      </div>
+        <option value="">不指定</option>
+        <option v-for="pm in fanPresets" :key="pm" :value="pm">{{ formatPresetMode(pm) }}</option>
+      </SelectRow>
     </div>
 
-    <!-- Fan set_percentage -->
     <div v-else-if="modelValue.action === 'set_percentage'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-fan-pct`" class="picker-label">风速百分比 (0–100%)</label>
+      <div class="list-row">
+        <label :for="`${idPrefix}-fan-pct`">风速 %</label>
         <input
           :id="`${idPrefix}-fan-pct`"
-          type="number"
+          type="number" inputmode="numeric"
           min="0"
           max="100"
           :step="fanStep"
-          class="picker-control"
           :value="Number(currentParams.percentage ?? 50)"
           :disabled="disabled"
           @input="
@@ -555,93 +469,67 @@ function parseNum(raw: string, fallback: number): number {
       </div>
     </div>
 
-    <!-- Fan set_preset_mode -->
     <div v-else-if="modelValue.action === 'set_preset_mode'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-fan-preset`" class="picker-label">预设模式</label>
-        <select
-          :id="`${idPrefix}-fan-preset`"
-          class="picker-control"
-          :value="String(currentParams.preset_mode ?? '')"
-          :disabled="disabled"
-          @change="setParam('preset_mode', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="pm in fanPresets" :key="pm" :value="pm">{{ pm }}</option>
-        </select>
-      </div>
+      <SelectRow label="预设"
+        :id="`${idPrefix}-fan-preset`"
+        :value="String(currentParams.preset_mode ?? '')"
+        :disabled="disabled"
+        @change="setParam('preset_mode', ($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="pm in fanPresets" :key="pm" :value="pm">{{ formatPresetMode(pm) }}</option>
+      </SelectRow>
     </div>
 
-    <!-- Fan oscillate -->
     <div v-else-if="modelValue.action === 'oscillate'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-oscillate`" class="picker-label">左右摇头</label>
-        <select
-          :id="`${idPrefix}-oscillate`"
-          class="picker-control"
-          :value="currentParams.oscillating ? 'true' : 'false'"
-          :disabled="disabled"
-          @change="
-            setParam('oscillating', ($event.target as HTMLSelectElement).value === 'true')
-          "
-        >
-          <option value="true">开启摇头</option>
-          <option value="false">关闭摇头</option>
-        </select>
-      </div>
+      <SelectRow label="摇头"
+        :id="`${idPrefix}-oscillate`"
+        :value="currentParams.oscillating ? 'true' : 'false'"
+        :disabled="disabled"
+        @change="
+          setParam('oscillating', ($event.target as HTMLSelectElement).value === 'true')
+        "
+      >
+        <option value="true">开启摇头</option>
+        <option value="false">关闭摇头</option>
+      </SelectRow>
     </div>
 
-    <!-- Fan set_direction -->
     <div v-else-if="modelValue.action === 'set_direction'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-dir`" class="picker-label">送风方向</label>
-        <select
-          :id="`${idPrefix}-dir`"
-          class="picker-control"
-          :value="String(currentParams.direction ?? 'forward')"
-          :disabled="disabled"
-          @change="setParam('direction', ($event.target as HTMLSelectElement).value)"
-        >
-          <option value="forward">正转送风</option>
-          <option value="reverse">反转循环</option>
-        </select>
-      </div>
+      <SelectRow label="方向"
+        :id="`${idPrefix}-dir`"
+        :value="String(currentParams.direction ?? 'forward')"
+        :disabled="disabled"
+        @change="setParam('direction', ($event.target as HTMLSelectElement).value)"
+      >
+        <option value="forward">正转送风</option>
+        <option value="reverse">反转循环</option>
+      </SelectRow>
     </div>
 
-    <!-- EV charger set_current -->
     <div v-else-if="modelValue.action === 'set_current'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-current-a`" class="picker-label">
-          充电电流 (1–{{ maxChargerCurrent }} A)
-        </label>
-        <select
-          :id="`${idPrefix}-current-a`"
-          class="picker-control"
-          :value="Number(currentParams.current_a ?? chargerCurrentChoices[0] ?? 16)"
-          :disabled="disabled"
-          @change="
-            setParam('current_a', Number(($event.target as HTMLSelectElement).value))
-          "
-        >
-          <option v-for="amps in chargerCurrentChoices" :key="amps" :value="amps">
-            {{ amps }} A
-          </option>
-        </select>
-      </div>
+      <SelectRow label="电流"
+        :id="`${idPrefix}-current-a`"
+        :value="Number(currentParams.current_a ?? chargerCurrentChoices[0] ?? 16)"
+        :disabled="disabled"
+        @change="
+          setParam('current_a', Number(($event.target as HTMLSelectElement).value))
+        "
+      >
+        <option v-for="amps in chargerCurrentChoices" :key="amps" :value="amps">
+          {{ amps }} A
+        </option>
+      </SelectRow>
     </div>
 
-    <!-- EV charger set_duration_limit -->
     <div v-else-if="modelValue.action === 'set_duration_limit'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-dur-hours`" class="picker-label">
-          充电限时（小时，0 表示不限时）
-        </label>
+      <div class="list-row">
+        <label :for="`${idPrefix}-dur-hours`">限时 小时</label>
         <input
           :id="`${idPrefix}-dur-hours`"
-          type="number"
+          type="number" inputmode="numeric"
           min="0"
           max="24"
           step="1"
-          class="picker-control"
           :value="Number(currentParams.hours ?? 0)"
           :disabled="disabled"
           @input="
@@ -651,32 +539,17 @@ function parseNum(raw: string, fallback: number): number {
       </div>
     </div>
 
-    <!-- Vehicle set_target_soc -->
     <div v-else-if="modelValue.action === 'set_target_soc'" class="param-row">
-      <div class="opt-param-item">
-        <label class="check-inline">
-          <input
-            type="checkbox"
-            :checked="currentParams.target_soc === null"
-            :disabled="disabled"
-            @change="
-              setParam(
-                'target_soc',
-                ($event.target as HTMLInputElement).checked ? null : 80,
-              )
-            "
-          />
-          <span>不限制（关闭自动停充）</span>
-        </label>
+      <div class="list-row">
+        <span>目标电量 %</span>
         <input
-          v-if="currentParams.target_soc !== null"
+          v-if="typeof currentParams.target_soc === 'number'"
           :id="`${idPrefix}-target-soc`"
           aria-label="目标电量百分比"
-          type="number"
+          type="number" inputmode="numeric"
           min="50"
           max="100"
           step="1"
-          class="picker-control param-num"
           :value="Number(currentParams.target_soc ?? 80)"
           :disabled="disabled"
           @input="
@@ -686,20 +559,22 @@ function parseNum(raw: string, fallback: number): number {
             )
           "
         />
+        <Switch class="sdk-switch" aria-label="充到目标电量后停止"
+          :checked="typeof currentParams.target_soc === 'number'"
+          :disabled="disabled"
+          @checked-change="setParam('target_soc', $event ? 80 : null)"><SwitchThumb /></Switch>
       </div>
     </div>
 
-    <!-- Media player set_volume -->
     <div v-else-if="modelValue.action === 'set_volume'" class="param-row">
-      <div class="picker-col">
-        <label :for="`${idPrefix}-vol`" class="picker-label">音量 (0–100%)</label>
+      <div class="list-row">
+        <label :for="`${idPrefix}-vol`">音量 %</label>
         <input
           :id="`${idPrefix}-vol`"
-          type="number"
+          type="number" inputmode="numeric"
           min="0"
           max="100"
           step="1"
-          class="picker-control"
           :value="Number(currentParams.volume ?? 50)"
           :disabled="disabled"
           @input="
@@ -712,87 +587,13 @@ function parseNum(raw: string, fallback: number): number {
 </template>
 
 <style scoped>
-.action-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.picker-row,
-.param-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.param-row:has(> :only-child) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-@media (max-width: 520px) {
-  .picker-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.picker-col {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.picker-label {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-  font-weight: 500;
-}
-
-.picker-control {
-  width: 100%;
-  min-height: var(--touch-min);
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-control);
-  background-color: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-base);
-  line-height: 1.25;
-}
-
-select.picker-control {
-  padding: 10px 36px 10px 12px;
-  line-height: 1.2;
-}
-
-.opt-param-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.check-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--touch-min);
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.check-inline input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--color-accent);
-}
-
-.param-num {
-  width: 108px;
-}
+.picker-row, .param-row { display: contents; }
+.action-picker :deep(.list-row) { min-height: 52px; }
+[data-kiosk=true] .action-picker :deep(.list-row) { min-height: 64px; }
+.action-picker :deep(.list-row)::before { left: 0; }
+.param-row > :first-child { border-top: 1px solid var(--color-border); }
+.list-row > :is(span:not(.list-end), label):first-child { margin-right: auto; }
+input { width: 76px; height: 44px; border: solid transparent; border-width: 2px 0; border-radius: 12px; background: var(--glass-chip) padding-box; color: var(--color-ink); text-align: center; font: 500 17px/1 var(--font-digits); font-variant-numeric: tabular-nums; appearance: textfield; }
+[data-kiosk=true] input { height: 52px; border-block-width: 6px; }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; }
 </style>

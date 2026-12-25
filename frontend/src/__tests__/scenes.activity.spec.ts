@@ -20,11 +20,17 @@ describe('household command results', () => {
     expect(failureLabel(error)).toBe(label);
   });
 
-  it('keeps mixed results distinct and shows the household name or original alias', () => {
+  it('hides driver codes and English messages from device and scene failures', () => {
+    expect(failureDetail('ha_error', {}, 'home_assistant_error')).toBe('设备没有执行');
+    expect(failureDetail('err_10', {}, 'Timeout: 设备过热')).toBe('设备过热');
+    expect(failureDetail('1/1 actions failed: old.lamp (connection refused)', {})).toBe('1/1 项未完成，未知设备（设备没有执行）');
+  });
+
+  it('keeps mixed results distinct and shows the household name or unknown device', () => {
     const error = '2/3 actions failed: room.lamp (已被后续操作替代)、old.light (设备离线，未发送指令)';
     expect(failureLabel(error)).toBe('未完成');
     expect(failureDetail(error, { 'room.lamp': { name: '卧室灯' } }))
-      .toBe('2/3 项未完成，卧室灯（已被后续操作替代）、old.light（设备离线，未发送指令）');
+      .toBe('2/3 项未完成，卧室灯（已被后续操作替代）、未知设备（设备离线，未发送指令）');
     expect(failureDetail('timeout', {})).toContain('请核对设备状态');
   });
 });
@@ -47,6 +53,18 @@ describe('scenes, activity, and connection stores', () => {
     id: 100, at: '2026-12-07T12:00:00Z', ok: false, reviewed: ['lamp'],
     failures: [{ alias: 'lamp', action: 'turn_off', error: 'timeout' }],
   } };
+
+  it('restores the prior order when saving a drop fails', async () => {
+    setToken('dev-token');
+    const scenes = useScenesStore();
+    const list = [initial, { ...initial, id: 'day', name: '早安' }];
+    scenes.applyScenes(list);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 409 })));
+    const save = scenes.reorderScenes(['day', initial.id]);
+    expect(scenes.scenes[0].id).toBe('day');
+    await expect(save).rejects.toThrow();
+    expect(scenes.scenes).toEqual(list);
+  });
 
   it.each(['load', 'reorder', 'delete', 'failed reorder'])(
     'keeps a newer household snapshot when a %s response arrives late', async (op) => {
@@ -76,7 +94,7 @@ describe('scenes, activity, and connection stores', () => {
     scenes.applyScenes([newer]);
     await response;
     expect(scenes.lastResults[initial.id]).toBeUndefined();
-    expect(scenes.feedback[initial.id]).toBeUndefined();
+    expect(scenes.sceneById(initial.id)?.last_run?.failures).toEqual(newer.last_run!.failures);
     expect(scenes.scenes).toEqual([newer]);
   });
 
@@ -121,7 +139,7 @@ describe('scenes, activity, and connection stores', () => {
     );
 
     await scenesStore.executeScene('s_night');
-    expect(ui.toasts[0]?.title).toBe('晚安：1 项失败');
+    expect(ui.toasts[0]?.title).toBe('晚安：1 项未完成');
     expect(ui.toasts[0]?.items).toHaveLength(1);
     expect(ui.toasts[0]?.items?.[0]?.alias).toBe('d2');
   });

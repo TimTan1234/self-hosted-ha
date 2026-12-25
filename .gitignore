@@ -29,3 +29,7 @@ frontend/playwright-report/
 *.db-wal
 *.db-shm
 *.egg-info/
+
+# private 3D models of the real home (car and rooms), never committed
+frontend/src/assets/models/local/
+frontend/src/assets/rooms/local/

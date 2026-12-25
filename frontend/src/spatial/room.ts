@@ -1,0 +1,411 @@
+import * as THREE from 'three';
+import { createView, release } from './view';
+import { loadModel } from './load';
+import type { Layout, lighting, Point, ProjectedMarker } from '@/utils/room3d';
+import { readRoom, type RoomData, type Header } from './roomFile';
+
+const decoded = new Map<string, Promise<RoomData>>();
+export function loadRoom(url: string, signal: AbortSignal) {
+  if (signal.aborted) return Promise.reject<RoomData>(signal.reason);
+  const cached = decoded.get(url);
+  if (cached) return cached;
+  const pending = fetchRoom(url, signal);
+  decoded.set(url, pending);
+  function forget() {
+    if (decoded.get(url) === pending) decoded.delete(url);
+  }
+  signal.addEventListener('abort', forget, { once: true });
+  pending.then(() => signal.removeEventListener('abort', forget), forget);
+  return pending;
+}
+
+function fetchRoom(url: string, signal: AbortSignal) {
+  return loadModel(url, signal, async bytes => {
+    signal.throwIfAborted();
+    if (typeof Worker === 'undefined') return readRoom(bytes);
+    const worker = new Worker(new URL('./roomWorker.ts', import.meta.url), { type: 'module' });
+    try {
+      return await new Promise<RoomData>((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        worker.onerror = reject;
+        worker.onmessage = e => e.data ? resolve(e.data) : reject(Error('无法读取房间'));
+        worker.postMessage(bytes, [bytes]);
+      });
+    } finally {
+      worker.terminate();
+    }
+  });
+}
+
+type Light = ReturnType<typeof lighting>;
+const film = `
+uniform float ex;
+vec3 film(vec3 x) {
+  x *= ex;
+  float m = max(x.r,max(x.g,x.b));
+  vec3 t = vec3(1.) - exp(-x*1.25);
+  vec3 d = mix(t,vec3(1.)-exp(-vec3(m)*1.25),smoothstep(.9,4.5,m)*.55);
+  return pow(d,vec3(1./2.2));
+}
+vec4 finish(vec3 x) {
+  float noise = fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
+  return vec4(film(x)+(noise-.5)/255.,1.);
+}`;
+const shade = `
+  vec3 li = c[0]*a.x+c[1]*a.y+c[2]*a.z+c[3]*a.w+
+            c[4]*b.x+c[5]*b.y+c[6]*b.z+c[7]*b.w+
+            c[8]*d.x+c[9]*d.y+c[10]*d.z+c[11]*d.w;
+  gl_FragColor=finish(li*q+e);`;
+const flat = 'varying vec2 u; void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
+
+function build(scene: THREE.Scene, { S, mesh, ghost, maps }: RoomData) {
+  const vectors = (n: number) => Array.from({length:n}, () => new THREE.Vector3());
+  const layers = [S.max, ...S.planes.map(p => p.max)].map(max => ({ max, value: vectors(12) }));
+  const uni = {
+    c: layers[0], k: {value: vectors(16)}, T: {value: 0}, ex: {value: 0},
+    sky: {value: new THREE.Vector3()}, lo: {value: new THREE.Vector3(...S.lo)}, span: {value: S.span},
+  };
+  const textures: THREE.Texture[] = [];
+  function add(geometry: THREE.BufferGeometry, vertexShader: string, fragmentShader: string,
+    extra: Record<string,THREE.IUniform> = {}) {
+    const material = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: {...uni,...extra},
+      vertexShader, fragmentShader: film + fragmentShader });
+    const obj = new THREE.Mesh(geometry, material);
+    obj.frustumCulled = false;
+    scene.add(obj);
+    return obj;
+  }
+  const g = new THREE.BufferGeometry();
+  const vb = new THREE.InterleavedBuffer(mesh.vertex, 4);
+  const lb = new THREE.InterleavedBuffer(mesh.light, S.width);
+  g.setAttribute('position', new THREE.InterleavedBufferAttribute(vb, 3, 0, true));
+  for (let i = 0; i < S.width/4; i++)
+    g.setAttribute('ABD'[i], new THREE.InterleavedBufferAttribute(lb, 4, i*4, true));
+  g.setAttribute('G', new THREE.BufferAttribute(mesh.material, 4));
+  if (mesh.morph) g.setAttribute('Z', new THREE.BufferAttribute(mesh.morph, 4));
+  g.setIndex(new THREE.BufferAttribute(mesh.index, 1));
+  const vary = 'centroid varying vec4 a,b,d; centroid varying float q; centroid varying vec3 e;';
+  add(g, `
+    uniform vec3 k[16],lo;
+    uniform float span,T;
+    attribute vec4 A,B,D,G;
+    ${mesh.morph ? 'attribute vec4 Z;' : ''}
+    ${vary}
+    void main(){
+      a=A*A; b=B*B; d=D*D;
+      q=G.x/255.;
+      e=G.y>254.?vec3(0.):k[int(G.y+.5)]*G.z/40.;
+      vec3 p=(position${mesh.morph ? '+Z.xyz/65535.*T' : ''})*span+lo;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+    }`, `uniform vec3 c[12]; ${vary} void main(){${shade}}`);
+
+  S.planes.forEach((p,n) => {
+    const tx = [0,1,2].map(i => {
+      const data = maps[n][i];
+      const t = new THREE.DataTexture(data ?? new Uint8Array(4), data ? p.nu : 1, data ? p.nv : 1);
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      textures.push(t);
+      return { value: t };
+    });
+    const U = p.nu*p.step, V = p.nv*p.step;
+    const xyz: number[] = [], uv: number[] = [], indices: number[] = [];
+    function vertex(a: number,b: number) {
+      xyz.push(...p.o.map((x,k) => x + p.u[k]*a + p.v[k]*b));
+      uv.push(a/U,b/V);
+    }
+    if (p.poly) {
+      p.poly.forEach(q => vertex(...q));
+      for (let i=1; i<p.poly.length-1; i++) indices.push(0,i,i+1);
+    } else for (const [a,b,x,y] of p.cells ?? [[0,0,U,V]]) {
+      const i = xyz.length/3;
+      vertex(a,b); vertex(x,b); vertex(x,y); vertex(a,y);
+      indices.push(i,i+1,i+2,i,i+2,i+3);
+    }
+    const f = new THREE.BufferGeometry();
+    f.setAttribute('position', new THREE.Float32BufferAttribute(xyz,3));
+    f.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+    f.setIndex(indices);
+    add(f,flat,`
+      uniform vec3 c[12];
+      uniform float q;
+      uniform sampler2D ta,tb,td;
+      varying vec2 u;
+      void main(){
+        vec4 a=texture2D(ta,u), b=texture2D(tb,u), d=texture2D(td,u);
+        a*=a; b*=b; d*=d;
+        vec3 e=vec3(0.);
+        ${shade}
+      }`, {c:layers[n+1],ta:tx[0],tb:tx[1],td:tx[2],q:{value:p.albedo}});
+  });
+  const fan = { value: 0 }, tint = { value: new THREE.Vector3() };
+  if (ghost) {
+    const geometry = new THREE.BufferGeometry();
+    const vertices = new THREE.InterleavedBuffer(ghost.vertex, 4);
+    geometry.setAttribute('position', new THREE.InterleavedBufferAttribute(vertices, 3, 0, true));
+    geometry.setAttribute('opacityPair', new THREE.BufferAttribute(ghost.opacity, 2));
+    geometry.setAttribute('normal', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(ghost.normal, 4), 3, 0, true));
+    geometry.setIndex(new THREE.BufferAttribute(ghost.index, 1));
+    const varying = 'centroid varying vec3 n,v; centroid varying float a,disc;';
+    const vertex = `uniform vec3 lo; uniform float span,fan; attribute vec2 opacityPair;
+      ${varying}
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position*span+lo,1.);
+        n=normalMatrix*normal; v=-p.xyz;
+        disc=1.-opacityPair.x;
+        a=mix(opacityPair.x,opacityPair.y,fan);
+        gl_Position=a>0.?projectionMatrix*p:vec4(2.);
+      }`;
+    const depth = add(geometry, vertex, 'void main(){gl_FragColor=vec4(0.);}', { fan });
+    depth.material.colorWrite = false;
+    depth.renderOrder = 5;
+    const glass = add(geometry, vertex, `uniform vec3 tint;
+      ${varying}
+      void main(){
+        float f=1.-abs(dot(normalize(n),normalize(v)));
+        gl_FragColor=vec4(tint,mix((.16+.5*pow(f,1.6))*.5,.62,disc)*a);
+      }`, { fan, tint });
+    glass.material.transparent = true;
+    glass.material.depthWrite = false;
+    glass.renderOrder = 6;
+  }
+  const w = S.window;
+  if (w) {
+    const pane = add(new THREE.PlaneGeometry(w.z1-w.z0,w.y1-w.y0),flat,
+      'uniform vec3 sky; varying vec2 u; void main(){gl_FragColor=finish(sky*mix(.75,1.1,u.y));}');
+    pane.rotation.y = Math.PI/2;
+    pane.position.set(-S.wall+.01,(w.y0+w.y1)/2,(w.z0+w.z1)/2);
+  }
+  return {
+    apply(light: Light) {
+      light.k.forEach((v,i) => uni.k.value[i].fromArray(v));
+      for (const { value, max } of layers)
+        light.c.forEach((v,i) => value[i].fromArray(v).multiplyScalar(max[i] ?? 0));
+      fan.value = light.fan;
+      tint.value.set(.86,.90,.98).lerp(new THREE.Vector3(.32,.35,.40), light.day);
+      uni.T.value = light.t;
+      uni.sky.value.fromArray(light.sky);
+      uni.ex.value = light.ex;
+    },
+    dispose() {
+      textures.forEach(t => t.dispose());
+      release(scene);
+      scene.clear();
+    },
+  };
+}
+
+function fit(cam: THREE.PerspectiveCamera, S: Header, W: number, H: number, free: DOMRect,
+  angle: Layout['phone'], turn: number, zoom: number, target: THREE.Vector3) {
+  cam.clearViewOffset();
+  cam.aspect = W/H;
+  const [w,h,d] = S.size;
+  const mid = new THREE.Vector3(w/2,h*.42,d/2);
+  const corners = [-S.wall,w].flatMap(x => [-S.wall,h].flatMap(y =>
+    [-S.wall,d].map(z => new THREE.Vector3(x,y,z)))).filter(v => v.x <= 0 || v.y <= 0 || v.z <= 0);
+  const az = (angle.azimuth+turn)*Math.PI/180, el = angle.elevation*Math.PI/180;
+  const dir = new THREE.Vector3(Math.sin(az)*Math.cos(el), Math.sin(el), Math.cos(az)*Math.cos(el));
+  const box = new THREE.Box3(), v = new THREE.Vector3();
+  function place(distance: number) {
+    cam.position.copy(mid).addScaledVector(dir,distance);
+    cam.lookAt(mid);
+    cam.near = Math.max(.2,distance-5.5);
+    cam.far = distance+5.5;
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    box.makeEmpty();
+    for (const p of corners) box.expandByPoint(v.copy(p).project(cam));
+  }
+  let lo=4, hi=80;
+  for (let i=0; i<30; i++) {
+    const distance = (lo+hi)/2;
+    place(distance);
+    box.getSize(v);
+    if (v.x*W/2 > free.width || v.y*H/2 > free.height) lo=distance;
+    else hi=distance;
+  }
+  place(hi);
+  box.getCenter(v);
+  v.lerp(target.clone().project(cam), (zoom-1)*1.2);
+  const centerY = THREE.MathUtils.lerp(free.y+free.height/2,H/2,zoom-1);
+  cam.setViewOffset(W,H,(1+v.x)*W/2-(free.x+free.width/2)/zoom,
+    (1-v.y)*H/2-centerY/zoom,W/zoom,H/zoom);
+}
+
+export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOMRect,
+  project?: (markers: ProjectedMarker[]) => void) {
+  const cam = new THREE.PerspectiveCamera(wall ? 24 : 26);
+  const view = createView(canvas,cam,wall,() => position());
+  view.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+  let model: ReturnType<typeof build>, header: Header, layout: Layout, light: Light;
+  const flows = new Map<string, ReturnType<typeof airSheet>>();
+  let turn = 0, zoom = 1;
+  let origin: DOMRect | undefined;
+  let progress = 0;
+  function area() {
+    const dest = bounds();
+    if (!origin) return dest;
+    const mix = (a: number, b: number) => a + (b - a) * progress;
+    return new DOMRect(mix(origin.x, dest.x), mix(origin.y, dest.y),
+      mix(origin.width, dest.width), mix(origin.height, dest.height));
+  }
+  const target = new THREE.Vector3();
+  function position() {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    if (!model || !W || !H) return;
+    fit(cam,header,W,H,area(),wall ? layout.wall : layout.phone,turn,zoom,target);
+    if (!project) return;
+    const screen = (at: number[]) => {
+      const v = new THREE.Vector3(...at).project(cam);
+      return { x: (1+v.x)*W/2, y: (1-v.y)*H/2 };
+    };
+    const [w,h,d] = header.size, edge = -header.wall;
+    // The top of each wall is a sloping line in screen space, even while turning.
+    const wallTop = (x: number) => {
+      const peak = screen([edge,h,edge]);
+      const end = screen(x < peak.x ? [edge,h,d] : [w,h,edge]);
+      const t = end.x === peak.x ? 0 : THREE.MathUtils.clamp((x-peak.x)/(end.x-peak.x),0,1);
+      return THREE.MathUtils.lerp(peak.y,end.y,t);
+    };
+    project(layout.devices.map(p => {
+      // Only the button moves. Focus, lighting and air flow use the physical anchor.
+      const [dx,dy] = p.markerOffset ?? [0,0];
+      const anchor = screen(p.at);
+      const x = anchor.x + dx;
+      return { alias: p.alias, x, y: anchor.y+dy, temperature: p.show === 'temperature',
+        wallY: dy < 0 ? wallTop(x) : undefined };
+    }));
+  }
+  return {
+    cover: view.cover,
+    prepare: view.start,
+    set(data: RoomData, next: Layout, initial: Light) {
+      model?.dispose();
+      view.stop();
+      origin = undefined;
+      flows.clear();
+      header = data.S;
+      layout = next;
+      turn = 0;
+      zoom = 1;
+      model = build(view.scene,data);
+      model.apply(light = initial);
+      position();
+      view.invalidate();
+    },
+    update(next: Light, immediate: boolean) {
+      const from = light;
+      function step(t: number) {
+        const mix = (a: number,b: number) => a+(b-a)*t;
+        const vec = (a: number[],b: number[]) => a.map((v,i) => mix(v,b[i]));
+        light = t === 1 ? next : {
+          c: from.c.map((v,i) => vec(v,next.c[i])), k: from.k.map((v,i) => vec(v,next.k[i])),
+          fan: mix(from.fan,next.fan), day: mix(from.day,next.day),
+          sky: vec(from.sky,next.sky), t: mix(from.t,next.t), ex: mix(from.ex,next.ex),
+        };
+        model.apply(light);
+      }
+      view.animate(immediate ? 1 : 280,step);
+    },
+    air(alias: string, source: NonNullable<Point['air']>, color: 'cool' | 'warm') {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      let flow = flows.get(alias);
+      if (!flow) {
+        flow = airSheet(source);
+        flows.set(alias, flow);
+        view.scene.add(flow.mesh);
+      }
+      if (flow.mesh.visible && flow.color === color) return;
+      flow.color = color;
+      view.animate(2400, t => flow.draw(t, light.day), 'air:' + alias);
+    },
+    focus(at?: number[]) {
+      if (wall) return;
+      const start = zoom, from = target.clone();
+      const to = at ? new THREE.Vector3(...at) : from;
+      if (start === 1) from.copy(to);
+      view.animate(320,t => {
+        target.lerpVectors(from,to,t);
+        zoom = start+((at ? 1.5 : 1)-start)*t;
+        position();
+      },'zoom');
+    },
+    rotate(degrees?: number) {
+      const start = turn;
+      view.animate(degrees == null ? 300 : 1,t => {
+        turn = degrees ?? start*(1-t)**3;
+        position();
+      },'rotate');
+    },
+    enter(rect: DOMRect, done: () => void) {
+      origin = rect;
+      progress = 0;
+      position();
+      view.drawNow();
+      return () => view.animate(360, t => {
+        progress = t * t * (3 - 2 * t);
+        if (t === 1) {
+          origin = undefined;
+          done();
+        }
+        position();
+      }, 'enter');
+    },
+    position,
+    reframe() { position(); view.invalidate(); },
+    dispose() { model?.dispose(); view.dispose(); },
+  };
+}
+
+function airSheet({ at, to, width }: NonNullable<Point['air']>) {
+  const length = Math.hypot(to[0], to[2]);
+  const cols = 24, rows = 40;
+  const xyz: number[] = [], uv: number[] = [], indices: number[] = [];
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
+    const u = i / cols, v = j / rows;
+    const side = (u - .5) * width * (1 + .35 * v) / length;
+    const out = 1 - (1 - v) ** 1.6;
+    xyz.push(at[0] + to[0]*out - to[2]*side, at[1] + to[1]*v*v, at[2] + to[2]*out + to[0]*side);
+    uv.push(u, v);
+    if (i < cols && j < rows) {
+      const k = j * (cols + 1) + i;
+      indices.push(k, k+1, k+cols+1, k+1, k+cols+2, k+cols+1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(indices);
+  const uniforms = { t: { value: 0 }, tint: { value: new THREE.Vector3() }, k: { value: 0 } };
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, transparent: true, depthWrite: false, uniforms,
+    vertexShader: 'centroid ' + flat,
+    fragmentShader: `uniform float t,k; uniform vec3 tint; centroid varying vec2 u;
+      void main(){
+        float s=0.;
+        for(int i=0;i<6;i++){
+          float f=float(i),c=.06+f*.176+.03*sin(f*2.4+u.y*3.0+t*.9);
+          float w=.075+.045*fract(f*.618),p=fract(u.y*.55-t*(.50+.14*fract(f*.41))+f*.37),d=(u.x-c)/w;
+          s+=exp(-d*d)*smoothstep(0.,.5,p)*smoothstep(1.,.5,p);
+        }
+        float veil=smoothstep(0.,.22,u.x)*smoothstep(1.,.78,u.x);
+        float env=smoothstep(0.,.35,t)*smoothstep(2.4,1.7,t),front=smoothstep(0.,.25,t*1.5-u.y);
+        float a=(.30*veil+.62*min(s,1.)*veil)*smoothstep(0.,.05,u.y)*pow(1.-u.y,1.25)*env*front*k;
+        gl_FragColor=vec4(tint,a);
+      }`,
+  }));
+  mesh.visible = false;
+  mesh.renderOrder = 7;
+  const daylight = new THREE.Vector3();
+  return {
+    mesh, color: '',
+    draw(t: number, day: number) {
+      mesh.visible = t < 1;
+      uniforms.t.value = t * 2.4;
+      uniforms.k.value = .72 + day * .03;
+      const cool = this.color === 'cool';
+      uniforms.tint.value.fromArray(cool ? [.60,.88,1] : [1,.68,.42])
+        .lerp(daylight.fromArray(cool ? [.30,.64,.93] : [.97,.58,.28]), day);
+    },
+  };
+}

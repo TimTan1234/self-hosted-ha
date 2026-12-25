@@ -356,7 +356,8 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     await flushPromises();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(document.body.querySelector('#device-rename-error')?.textContent).toContain('不能为空');
+    expect(form.querySelector('button[type=submit]')?.hasAttribute('disabled')).toBe(true);
+    expect(document.body.querySelector('#device-rename-error')).toBeNull();
 
     // Rejects 65-char name without calling API
     input.value = '测'.repeat(65);
@@ -366,6 +367,16 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     await flushPromises();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.body.querySelector('#device-rename-error')?.textContent).toContain('64');
+
+    fetchMock.mockRejectedValueOnce(new Error('保存失败'));
+    input.value = '待重试';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flushPromises();
+    expect(document.querySelector('#device-rename-error')?.textContent).toBeTruthy();
+    expect(input.value).toBe('待重试');
+    expect(w.emitted('update:open')).toBeUndefined();
 
     // Accepts trimmed valid name
     input.value = '  新净化器  ';
@@ -426,6 +437,8 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     });
     await flushPromises();
 
+    document.querySelector<HTMLButtonElement>(".editor-form .summary")!.click();
+    await flushPromises();
     const devSelect = document.body.querySelector('#scene-act-0-device') as HTMLSelectElement;
     devSelect.value = charger.alias;
     devSelect.dispatchEvent(new Event('change'));
@@ -452,7 +465,7 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     await flushPromises();
 
-    expect(document.body.querySelector('.form-error')?.textContent).toContain(
+    expect(document.body.querySelector('.editor-form [role=alert]')?.textContent).toContain(
       'actions[0]: custom backend error',
     );
     w.unmount();
@@ -496,11 +509,15 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     });
     await flushPromises();
 
-    await w.get('button[aria-label="删除场景 观影"]').trigger('click');
+    await w.get('button[aria-label="观影，打开详情"]').trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('[aria-label="编辑场景"]')!.click();
+    await flushPromises();
+    document.querySelector<HTMLButtonElement>('#scene-form button.list-error')!.click();
     await flushPromises();
 
     const confirmBtn = document.body.querySelector(
-      'button.danger-confirm-btn',
+      '.review-dialog button[data-agent-confirm]',
     ) as HTMLButtonElement | null;
     expect(confirmBtn).toBeTruthy();
     confirmBtn!.click();
@@ -518,7 +535,8 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     const schedulesStore = useSchedulesStore();
     const light = makeLight();
     devicesStore.applySnapshot({ [light.alias]: light });
-    const initialSchedule = makeSchedule();
+    useRoomsStore().setRooms([{ id: 'living_room', name: '客厅', icon: null }]);
+    const initialSchedule = makeSchedule({ version: 'v1', next_phases: { at: '2099-01-01T07:30:00+08:00' } });
     schedulesStore.applySchedules([initialSchedule]);
 
     const editor = mount(ScheduleEditorDialog, {
@@ -528,8 +546,7 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     await flushPromises();
 
     // Enable until toggle via clicking its switch
-    const switches = document.body.querySelectorAll('[role="switch"]');
-    (switches[1] as HTMLButtonElement).click();
+    document.querySelector<HTMLButtonElement>('[aria-label="设置结束时间与动作"]')!.click();
     await flushPromises();
 
     const atInput = document.body.querySelector('#schedule-at-input') as HTMLInputElement;
@@ -541,13 +558,32 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     untilInput.value = '06:00';
     untilInput.dispatchEvent(new Event('input'));
     await flushPromises();
-    expect(document.body.textContent).toContain('跨午夜：将在次日 06:00 执行');
+    expect(document.body.textContent).toContain('次日结束');
+    expect(untilInput.value).toBe('06:00');
 
     // Equal at & until shows error and blocks submit
     untilInput.value = '22:00';
     untilInput.dispatchEvent(new Event('input'));
     await flushPromises();
-    expect(document.body.textContent).toContain('结束时间不能与开始时间相同');
+    expect(document.body.textContent).toContain('结束时间不能和开始时间相同');
+    const create = vi.spyOn(schedulesStore, 'createSchedule').mockResolvedValue(makeSchedule());
+    const submit = document.querySelector<HTMLButtonElement>('[form=schedule-form]')!;
+    submit.click();
+    expect(create).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(untilInput);
+    untilInput.value = '06:00';
+    untilInput.dispatchEvent(new Event('input'));
+    for (const day of document.querySelectorAll<HTMLButtonElement>('.days button')) day.click();
+    await flushPromises();
+    expect(document.body.textContent).toContain('至少选一天');
+    submit.click();
+    expect(create).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.querySelector('.days button'));
+    document.querySelector<HTMLButtonElement>('.days button')!.click();
+    await flushPromises();
+    submit.click();
+    await flushPromises();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: '吸顶灯 打开', enabled: true }));
     editor.unmount();
 
     // WeeklyScheduleCard requires confirmation before POST /api/schedules/{id}/run
@@ -571,15 +607,29 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     expect(card.text()).not.toContain('模拟');
     expect(card.text()).toContain('尚未执行');
 
-    await card.get('button[aria-label="立即执行定时 早起开灯"]').trigger('click');
+    await card.get('.schedule-item .edit').trigger('click');
+    await flushPromises();
+    const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('.item-actions button'));
+    expect(actions.map(btn => btn.textContent)).toEqual(['立即执行', expect.stringMatching(/^跳过下一次.*07:30/), '删除']);
+    const name = document.querySelector<HTMLInputElement>('#schedule-name-input')!;
+    name.value = '修改';
+    name.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(actions.every(btn => btn.disabled)).toBe(true);
+    name.value = initialSchedule.name;
+    name.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(actions.every(btn => !btn.disabled)).toBe(true);
+    actions[0]!.click();
     await flushPromises();
     expect(fetchMock).not.toHaveBeenCalledWith(
       '/api/schedules/morning_light/run',
       expect.anything(),
     );
 
+    expect(document.querySelector('.review-dialog p')?.textContent).toBe('客厅的吸顶灯 打开 60%。原来的定时不变。');
     const runConfirm = document.body.querySelector(
-      'button.primary-confirm-btn',
+      '.review-dialog button.positive',
     ) as HTMLButtonElement | null;
     runConfirm!.click();
     await flushPromises();
@@ -598,7 +648,83 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     card.unmount();
   });
 
-  it('HomeView renders room overview cleanly without mock energy card or 后端待扩 tags', async () => {
+  it('shows overnight, skip, failure, power protection and countdown review states', async () => {
+    const store = useSchedulesStore();
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const light = makeLight();
+    useDevicesStore().applySnapshot({ [light.alias]: light });
+    store.applySchedules([
+      makeSchedule({ at: '23:00', skip: { at: tomorrow + 'T23:00:00Z' } }),
+      makeSchedule({ id: 'failed', last_result: 'error', last_error: 'timeout' }),
+      makeSchedule({ id: 'blocked', blocked_by_power: true }),
+    ]);
+    const timer = { id: 'timer', device: light.alias, source: '家人', due: '2099-01-01T21:45:00+08:00', reason: '请核对设备' };
+    store.applyCountdowns([{ ...timer, status: 'sending' }]);
+    const card = mount(WeeklyScheduleCard, { props: { deviceAlias: light.alias } });
+    expect(card.text()).toContain('正在核对关闭结果');
+    expect(card.text()).not.toContain('未来 24 小时');
+    const rows = card.findAll('.schedule-item');
+    expect(rows[0]!.text()).toContain('23:00–22:30 次日');
+    expect(rows[0]!.text()).toContain('工作日　打开 60%');
+    expect(rows[0]!.text()).toContain('已跳过 明天 23:00');
+    expect(rows[1]!.get('.list-error').text()).toContain('等待响应超时');
+    expect(rows[2]!.text()).toContain('断电保护已拦截');
+    expect(rows[2]!.get('[role=switch]').attributes('disabled')).toBeDefined();
+    store.applyCountdowns([{ ...timer, status: 'review' }]);
+    await flushPromises();
+    expect(card.text()).toContain('请核对设备');
+    expect(card.text()).toContain('已核对');
+    card.unmount();
+  });
+
+  it('keeps failed saves by the footer and stale draft recovery at the top', async () => {
+    const light = makeLight();
+    useDevicesStore().applySnapshot({ [light.alias]: light });
+    const store = useSchedulesStore();
+    vi.spyOn(store, 'updateSchedule').mockRejectedValueOnce(new Error('保存失败'))
+      .mockRejectedValueOnce(new ApiHttpError(412, '冲突'));
+    vi.spyOn(store, 'fetchSchedules').mockResolvedValue([makeSchedule({ name: '新名称' })]);
+    const editor = mount(ScheduleEditorDialog, { props: { open: true, schedule: makeSchedule() } });
+    try {
+      await flushPromises();
+      const submit = document.querySelector<HTMLButtonElement>('[form=schedule-form]')!;
+      submit.click();
+      await flushPromises();
+      expect(document.querySelector('.sheet-footer [role=alert]')?.textContent).toBe('保存失败');
+      submit.click();
+      await flushPromises();
+      expect(document.querySelector('.sheet-body > :first-child')?.textContent).toContain('草稿已保留');
+      expect(submit.disabled).toBe(true);
+      document.querySelector<HTMLButtonElement>('.sheet-body [role=alert] button')!.click();
+      await flushPromises();
+      expect(document.querySelector<HTMLInputElement>('#schedule-name-input')!.value).toBe('新名称');
+      expect(submit.disabled).toBe(false);
+    } finally { editor.unmount(); }
+  });
+
+  it('keeps an automatic name linked to the selected action', async () => {
+    const light = makeLight();
+    useDevicesStore().applySnapshot({ [light.alias]: light });
+    const update = vi.spyOn(useSchedulesStore(), 'updateSchedule').mockResolvedValue(makeSchedule());
+    const editor = mount(ScheduleEditorDialog, {
+      props: { open: true, schedule: makeSchedule({ name: '吸顶灯 打开 60%', enabled: false }) },
+    });
+    await flushPromises();
+    const input = document.querySelector<HTMLInputElement>('#schedule-name-input')!;
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('吸顶灯 打开 60%');
+    const action = document.querySelector<HTMLSelectElement>('#sched-then-action')!;
+    action.value = 'turn_off';
+    action.dispatchEvent(new Event('change'));
+    await flushPromises();
+    expect(input.placeholder).toBe('吸顶灯 关闭');
+    document.querySelector<HTMLButtonElement>('[form=schedule-form]')!.click();
+    await flushPromises();
+    expect(update).toHaveBeenCalledWith('morning_light', expect.objectContaining({ name: '吸顶灯 关闭', enabled: false }), undefined);
+    editor.unmount();
+  });
+
+  it('HomeView renders running device overview cleanly without mock energy card or 后端待扩 tags', async () => {
     const connection = useConnectionStore();
     const roomsStore = useRoomsStore();
     const devicesStore = useDevicesStore();
@@ -621,12 +747,13 @@ describe('v3.6 device rename, scenes CRUD/reorder & weekly schedules', () => {
     await router.isReady();
 
     const w = mount(HomeView, {
-      global: { plugins: [router] },
+      global: { provide: { editFavorites: vi.fn() }, plugins: [router] },
     });
     await flushPromises();
 
-    expect(w.text()).toContain('房间概览');
-    expect(w.text()).toContain('客厅');
+    await w.get('.lights-trigger').trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('.sheet-head h2')?.textContent).toBe('正在运行'));
+    expect(document.querySelector('.sheet-body')?.textContent).toContain('客厅');
     expect(w.text()).not.toContain('后端待扩');
     expect(w.text()).not.toContain('模拟数据');
     expect(w.text()).not.toContain('本周全屋能耗');

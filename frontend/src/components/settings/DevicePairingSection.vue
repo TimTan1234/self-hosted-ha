@@ -1,15 +1,5 @@
 <script setup lang="ts">
-import { Button } from '@ui-sdk/vue/button';
-import { Input } from '@ui-sdk/vue/input';
 import { computed, nextTick, ref, watch } from 'vue';
-import { mdiContentCopy, mdiKeyPlus, mdiTrashCanOutline } from '@mdi/js';
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/vue/dialog';
 import { createDeviceToken, getDeviceTokens, revokeDeviceToken, setTokenPerson } from '@/api/http';
 import type { DeviceTokenInfo, IssuedDeviceToken } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
@@ -17,11 +7,11 @@ import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useUiStore } from '@/stores/ui';
 
 const props = defineProps<{
-  initialTokens: DeviceTokenInfo[];
+  initialTokens: DeviceTokenInfo[] | null; error: boolean;
 }>();
 
 const ui = useUiStore();
-const tokens = ref<DeviceTokenInfo[]>(props.initialTokens);
+const tokens = ref<DeviceTokenInfo[]>(props.initialTokens ?? []);
 const deviceNameInput = ref('');
 const personInput = ref('');
 const editing = ref<number | null>(null);
@@ -40,7 +30,7 @@ const revoking = ref(false);
 watch(
   () => props.initialTokens,
   (next) => {
-    tokens.value = next;
+    tokens.value = next ?? [];
   },
 );
 
@@ -78,7 +68,6 @@ async function savePerson(item: DeviceTokenInfo) {
     const updated = await setTokenPerson(item.id, person || null);
     tokens.value = tokens.value.map(row => row.id === item.id ? updated : row);
     finishEditing(item.id);
-    ui.pushToast(person ? '已更新使用者' : '已改为家庭共用', 'success');
   } catch {
     editError.value = '使用者未保存，请确认设备仍有效后重试。';
   } finally {
@@ -154,7 +143,7 @@ async function copyText(text: string, successTitle: string): Promise<void> {
     await navigator.clipboard.writeText(text);
     ui.pushToast(successTitle, 'success');
   } catch {
-    ui.pushToast('请长按或手动复制文本', 'info');
+    ui.pushToast('复制失败，请允许访问剪贴板后重试', 'info');
   }
 }
 
@@ -176,20 +165,20 @@ async function confirmRevoke(): Promise<void> {
     revokeTarget.value = null;
     if (editing.value === target.id) editing.value = null;
     tokens.value = tokens.value.map(row => row.id === target.id ? { ...row, revoked: true } : row);
-    ui.pushToast(`已吊销设备「${target.name}」的访问令牌`, 'success');
+    ui.pushToast(`已停用设备“${target.name}”的访问令牌`, 'success');
     await refreshTokens().catch(() => {});
   } catch (err) {
-    ui.pushToast(err instanceof Error ? err.message : '吊销令牌失败', 'error');
+    ui.pushToast(err instanceof Error ? err.message : '停用令牌失败', 'error');
   } finally {
     revoking.value = false;
   }
 }
 
-function formatDateTime(iso: string | null): string {
+function formatDateTime(iso: string | null, relative = true): string {
   if (!iso) return '尚未使用';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const rel = formatRelativeTime(iso);
+  const rel = relative && formatRelativeTime(iso);
   const stamp = d.toLocaleString('zh-CN', {
     month: '2-digit',
     day: '2-digit',
@@ -199,503 +188,72 @@ function formatDateTime(iso: string | null): string {
   });
   return rel ? `${stamp} (${rel})` : stamp;
 }
+function revokeDescription(device: DeviceTokenInfo) {
+  const last = device.last_used_at ? '最近使用 ' + formatDateTime(device.last_used_at, false) : '尚未使用';
+  return `#${device.id} ${device.person || '家庭共用'}，${last}。停用后立即断开，不能恢复。`;
+}
+
+import Sheet from '../Sheet.vue';
+import ConfirmationDialog from '../ConfirmationDialog.vue';
+import { mdiPlus, mdiChevronRight, mdiContentCopy, mdiLink } from '@mdi/js';
+const open = defineModel<boolean>('open', { required: true });
+defineEmits(['closed','retry']);
+const adding = ref(false);
+const addButton = ref<HTMLButtonElement>();
+function back() {
+  if (editing.value !== null) return finishEditing(editing.value);
+  adding.value = false;
+  createError.value = '';
+  void nextTick(() => addButton.value?.focus());
+}
+const current = computed(() => tokens.value.find(t => t.id === editing.value));
+const revoked = computed(() => tokens.value.filter(t => t.revoked));
 </script>
-
 <template>
-  <div class="settings-card pairing-section">
-    <div class="card-head">
-      <div>
-        <h2>设备配对与令牌管理</h2>
+  <Sheet v-model:open="open" :back="!issuedToken && (adding || !!current)" :hide-close="!!issuedToken" @back="back"
+    :title="issuedToken?.name || current?.name || (adding ? '新建配对' : '已配对的设备')" @closed="$emit('closed')">
+    <template #action>
+      <button v-if="!adding && !current && initialTokens && !error" class="detail-round" ref="addButton" aria-label="新建配对" @click="adding = true"><MdiIcon :path="mdiPlus"/></button>
+    </template>
+    <template v-if="issuedToken">
+      <svg v-if="qrSvgData" class="qr-frame" :viewBox="'0 0 '+qrSvgData.size+' '+qrSvgData.size" aria-label="配对二维码" shape-rendering="crispEdges"><path :d="qrSvgData.path" fill="black"/></svg>
+      <span class="sr-only" data-testid="one-time-token">{{ issuedToken.token }}</span>
+      <p>{{ qrSvgData ? '用这台设备的相机扫一扫。' : '请复制配对链接。' }}关闭后不能再看。</p>
+      <div class="list-group">
+        <button class="list-row" @click="copyText(issuedToken.token,'令牌已复制')"><MdiIcon :path="mdiContentCopy"/>复制令牌</button>
+        <button class="list-row" @click="copyText(pairingUrl,'配对链接已复制')"><MdiIcon :path="mdiLink"/>复制配对链接</button>
       </div>
-    </div>
-
-    <form class="create-form" @submit.prevent="handleCreateToken">
-      <div class="create-row">
-        <label for="pairing-device-name" class="field-label">新设备名称
-          <Input id="pairing-device-name" v-model="deviceNameInput" maxlength="48" autocomplete="off"
-            placeholder="客厅平板、我的手机" :disabled="creating" class="name-input" />
-        </label>
-        <label for="pairing-person" class="field-label">使用者（选填）
-          <Input id="pairing-person" v-model="personInput" maxlength="32" autocomplete="off" aria-describedby="person-help"
-            placeholder="留空表示家庭共用" :disabled="creating" class="name-input" />
-        </label>
-      </div>
-      <p id="person-help" class="hint">使用者只用于 AI 称呼和操作记录，不代表任何权限。共用墙板可以留空。</p>
-      <Button type="submit" class="create-btn" :disabled="creating">
-        <MdiIcon :path="mdiKeyPlus" :size="18" />
-        <span>{{ creating ? '生成中…' : '生成配对令牌' }}</span>
-      </Button>
-      <p v-if="createError" class="error-text" role="alert">{{ createError }}</p>
+    </template>
+    <form v-else-if="adding" id="issue" class="pairing-section" @submit.prevent="handleCreateToken">
+      <input id="pairing-device-name" v-model="deviceNameInput" class="field" maxlength="48" autocomplete="off" aria-label="新设备名称" placeholder="设备名"/>
+      <input v-model="personInput" class="field" maxlength="32" autocomplete="off" aria-label="使用者（选填）" placeholder="使用者（选填）"/>
+      <p v-if="createError" role="alert" class="list-error">{{ createError }}</p>
     </form>
-
-    <ul v-if="tokens.length" class="token-list">
-      <li
-        v-for="item in tokens"
-        :key="item.id"
-        class="token-item"
-        :data-revoked="item.revoked || undefined"
-      >
-        <div class="token-meta">
-          <div class="token-title-row">
-            <strong>{{ item.name }}</strong>
-            <span class="token-id">#{{ item.id }}</span>
-            <span class="token-badge" :data-revoked="item.revoked || undefined">
-              {{ item.revoked ? '已吊销' : '有效' }}
-            </span>
-          </div>
-          <div v-if="editing !== item.id" class="person-row">
-            <span>{{ item.person || '家庭共用' }}</span>
-            <Button v-if="!item.revoked" :id="'edit-person-' + item.id" class="edit-btn"
-              :disabled="saving" :aria-label="'修改使用者 ' + item.name + ' #' + item.id"
-              @click="editPerson(item)">修改使用者</Button>
-          </div>
-          <form v-else class="person-form" @submit.prevent="savePerson(item)" @keydown.esc.prevent="!saving && finishEditing(item.id)">
-            <label :for="'person-' + item.id" class="field-label">使用者
-              <Input :id="'person-' + item.id" v-model="personDraft" maxlength="32" autocomplete="off"
-                :disabled="saving" placeholder="留空表示家庭共用" class="name-input" />
-            </label>
-            <p v-if="editError" role="alert" class="error-text">{{ editError }}</p>
-            <div class="person-row">
-              <Button type="button" class="edit-btn" :disabled="saving" @click="finishEditing(item.id)">取消</Button>
-              <Button v-if="personDraft" type="button" class="edit-btn" :disabled="saving"
-                @click="personDraft = ''">清空</Button>
-              <Button type="submit" class="create-btn" :disabled="saving">
-                {{ personDraft.trim() ? '保存使用者' : '设为家庭共用' }}
-              </Button>
-            </div>
-          </form>
-          <p class="token-times tabular-nums">
-            <span>创建：{{ formatDateTime(item.created_at) }}</span>
-            <span>·</span>
-            <span>最近使用：{{ formatDateTime(item.last_used_at) }}</span>
-          </p>
-        </div>
-
-        <button
-          v-if="!item.revoked"
-          type="button"
-          class="revoke-btn"
-          :aria-label="'吊销令牌 ' + item.name + ' #' + item.id"
-          :disabled="saving"
-          @click="openRevokeConfirm(item)"
-        >
-          <MdiIcon :path="mdiTrashCanOutline" :size="16" />
-          <span>吊销</span>
-        </button>
-      </li>
-    </ul>
-    <p v-else class="hint">暂无通过系统配对生成的设备令牌。</p>
-
-    <Dialog
-      v-if="issuedToken"
-      :open="Boolean(issuedToken)"
-      presentation="auto"
-      @update:open="(v) => !v && closeIssuedModal()"
-    >
-      <DialogBackdrop class="modal-backdrop" />
-      <DialogContent class="modal-dialog" aria-labelledby="issued-token-title">
-        <DialogTitle id="issued-token-title" class="modal-title">
-          设备「{{ issuedToken.name }}」配对令牌已生成
-        </DialogTitle>
-        <DialogDescription class="modal-desc warn-note">
-          此令牌仅显示这一次，关闭弹窗后将无法再次查看，请立即扫码或复制保存。
-        </DialogDescription>
-
-        <div v-if="qrSvgData" class="qr-frame">
-          <svg
-            class="qr-svg"
-            :viewBox="`0 0 ${qrSvgData.size} ${qrSvgData.size}`"
-            role="img"
-            :aria-label="`设备 ${issuedToken.name} 的配对二维码`"
-            shape-rendering="crispEdges"
-          >
-            <path :d="qrSvgData.path" fill="#151311" />
-          </svg>
-        </div>
-
-        <div class="secret-box">
-          <span class="secret-label">一次性令牌</span>
-          <code class="secret-code" data-testid="one-time-token">{{ issuedToken.token }}</code>
-          <button
-            type="button"
-            class="copy-inline-btn"
-            @click="copyText(issuedToken.token, '设备令牌已复制')"
-          >
-            <MdiIcon :path="mdiContentCopy" :size="16" />
-            <span>复制令牌</span>
-          </button>
-        </div>
-
-        <div class="secret-box">
-          <span class="secret-label">快捷配对链接</span>
-          <code class="secret-code">{{ pairingUrl }}</code>
-          <button
-            type="button"
-            class="copy-inline-btn"
-            @click="copyText(pairingUrl, '快捷配对链接已复制')"
-          >
-            <MdiIcon :path="mdiContentCopy" :size="16" />
-            <span>复制链接</span>
-          </button>
-        </div>
-
-        <div class="modal-actions">
-          <button type="button" class="primary-close-btn" @click="closeIssuedModal">
-            我已保存并关闭
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
-
-    <Dialog
-      v-if="revokeTarget"
-      :open="Boolean(revokeTarget)"
-      presentation="auto"
-      @update:open="(v) => !v && closeRevokeConfirm()"
-    >
-      <DialogBackdrop class="modal-backdrop" />
-      <DialogContent class="modal-dialog" aria-labelledby="revoke-dialog-title">
-        <DialogTitle id="revoke-dialog-title" class="modal-title">
-          确认吊销「{{ revokeTarget.name }}」#{{ revokeTarget.id }}？
-        </DialogTitle>
-        <DialogDescription class="modal-desc">
-          {{ revokeTarget.person || '家庭共用' }}，最近使用时间为 {{ formatDateTime(revokeTarget.last_used_at) }}。吊销后将立即断开该令牌的所有连接，其他设备不受影响。该操作不可撤销。
-        </DialogDescription>
-        <div class="modal-actions">
-          <button
-            type="button"
-            class="ghost-btn"
-            autofocus
-            :disabled="revoking"
-            @click="closeRevokeConfirm"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            class="danger-confirm-btn"
-            :disabled="revoking"
-            @click="confirmRevoke"
-          >
-            {{ revoking ? '吊销中…' : '确认吊销' }}
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  </div>
+    <form v-else-if="current" id="person" @submit.prevent="savePerson(current)">
+      <input :id="'person-'+current.id" v-model="personDraft" class="field" maxlength="32" aria-label="使用者" placeholder="使用者"/>
+      <p v-if="editError" class="list-error" role="alert">{{ editError }}</p>
+      <button type="button" class="list-row list-error" :disabled="saving" @click="openRevokeConfirm(current)">停用这台设备</button>
+      <ConfirmationDialog v-if="revokeTarget" :title="'停用“'+revokeTarget.name+'”？'" :description="revokeDescription(revokeTarget)" confirm-label="确认停用" :disabled="revoking" @answer="$event ? confirmRevoke() : closeRevokeConfirm()"/>
+    </form>
+    <button v-else-if="error" class="list-row list-error" @click="$emit('retry')">暂时无法读取配对列表，重新读取</button>
+    <p v-else-if="!tokens.length" class="list-row">还没有设备</p>
+    <div v-else class="token-list list-group">
+      <button v-for="t in tokens.filter(t=>!t.revoked)" :id="'edit-person-'+t.id" :key="t.id" class="list-row token-item" @click="editPerson(t)">
+        <span>{{ t.name }}<span class="sr-only">#{{ t.id }} {{ t.person ? "" : "家庭共用" }}</span><span class="list-sub">{{ t.person ? t.person+'　' : '' }}{{ formatDateTime(t.last_used_at) }}</span></span><MdiIcon class="list-end" :path="mdiChevronRight"/>
+      </button>
+      <details v-if="revoked.length"><summary class="list-row">已停用<span class="list-end">{{ revoked.length }}<MdiIcon :path="mdiChevronRight"/></span></summary>
+        <div v-for="t in revoked" :key="t.id" class="list-row token-item"><span>{{ t.name }}<span class="sr-only">#{{ t.id }}</span><span class="list-sub">{{ t.person }}　{{ formatDateTime(t.last_used_at) }}</span></span></div>
+      </details>
+    </div>
+    <template #footer>
+      <button v-if="issuedToken" @click="closeIssuedModal(); back()">完成</button>
+      <button v-else-if="adding" form="issue" :disabled="creating">生成</button>
+      <button v-else-if="current" form="person" :disabled="saving">保存</button>
+    </template>
+  </Sheet>
 </template>
-
 <style scoped>
-.card-head h2 {
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-
-.hint {
-  margin-top: 2px;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.create-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.token-id { color: var(--color-ink-muted); font-size: var(--text-xs); }
-.person-form { margin-top: 10px; }
-.person-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: var(--text-sm); overflow-wrap: anywhere; }
-.person-form .person-row { margin-top: 8px; }
-.edit-btn { background: transparent; min-height: var(--touch-min); border: none;
-  padding: 0 4px; color: var(--color-accent-text); font-size: var(--text-sm); font-weight: 600; }
-.field-label {
-  display: grid;
-  min-width: 0;
-  gap: 6px;
-  flex: 1 1 170px;
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-  font-weight: 500;
-}
-
-.create-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.name-input {
-  color: var(--color-ink);
-  width: 100%;
-  min-width: 0;
-  min-height: var(--touch-min);
-  padding: 10px var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
-  font-size: var(--text-sm);
-  line-height: 1.25;
-}
-
-.create-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: var(--touch-min);
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
-  border: none;
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.create-btn > span {
-  text-box: trim-both cap alphabetic;
-}
-
-.create-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.error-text {
-  font-size: var(--text-xs);
-  color: var(--color-danger);
-}
-
-.token-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-}
-
-.token-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
-}
-
-.token-item[data-revoked] {
-  opacity: 0.65;
-}
-
-.token-meta {
-  min-width: 0;
-  flex: 1 1 220px;
-}
-
-.token-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.token-title-row strong {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.token-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-  background: var(--color-ok-soft);
-  color: var(--color-ok);
-}
-
-.token-badge[data-revoked] {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-}
-
-.token-times {
-  margin-top: 4px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.revoke-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: var(--touch-min);
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-danger);
-  background: var(--color-surface);
-  color: var(--color-danger);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.revoke-btn > span {
-  text-box: trim-both cap alphabetic;
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  background: var(--color-overlay);
-}
-
-.modal-dialog {
-  position: fixed;
-  z-index: 51;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(440px, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-  padding: 20px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-elevated);
-  color: var(--color-ink);
-  box-shadow: var(--shadow-sheet);
-}
-
-.modal-title {
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.modal-desc {
-  margin-top: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--color-ink-muted);
-  line-height: 1.5;
-}
-
-.warn-note {
-  color: var(--color-warn);
-  font-weight: 500;
-}
-
-.qr-frame {
-  margin: var(--space-4) auto;
-  width: 192px;
-  height: 192px;
-  padding: 10px;
-  border-radius: var(--radius-sm);
-  background: #ffffff;
-  border: 1px solid var(--color-border);
-}
-
-.qr-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.secret-box {
-  margin-top: var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.secret-label {
-  font-size: var(--text-xs);
-  color: var(--color-ink-muted);
-}
-
-.secret-code {
-  padding: 8px 10px;
-  border-radius: var(--radius-xs);
-  background: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  word-break: break-all;
-}
-
-.copy-inline-btn {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: var(--touch-min);
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-surface);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.copy-inline-btn > span {
-  text-box: trim-both cap alphabetic;
-}
-
-.modal-actions {
-  margin-top: var(--space-5);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.ghost-btn,
-.primary-close-btn,
-.danger-confirm-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-control);
-  background: var(--color-bg-subtle);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 1.2;
-  text-box: trim-both cap alphabetic;
-}
-
-.primary-close-btn {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-accent-ink);
-}
-
-.danger-confirm-btn {
-  background: var(--color-danger);
-  border-color: var(--color-danger);
-  color: var(--color-accent-ink);
-}
-
-.ghost-btn:disabled,
-.danger-confirm-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
+.qr-frame { align-self: center; width: min(232px,100%); background: white; border-radius: 20px; padding: 12px; }
+.token-item { min-height: 64px; }
+.pairing-section { display: grid; gap: 12px; }
 </style>

@@ -31,11 +31,9 @@ async function openThemed(
     .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
     .toBe(theme);
   if (path.startsWith('/device/')) {
-    await expect(page.locator('.detail-titles h1')).not.toHaveText('设备不存在');
+    await expect(page.locator('.detail-top h1')).toHaveText(/.+/);
   } else {
-    await expect(page.locator('.conn-pill:visible, .rail-status:visible').first()).toContainText(
-      '已连接',
-    );
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-conn', 'connected');
   }
   await page.waitForTimeout(300);
 }
@@ -88,25 +86,6 @@ test('capture responsive Dark and Light screenshots for M3', async ({ page, requ
     await openThemed(page, `/device/${encodeURIComponent(firstLight.alias)}`, 1280, 800, 'dark');
     await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-light-1280-dark.png` });
 
-    // Capture monitor_bar & strip models + open model switcher via per-device override
-    await page.evaluate((alias) => {
-      window.localStorage.setItem(
-        'ha_light_fixtures',
-        JSON.stringify({ [alias]: 'monitor_bar' }),
-      );
-    }, firstLight.alias);
-    await page.reload({ waitUntil: 'networkidle' });
-    await expect(page.locator('.hw-stage-light')).toHaveAttribute('data-fixture', 'monitor_bar');
-    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-light-monitor-bar-dark.png` });
-
-    await page.getByRole('button', { name: '更换灯具模型' }).click();
-    await page.getByRole('button', { name: '灯带' }).click();
-    await expect(page.locator('.hw-stage-light')).toHaveAttribute('data-fixture', 'strip');
-    await page.screenshot({ path: `${SCREENSHOT_DIR}/detail-light-strip-dark.png` });
-
-    await page.evaluate(() => {
-      window.localStorage.removeItem('ha_light_fixtures');
-    });
   }
 
   if (firstClimate) {
@@ -130,6 +109,10 @@ test('capture responsive Dark and Light screenshots for M3', async ({ page, requ
 
   await openThemed(page, '/scenes', 1280, 800, 'light');
   await page.screenshot({ path: `${SCREENSHOT_DIR}/scenes-1280-light.png` });
+
+  await openThemed(page, '/insights', 390, 844, 'dark');
+  await expect(page.locator('.insights .metrics')).toBeVisible();
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/insights-390-dark.png` });
 
   await openThemed(page, '/activity', 375, 812, 'dark');
   await page.screenshot({ path: `${SCREENSHOT_DIR}/activity-375-dark.png` });
@@ -161,27 +144,22 @@ test('capture responsive Dark and Light screenshots for M3', async ({ page, requ
   }
 
   await openThemed(page, '/settings', 375, 812, 'dark');
-  await expect(page.locator('.pairing-section')).toBeVisible();
-  await page.locator('.pairing-section').scrollIntoViewIfNeeded();
+  await page.getByText('已配对的设备').click();
+  await expect(page.getByRole('dialog',{name:'已配对的设备'})).toBeVisible();
+  await page.getByRole('dialog',{name:'已配对的设备'}).scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
   await page.screenshot({ path: `${SCREENSHOT_DIR}/settings-pairing-375-dark.png` });
 
-  // Dev gallery capture for air purifier hardware stage (ON & OFF)
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/__gallery', { waitUntil: 'networkidle' });
-  await page.evaluate(() => {
-    window.localStorage.setItem('ha_theme', 'dark');
-  });
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.locator('#gallery-purifier-on').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/stage-air-purifier-on-dark.png` });
-  await expect(page.locator('#gallery-purifier-off')).toBeVisible();
-  await page.locator('#gallery-purifier-on').screenshot({
-    path: `${SCREENSHOT_DIR}/stage-purifier-card-on.png`,
-  });
-  await page.locator('#gallery-purifier-off').screenshot({
-    path: `${SCREENSHOT_DIR}/stage-purifier-card-off.png`,
-  });
+  await openThemed(page, '/device/living_room.decor_lights', 390, 844, 'dark');
+  const toggle = page.getByRole('switch');
+  const checked = await toggle.isChecked();
+  await expect(toggle).toBeVisible();
+  await page.screenshot({ path: SCREENSHOT_DIR + '/detail-switch.png' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', String(!checked));
+  await page.screenshot({ path: SCREENSHOT_DIR + '/detail-switch-toggled.png' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', String(checked));
 
   // Kiosk v2 screenshots (1280x800 dark & light: control, edit, wallpaper screensaver, night)
   const kioskRoomId = firstLight?.room ?? devices[0]?.room ?? 'living_room';
@@ -253,7 +231,7 @@ test('capture responsive Dark and Light screenshots for M3', async ({ page, requ
       await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-v2-control-1280-${theme}.png` });
 
       // Edit mode screenshot
-      await page.getByRole('button', { name: '编辑' }).click();
+      await page.locator('.ambient-clock').press('Enter');
       await expect(page.locator('.kiosk-editbar')).toBeVisible();
       await page.waitForTimeout(200);
       await page.screenshot({ path: `${SCREENSHOT_DIR}/kiosk-v2-edit-1280-${theme}.png` });

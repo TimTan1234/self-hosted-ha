@@ -45,18 +45,19 @@ test('phone more menu opens, closes on Escape and outside click, and marks the c
   await page.setViewportSize({ width: 375, height: 812 });
   await setup(page);
   await page.goto('/?token=dev-token');
-  await expect(page.locator('.room-filter-track')).toBeVisible();
+  await expect(page.locator('.home-header')).toBeVisible();
   const more = page.locator('.mobile-more');
   const summary = more.locator('summary');
   await summary.click();
   await expect(more).toHaveAttribute('open');
+  await expect(page.locator('.tab-link[data-active]')).toHaveCount(0);
+  await expect(summary).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.keyboard.press('Escape');
   await expect(more).not.toHaveAttribute('open');
   await expect(summary).toBeFocused();
   await summary.click();
   await expect(more).toHaveAttribute('open');
-  // Plain heading, not a button: (100,200) lands on a room tile and navigates.
-  await page.locator('h1').first().click();
+  await page.mouse.click(10, 10);
   await expect(more).not.toHaveAttribute('open');
   await summary.click();
   await expect(more).toHaveAttribute('open');
@@ -66,46 +67,53 @@ test('phone more menu opens, closes on Escape and outside click, and marks the c
   await expect(more).toHaveAttribute('data-active');
 });
 
-test('home room filter marks the selected chip with aria-pressed and a different background', async ({ page }) => {
+test('room switcher moves the selected room to the left and changes its colour', async ({ page }) => {
   await setup(page);
-  await page.goto('/?token=dev-token');
-  const track = page.locator('.room-filter-track');
-  const all = track.getByRole('button', { name: '全部', exact: true });
-  const living = track.getByRole('button', { name: 'Living Room', exact: true });
-  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await page.goto('/room/gaming_room?token=dev-token');
+  const track = page.locator('.room-tabs');
+  const gaming = track.getByRole('link', { name: '游戏室', exact: true });
+  const living = track.getByRole('link', { name: '客厅', exact: true });
+  await expect(gaming).toHaveAttribute('aria-current', 'page');
   await living.click();
-  await expect(living).toHaveAttribute('aria-pressed', 'true');
-  await expect(all).toHaveAttribute('aria-pressed', 'false');
-  const bg = (loc: Locator) => loc.evaluate(el => getComputedStyle(el).backgroundColor);
-  expect(await bg(living)).not.toBe(await bg(all));
+  await expect(living).toHaveAttribute('aria-current', 'page');
+  await expect(gaming).not.toHaveAttribute('aria-current', 'page');
+  await expect(track.locator('a').first()).toHaveText('客厅');
+  const ink = (loc: Locator) => loc.evaluate(el => getComputedStyle(el).color);
+  expect(await ink(living)).not.toBe(await ink(gaming));
 });
 
 test('system theme follows the OS colour scheme in the desktop rail', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.clock.setFixedTime(new Date(2026, 11, 16, 11, 30));
   await page.emulateMedia({ colorScheme: 'light' });
   await setup(page, 'system');
   await page.goto('/?token=dev-token');
-  const rail = page.locator('.rail-theme-seg');
-  const light = rail.getByRole('button', { name: '浅色', exact: true });
-  const dark = rail.getByRole('button', { name: '深色', exact: true });
-  await expect(light).toHaveAttribute('aria-pressed', 'true');
-  await expect(dark).toHaveAttribute('aria-pressed', 'false');
+  const rail = page.locator('.bottom-tabbar');
+  const root = page.locator('html');
+  await expect(root).toHaveCSS('background-color', 'rgb(238, 240, 243)');
+  await expect(rail).toHaveCSS('color', 'rgb(91, 97, 106)');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(dark).toHaveAttribute('aria-pressed', 'true');
-  await expect(light).toHaveAttribute('aria-pressed', 'false');
+  await expect(root).toHaveCSS('background-color', 'rgb(10, 11, 13)');
+  await expect(rail).toHaveCSS('color', 'rgb(163, 168, 176)');
 });
 
-test('settings night switch keeps its thumb inside the switch in both states', async ({ page }) => {
+test('settings night selector keeps the current choice inside its row', async ({ page }) => {
   await setup(page);
   await page.goto('/settings?token=dev-token');
-  const sw = page.locator('.night-toggle-row [data-slot=switch]');
+  const sw = page.getByLabel('夜间调暗', {exact:true});
   await expect(sw).toBeVisible();
-  const first = await switchGeometry(sw);
-  expectThumbInside(first);
-  // Night preview is local UI state only; no request is sent.
-  await sw.click();
-  await expect.poll(() => sw.evaluate(el => el.hasAttribute('data-checked'))).toBe(!first.checked);
-  expectThumbInside(await switchGeometry(sw));
+  await expect(sw).toHaveValue('0');
+  for (const label of ['开','关','自动']) {
+    await sw.selectOption({label});
+    const row = sw.locator('..');
+    await expect(row.locator('.list-end')).toHaveText(label);
+    const box = (await row.boundingBox())!;
+    const choice = (await row.locator('.list-end').boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(choice.x - box.x).toBeGreaterThanOrEqual(-0.5);
+    expect(box.x + box.width - choice.x - choice.width).toBeGreaterThanOrEqual(-0.5);
+    await expect(page.locator('html')).toHaveAttribute('data-circadian',label === '开' ? 'night' : label === '关' ? 'day' : /day|night/);
+  }
 });
 
 test('automation switches keep their thumb inside the switch in both states', async ({ page }) => {
@@ -115,7 +123,7 @@ test('automation switches keep their thumb inside the switch in both states', as
     json: [rule('switch-on', true), rule('switch-off', false)],
   }));
   await page.goto('/automations?token=dev-token');
-  const cards = page.locator('.rule-card');
+  const cards = page.locator('.rule-row');
   await expect(cards).toHaveCount(2);
   const states = new Set<boolean>();
   for (const i of [0, 1]) {
