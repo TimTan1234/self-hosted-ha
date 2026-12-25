@@ -118,7 +118,7 @@ cd /workspace/self-hosted-ha/frontend && timeout 3600 npm run dev > /tmp/codex_t
 33. PWA 可安装（manifest、Service Worker 注册）；离线时外壳能打开。
 34. Lighthouse（移动端模拟）：Performance ≥ 90，Accessibility ≥ 95，PWA 可安装。无法运行 Lighthouse 就写“未运行”和原因。
 35. 键盘可以操作所有控件，焦点可见；对话框有正确的 ARIA。
-36. 深色/浅色 × 375 / 768 / 1280 宽度截图齐全（`frontend/screenshots/`）。
+36. 深色/浅色 × 375 / 768 / 1280 宽度截图齐全（`frontend/screenshots/`，由 `screenshots.spec.ts` 生成。其中 8 张 `*-3d-*` 用示例房间和默认车型在真实显卡上另拍，用例不会更新它们）。
 
 **H. 安全**
 37. 前端构建产物和浏览器存储中**没有 HA 令牌**（只允许出现用户自己的 hub 令牌）。在 `dist/` 中搜索 `eyJ`（JWT 前缀）应无结果。

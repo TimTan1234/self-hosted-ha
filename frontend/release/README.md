@@ -1,12 +1,12 @@
 # 家庭大屏前端候选版 2d57eaa0ba5f
 
-[桌面验收图册](../wireframes/release.html) · [设计与审查记录](../UI_REVIEW.md) · [稳定性复测](../soak/README.md)
+[设计与审查记录](../UI_REVIEW.md) · [稳定性复测](../soak/README.md)
 
 本次只打包前端。镜像适用于 Linux amd64，沿用现有后端、数据库与 HA。隔离容器已通过 Nginx 配置、10 个页面入口和静态资源检查。以下切换、回退命令留给部署时使用，未在家庭环境执行。
 
 ## 离线文件
 
-本目录中的 gallery.zip、镜像压缩包和校验文件仅保存在本地，Git 忽略这三项。图册需完整解压后打开 wireframes/release.html。没有压缩包时也可直接打开仓库内的图册。
+本目录中的 gallery.zip、镜像压缩包和校验文件仅保存在本地，Git 忽略这三项。gallery.zip 是旧界面的验收图册，完整解压后打开 wireframes/release.html。
 
 在目标主机确认架构并从本目录校验镜像，校验成功才导入。发布包 SHA256 为 `eda96a5746e092e1d27b1b2c561fbaeed7df336036c979ce2a5fe13deea89b52`。
 
@@ -66,4 +66,4 @@ node scripts/verify-pwa-lighthouse.mjs --desktop --pwa-only
 HA_UI_PREVIEW=1 npm run test:release
 ```
 
-常规截图用例会写入 screenshots。生产验收输出在 test-results/release，需在下一次 Playwright 运行前另存。确认视觉变化后再更新图册对应的 screenshots/release。
+常规截图用例会写入 screenshots。生产验收输出在 test-results/release，需在下一次 Playwright 运行前另存。
