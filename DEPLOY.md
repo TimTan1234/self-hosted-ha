@@ -43,7 +43,7 @@ docker compose run --rm --no-deps -T backend \
 （工具读取 `.env` 里的 `HA_URL` / `HA_TOKEN`。不要在 NAS 上 `pip install -e ".[dev]"`：`[dev]` 只是测试依赖，部署用不到。）
 对照实际挂载目录中的 `devices.yaml`，仅合并需要的新增条目。保留已有别名、房间、常用顺序和电脑插座的 `protect_power: true`，以免界面中的定时或场景失去目标。家庭部署一般修改 `config.home/devices.yaml`。
 
-充电桩可在实际挂载的设备文件中配置 `garage` 房间和 `garage.charger`、`garage.car`（`source: feyree`）。未连接该服务时保留注释。
+`config.home/devices.yaml` 已启用 `garage` 房间、`garage.charger` 和 `garage.car`（`source: feyree`），数据来自 `.env` 的 `FEYREE_URL`。该值为空时车库仍会显示，但充电桩和车辆一直是离线；没有充电桩服务的家庭把这三项注释掉。
 
 ### 自己家的 3D 房间和车（可选）
 自己家的房间和车模型是私人数据，不在仓库里。没有这些文件时，房间页显示卡片，车库显示默认车型。需要 3D 时，在构建 `web` 之前把文件复制到 NAS 的代码目录：

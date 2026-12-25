@@ -9,7 +9,8 @@ rooms:
   - {id: bedroom_yinuo, name: Yi Nuo 卧室, icon: mdi:bed, order: 3}
   - {id: bedroom_pooyee, name: Poo Yee 卧室, icon: mdi:bed-outline, order: 4}
   - {id: balcony, name: 阳台, icon: mdi:balcony, order: 5}
-  - {id: other, name: 其他, icon: mdi:home-outline, order: 6}
+  - {id: garage, name: 车库, icon: mdi:garage, order: 6}
+  - {id: other, name: 其他, icon: mdi:home-outline, order: 7}
 
 devices:
   # ---------------------------------------------------------------- 客厅
@@ -174,17 +175,16 @@ devices:
     type: sensor
 
   # ---------------------------------------------------------------- 充电桩（Feyree 服务，需要 .env 里的 FEYREE_URL）
-  # 先在 rooms 加 {id: garage, name: 车库, icon: mdi:garage, order: 6}，再取消下面的注释。
-  # garage.charger:
-  #   entity: ev_charger.feyree
-  #   name: 充电桩
-  #   room: garage
-  #   type: ev_charger
-  #   source: feyree
-  #   favorite: true
-  # garage.car:
-  #   entity: vehicle.feyree
-  #   name: 汽车
-  #   room: garage
-  #   type: vehicle
-  #   source: feyree
+  garage.charger:
+    entity: ev_charger.feyree
+    name: 充电桩
+    room: garage
+    type: ev_charger
+    source: feyree
+    favorite: true
+  garage.car:
+    entity: vehicle.feyree
+    name: 汽车
+    room: garage
+    type: vehicle
+    source: feyree
