@@ -5,9 +5,11 @@ import type { EVChargerDevice, VehicleDevice } from '@/api/types';
 import { useDevicesStore } from '@/stores/devices';
 import { useSchedulesStore } from '@/stores/schedules';
 import { sanitizeHttpUrl, useUiStore } from '@/stores/ui';
+import { capable } from '@/composables/useSpatialSupport';
+import { flight } from '@/utils/flight';
 import { formatChargerFault, formatVehicleCharging } from '@/utils/deviceMeta';
 import ViewSwitch from '../ViewSwitch.vue';
-import { garageScene, supportsSpatial, garageCommand, garageLabels, garageState } from '@/utils/garage';
+import { garageScene, garageCommand, garageLabels, garageState } from '@/utils/garage';
 import MdiIcon from '../MdiIcon.vue';
 import Sheet from '../Sheet.vue';
 import SwipeConfirm from '../controls/SwipeConfirm.vue';
@@ -20,7 +22,6 @@ const devices = useDevicesStore();
 const schedules = useSchedulesStore();
 const ui = useUiStore();
 const state = computed(() => props.charger ? garageState(props.charger, devices.isDeviceOffline(props.charger.alias)) : undefined);
-const capable = computed(() => supportsSpatial());
 const supported = computed(() => !!props.vehicle && !!props.charger && capable.value);
 const failed = ref(false);
 const GarageCanvas = defineAsyncComponent({
@@ -33,6 +34,7 @@ const vehicleOffline = computed(() => !!props.vehicle && devices.isDeviceOffline
 const scene = computed(() => garageScene(props.charger, props.vehicle, state.value === 'offline', vehicleOffline.value));
 const otherOpen = ref(false);
 function select(value: boolean) {
+  flight.instant = false;
   failed.value = false;
   ui.selectView(value);
 }
@@ -83,7 +85,9 @@ function confirm() {
 
 <template>
   <section class="garage" :class="{ wall, detail, expanded: panel }" :data-state="state" aria-label="车辆与充电">
-    <GarageCanvas v-if="spatial" :scene="scene" :wall="wall" :interactive="!detail" @fallback="persist => persist ? select(false) : failed = true" />
+    <Transition name="view">
+      <GarageCanvas v-if="spatial" :scene="scene" :wall="wall" :interactive="!detail" @fallback="persist => persist ? select(false) : failed = true" />
+    </Transition>
     <div class="hero">
       <div v-if="vehicle" role="group" :aria-label="vehicleLabel">
         <p class="soc" :class="{ muted: vehicleOffline }" :aria-hidden="soc == null || undefined">{{ soc ?? '--' }}<sup v-if="soc != null">%</sup></p>
@@ -100,9 +104,11 @@ function confirm() {
         </Teleport>
       </div>
     </div>
-    <div v-if="vehicle && !spatial" class="beam" :style="{ '--v': (soc ?? 0) + '%', '--t': vehicle.target_soc + '%' }">
-      <i /><b v-if="scene.target != null" />
-    </div>
+    <Transition name="view">
+      <div v-if="vehicle && !spatial" class="beam" :style="{ '--v': (soc ?? 0) + '%', '--t': vehicle.target_soc + '%' }">
+        <i /><b v-if="scene.target != null" />
+      </div>
+    </Transition>
     <Sheet v-if="spatial && others" v-model:open="otherOpen" title="其他设备"><slot /></Sheet>
     <slot v-else />
     <div v-if="charger || target" class="controls">
@@ -159,11 +165,15 @@ function confirm() {
 .hero { position: relative; z-index: 1; pointer-events: none; }
 .hero :is(button, a, .tools, [role="radiogroup"]) { pointer-events: auto; }
 .tools { display: grid; justify-items: end; gap: 12px; }
-.device-drawer .detail canvas { position: absolute; z-index: -1; }
-.garage:not(.detail) canvas { z-index: 0; }
+.device-drawer .detail .garage-canvas { position: absolute; z-index: -1; }
+.garage:not(.detail) .garage-canvas { z-index: 0; }
 @media (prefers-reduced-motion: no-preference) {
+  .garage .view-leave-active { transition: opacity 200ms linear; pointer-events: none; }
+  .garage .view-leave-to { opacity: 0; }
   .beam { animation: garage-view-in 240ms var(--ease-out) backwards; }
+  .garage:not(.detail) :is(.hero, .controls) { animation: garage-in 200ms 60ms var(--ease-out) backwards; }
 }
+@keyframes garage-in { from { opacity: 0; } }
 @keyframes garage-view-in {
   from { opacity: 0; translate: 0 6px; scale: .985; }
 }
@@ -334,7 +344,7 @@ function confirm() {
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 959px) {
   .expanded .hero { visibility: hidden; }
   .garage:not(.wall) { --soc: clamp(60px, 21dvh, 100px); --slide-height: 52px; padding-top: 0; }
-  .garage:not(.detail) canvas {
+  .garage:not(.detail) .garage-canvas {
     height: calc(100% - 138px - env(safe-area-inset-bottom));
     -webkit-mask-image: linear-gradient(black 86%, transparent);
     mask-image: linear-gradient(black 86%, transparent);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createView, release } from './view';
 import { loadModel } from './load';
-import { easeOutQuart, easeOutQuint, rubberBand, solveSpring } from './motion';
+import { easeOutQuart, rubberBand, solveSpring } from './motion';
 import type { Layout, lighting, Point, ProjectedMarker } from '@/utils/room3d';
 import { readRoom, type RoomData, type Header } from './roomFile';
 
@@ -249,7 +249,8 @@ function build(scene: THREE.Scene, { S, mesh, ghost, maps }: RoomData) {
 }
 
 function fit(cam: THREE.PerspectiveCamera, S: Header, W: number, H: number, free: DOMRect,
-  angle: Layout['phone'], turn: number, tilt: number, zoom: number, target: THREE.Vector3) {
+  angle: Layout['phone'], turn: number, tilt: number, zoom: number, target: THREE.Vector3, base: number, reference = H) {
+  cam.fov = Math.atan(Math.tan(base*Math.PI/360)*H/reference)*360/Math.PI;
   cam.clearViewOffset();
   cam.aspect = W/H;
   const [w,h,d] = S.size;
@@ -285,16 +286,29 @@ function fit(cam: THREE.PerspectiveCamera, S: Header, W: number, H: number, free
     (1-v.y)*H/2-centerY/zoom,W/zoom,H/zoom);
 }
 
+export function travelSpring(progress: number, velocity: number, goal: 0 | 1) {
+  return solveSpring(goal ? .46 : .40, 1, progress - goal, velocity, .0006, .00002);
+}
+
 export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOMRect,
   project?: (markers: ProjectedMarker[]) => void) {
-  const cam = new THREE.PerspectiveCamera(wall ? 24 : 26);
+  const base = wall ? 24 : 26;
+  const cam = new THREE.PerspectiveCamera(base);
   const view = createView(canvas,cam,wall,() => position());
   view.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   let model: ReturnType<typeof build>, header: Header, layout: Layout, light: Light;
   const flows = new Map<string, ReturnType<typeof airSheet>>();
   let turn = 0, turnVel = 0, tilt = 0, tiltVel = 0, zoom = 1, zoomVel = 0;
   let origin: DOMRect | undefined;
-  let progress = 0;
+  let progress = 0, progressVel = 0;
+  let sharpen: number | undefined;
+  let finishTravel: (() => void) | undefined;
+  function cancelTravel() {
+    clearTimeout(sharpen);
+    if (finishTravel) window.removeEventListener('resize', finishTravel);
+    finishTravel = undefined;
+    view.stop('enter');
+  }
   function angleBounds() {
     const base = layout ? (wall ? layout.wall : layout.phone) : { azimuth: 35, elevation: 36 };
     return {
@@ -318,11 +332,19 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
   }
   const target = new THREE.Vector3();
   const targetVel = new THREE.Vector3();
+  // While the room swings into place, its dots already wait where it will come to rest.
+  let swung = { turn: NaN, to: 0 };
   function position() {
     const W = canvas.clientWidth, H = canvas.clientHeight;
     if (!model || !W || !H) return;
-    fit(cam,header,W,H,area(),wall ? layout.wall : layout.phone,turn,tilt,zoom,target);
-    if (!project) return;
+    const look = (angle: number) => fit(cam,header,W,H,area(),wall ? layout.wall : layout.phone,angle,tilt,zoom,target,base,
+      origin ? origin.height+(H-origin.height)*progress : H);
+    const rest = swung.turn === turn ? swung.to : turn;
+    look(rest);
+    if (project && !origin) place(project,W,H);
+    if (rest !== turn) look(turn);
+  }
+  function place(project: (markers: ProjectedMarker[]) => void, W: number, H: number) {
     const screen = (at: number[]) => {
       const v = new THREE.Vector3(...at).project(cam);
       return { x: (1+v.x)*W/2, y: (1-v.y)*H/2 };
@@ -354,6 +376,7 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
       flows.clear();
       header = data.S;
       layout = next;
+      swung = { turn: NaN, to: 0 };
       turn = 0;
       turnVel = 0;
       tilt = 0;
@@ -379,7 +402,11 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
         };
         model.apply(light);
       }
-      view.animate(immediate ? 1 : 300,step);
+      if (immediate) {
+        view.stop('default');
+        step(1);
+        view.invalidate();
+      } else view.animate(300, step);
     },
     air(alias: string, source: NonNullable<Point['air']>, color: 'cool' | 'warm') {
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -507,53 +534,87 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
         position();
       }, 'rotate');
     },
-    transitionIn() {
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const startZoom = 0.93, startTurn = 6;
-      const sZoom = solveSpring(0.34, 1, startZoom - 1, 0, 0.001, 0.0005);
-      const sTurn = solveSpring(0.34, 1, startTurn, 0, 0.03, 0.002);
-      const duration = Math.max(1, sZoom.duration, sTurn.duration);
-      zoom = startZoom;
-      turn = startTurn;
-      position();
-      view.animate(duration, t => {
-        if (t === 1) {
-          zoom = 1;
-          zoomVel = 0;
-          turn = 0;
-          turnVel = 0;
-        } else {
-          const ms = t * duration;
-          zoom = 1 + sZoom.position(ms);
-          zoomVel = sZoom.velocity(ms);
-          turn = sTurn.position(ms);
-          turnVel = sTurn.velocity(ms);
-        }
-        position();
-      }, 'enter');
+    bind(b: () => DOMRect, p?: (markers: ProjectedMarker[]) => void) { bounds = b; project = p; },
+    redraw: view.refit,
+    coarse: view.coarse,
+    neutral() {
+      cancelTravel();
+      origin = undefined;
+      swung = { turn: NaN, to: 0 };
+      progress = progressVel = 0;
+      turn = turnVel = tilt = tiltVel = zoomVel = 0;
+      zoom = 1;
+      targetVel.set(0, 0, 0);
+      view.stop();
+      for (const flow of flows.values()) flow.mesh.visible = false;
     },
-    enter(rect: DOMRect, done: () => void, onReveal?: () => void) {
+    // One critically damped spring for both directions. It keeps its speed when the user turns back half way.
+    travel(rect: DOMRect, goal: 0 | 1, done: () => void, onReveal?: () => void) {
+      cancelTravel();
+      view.stop('rotate');
+      view.stop('zoom');
+      if (!origin) progress = goal ? 0 : 1;
       origin = rect;
-      progress = 0;
       let revealed = false;
-      position();
-      view.drawNow();
-      return () => view.animate(380, t => {
-        progress = easeOutQuint(t);
-        if (!revealed && (t >= 0.62 || t === 1)) {
+      const spring = travelSpring(progress, progressVel, goal);
+      const t0 = turn, l0 = tilt, z0 = zoom, p0 = progress || 1;
+      if (goal) {
+        view.coarse(true);
+        // Project once at the destination before takeoff, never against a moving camera.
+        origin = undefined;
+        position();
+        origin = rect;
+      }
+      view.refit();
+      const step = (t: number) => {
+        const ms = t * spring.duration;
+        progress = t === 1 ? goal : goal + spring.position(ms);
+        progressVel = t === 1 ? 0 : spring.velocity(ms);
+        if (!goal) {
+          turn = t0 * progress / p0;
+          tilt = l0 * progress / p0;
+          zoom = 1 + (z0 - 1) * progress / p0;
+        }
+        if (!revealed && goal && progress >= .8) {
           revealed = true;
           onReveal?.();
         }
         if (t === 1) {
+          cancelTravel();
           origin = undefined;
+          if (goal && project) sharpen = window.setTimeout(() => view.coarse(false), 80);
           done();
+          if (!goal) return;
         }
         position();
-      }, 'enter');
+      };
+      finishTravel = () => { step(1); if (goal) view.refit(); };
+      window.addEventListener('resize', finishTravel);
+      view.animate(spring.duration, step, 'enter');
+    },
+    freeze() {
+      clearTimeout(sharpen);
+      view.stop('default');
+      view.stop('zoom');
+      for (const [alias, flow] of flows) {
+        view.stop('air:' + alias);
+        flow.mesh.visible = false;
+      }
+    },
+    swing(from: number, to = 0) {
+      const s = solveSpring(.46, 1, from-to, turnVel, .03, .002);
+      swung = { turn: turn = from, to };
+      position();
+      view.animate(s.duration, t => {
+        turn = t === 1 ? to : to + s.position(t * s.duration);
+        turnVel = t === 1 ? 0 : s.velocity(t * s.duration);
+        swung = t === 1 ? { turn: NaN, to: 0 } : { turn, to };
+        position();
+      }, 'rotate');
     },
     position,
     reframe() { position(); view.invalidate(); },
-    dispose() { model?.dispose(); view.dispose(); },
+    dispose() { cancelTravel(); model?.dispose(); view.dispose(); },
   };
 }
 

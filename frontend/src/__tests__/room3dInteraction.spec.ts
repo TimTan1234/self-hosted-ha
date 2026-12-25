@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createPinia, setActivePinia } from 'pinia';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { Scene } from 'three';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { readRoom } from '@/spatial/roomFile';
 import * as view from '@/spatial/view';
+import { getActor } from '@/spatial/actors';
 import { room } from '@/spatial/room';
 import { lighting, type Layout } from '@/utils/room3d';
 import { useDevicesStore } from '@/stores/devices';
@@ -55,6 +56,15 @@ describe('3D room free orbit & spring API', () => {
       expect(stage.angles().turn).toBeCloseTo(20, 3);
       expect(stage.angles().tilt).toBeCloseTo(8, 3);
 
+      const first = vi.fn();
+      vi.mocked(create).mock.results[0].value.animate = (_duration: number, step: (t: number) => void) => {
+        step(0);
+        first(stage.angles());
+        step(1);
+      };
+      stage.swing(stage.angles().turn, 12);
+      expect(first).toHaveBeenCalledWith(expect.objectContaining({ turn: 20, tilt: 8 }));
+
       // Overshooting past maxTurn is softened by rubberBand and snaps back to maxTurn on release.
       const { maxTurn } = stage.angles();
       stage.orbit(maxTurn + 40, 0);
@@ -80,6 +90,13 @@ describe('3D room free orbit & spring API', () => {
 
 describe('RoomStage focus, unfocus & accidental tap guard', () => {
   const mockStage = {
+    bind: vi.fn(),
+    freeze: vi.fn(),
+    redraw: vi.fn(),
+    coarse: vi.fn(),
+    neutral: vi.fn(),
+    swing: vi.fn(),
+    travel: vi.fn(),
     set: vi.fn(),
     prepare: vi.fn(async () => {}),
     update: vi.fn(),
@@ -192,6 +209,93 @@ describe('RoomStage focus, unfocus & accidental tap guard', () => {
     await nextTick();
     return { wrapper, toggleSpy, fan, lamp };
   }
+
+  function mockAnimations() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const old = HTMLCanvasElement.prototype.animate;
+    HTMLCanvasElement.prototype.animate = function (_, options) {
+      const ms = typeof options === 'number' ? options : Number(options?.duration);
+      const timer = setTimeout(() => animation.onfinish?.call(animation, {} as AnimationPlaybackEvent), ms);
+      const animation = { currentTime: 120, cancel: () => clearTimeout(timer) } as Animation;
+      return animation;
+    };
+    return () => {
+      HTMLCanvasElement.prototype.animate = old;
+      vi.useRealTimers();
+    };
+  }
+
+  it('waits 300ms then fades for 200ms and falls back locally on failure', async () => {
+    const { wrapper } = await mountStage();
+    const source = wrapper.props('source');
+    const model = await import('@/spatial/room');
+    let reject!: () => void;
+    vi.mocked(model.loadRoom).mockReturnValueOnce(new Promise((_, fail) => { reject = () => fail(new Error('failed')); }));
+    const cleanup = mockAnimations();
+    try {
+      const canvas = wrapper.get('canvas').element;
+      await wrapper.setProps({ source: { url: 'missing.bin', layout: { ...source.layout, room: 'missing' } } });
+      await vi.advanceTimersByTimeAsync(499);
+      expect(wrapper.get('canvas').element).toBe(canvas);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wrapper.find('canvas').exists()).toBe(false);
+      reject();
+      await flushPromises();
+      expect(wrapper.emitted('fallback')).toEqual([[false]]);
+    } finally {
+      cleanup();
+      wrapper.unmount();
+    }
+  });
+
+  it.each(['living_room', 'third'])('keeps only %s after two quick switches', async destination => {
+    const { wrapper } = await mountStage();
+    const original = wrapper.props('source');
+    const change = async (room: string) => {
+      await wrapper.setProps({ source: { url: room + '.bin', layout: { ...original.layout, room } } });
+      await flushPromises();
+    };
+    const cleanup = mockAnimations();
+    try {
+      await change('second');
+      expect(wrapper.findAll('canvas')).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(120);
+      await change(destination);
+      expect(wrapper.findAll('canvas')).toHaveLength(destination === 'third' ? 3 : 2);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(wrapper.classes()).toContain('switching');
+      expect(wrapper.findAll('canvas')).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(110);
+      expect(wrapper.classes()).not.toContain('switching');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(wrapper.findAll('canvas').map(c => c.element)).toEqual([getActor(destination)!.canvas]);
+      expect(wrapper.emitted('fallback')).toBeUndefined();
+    } finally {
+      cleanup();
+      wrapper.unmount();
+    }
+  });
+
+  it('ignores a late failure after returning to the room still on screen', async () => {
+    const { wrapper } = await mountStage();
+    const source = wrapper.props('source');
+    const model = await import('@/spatial/room');
+    let reject!: () => void;
+    vi.mocked(model.loadRoom).mockReturnValueOnce(new Promise((_, fail) => { reject = () => fail(new Error('late')); }));
+    try {
+      const canvas = wrapper.get('canvas').element;
+      await wrapper.setProps({ source: { url: 'slow.bin', layout: { ...source.layout, room: 'slow' } } });
+      expect(wrapper.classes()).toContain('switching');
+      await wrapper.setProps({ source });
+      reject();
+      await flushPromises();
+      expect(wrapper.get('canvas').element).toBe(canvas);
+      expect(wrapper.classes()).not.toContain('switching');
+      expect(wrapper.emitted('fallback')).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+    }
+  });
 
   it('unfocuses on canvas tap, close button, and outside tap, and prevents accidental light toggle while zoomed', async () => {
     const { wrapper, toggleSpy, fan, lamp } = await mountStage();

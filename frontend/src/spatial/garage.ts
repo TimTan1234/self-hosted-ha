@@ -117,12 +117,9 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
       roughness: .28,
       metalness: .95
     });
-  const lamp = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(2.2, 2.3, 2.5)
-    }),
-    tail = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.2, .05, .04)
-    });
+  const head = new THREE.Color(2.2, 2.3, 2.5), rear = new THREE.Color(1.2, .05, .04);
+  const lamp = new THREE.MeshBasicMaterial({ color: head }),
+    tail = new THREE.MeshBasicMaterial({ color: rear });
 
   const scene = new THREE.Scene();
   const geo = new THREE.BufferGeometry();
@@ -173,18 +170,19 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
       g: { value: new THREE.Vector3(...tint(initial)) },
       bg: { value: background() },
       lite: { value: light ? 1 : 0 },
+      glow: { value: 1 },
       idle: { value: new THREE.Vector3(.8, .84, .9) },
       pt: { value: pts }
     },
     vertexShader: 'uniform float side;varying vec2 p;void main(){vec4 w=modelMatrix*vec4(position,1.);p=w.xz*vec2(1.,side);gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader: `varying vec2 p;uniform sampler2D ao;uniform vec2 ext,b;uniform float soc,tgt,on,lite;uniform vec3 g,bg,idle;uniform vec3 pt[28];const float r=.95;
+    fragmentShader: `varying vec2 p;uniform sampler2D ao;uniform vec2 ext,b;uniform float soc,tgt,on,lite,glow;uniform vec3 g,bg,idle;uniform vec3 pt[28];const float r=.95;
   float peri(vec2 p){vec2 q=b-r;float La=1.5708*r,L=2.*q.x+La+2.*q.y+.6*La,s=-1.;if(p.x>-q.x)s=p.y>0.&&p.x<=q.x?q.x-p.x:-1.;else if(p.y>q.y)s=2.*q.x+r*atan(-p.x-q.x,p.y-q.y);else if(p.y>-q.y)s=2.*q.x+La+q.y-p.y;else s=2.*q.x+La+2.*q.y+r*atan(-p.y-q.y,-p.x-q.x);return s/L;}
-  void main(){vec2 e=p/vec2(5.2,3.4);float pool=exp(-dot(e,e));vec2 uv=p/ext+.5;float occ=1.;if(all(greaterThan(uv,vec2(0)))&&all(lessThan(uv,vec2(1)))){vec2 m=min(uv,1.-uv);occ=mix(1.,texture2D(ao,uv).r,smoothstep(0.,.16,min(m.x,m.y)));}
-    vec3 col=mix(bg,mix(vec3(.058,.061,.068),vec3(.93,.94,.95),lite),pool);col*=mix(mix(.10,.16,lite),1.,pow(occ,mix(1.15,1.9,lite)));
+  void main(){vec2 e=p/vec2(5.2,3.4);float pool=glow*exp(-dot(e,e));vec2 uv=p/ext+.5;float occ=1.;if(all(greaterThan(uv,vec2(0)))&&all(lessThan(uv,vec2(1)))){vec2 m=min(uv,1.-uv);occ=mix(1.,texture2D(ao,uv).r,smoothstep(0.,.16,min(m.x,m.y)));}
+    vec3 col=mix(bg,mix(vec3(.058,.061,.068),vec3(.93,.94,.95),lite),pool);col*=mix(1.,mix(mix(.10,.16,lite),1.,pow(occ,mix(1.15,1.9,lite))),glow);
     vec2 q=abs(p)-b+r;float d=abs(length(max(q,0.))+min(max(q.x,q.y),0.)-r);float t=peri(p);float px=fwidth(d);
     float lit=1.-smoothstep(soc-.002,soc+.002,t);float core=1.-smoothstep(.013,.013+px*1.5,d);float sum=0.;for(int i=0;i<28;i++){vec2 v=p-pt[i].xy;sum+=pt[i].z/(dot(v,v)+.030);}
     vec3 tone=mix(idle*.55,g,on);float spill=sum*.00150*on*mix(1.,.5,lite);
-    col+=tone*spill*mix(.35,1.,occ);float in01=step(0.,t)*step(t,1.);core*=in01;col=mix(col,tone*mix(1.9,mix(.42,1.,on),lite),core*lit);col=mix(col,mix(vec3(.11),vec3(.32),lite),core*(1.-lit)*.85);float tick=(1.-smoothstep(.0022,.0034,abs(t-tgt)))*(1.-smoothstep(.055,.060,d))*in01;col=mix(col,mix(vec3(.80),vec3(.10),lite),tick);
+    col+=tone*spill*mix(.35,1.,occ);float in01=step(0.,t)*step(t,1.);core*=in01;col=mix(col,tone*mix(1.9,mix(.42,1.,on),lite),core*lit);col=mix(col,mix(vec3(.11),vec3(.32),lite),core*(1.-lit)*.85*glow);float tick=(1.-smoothstep(.0022,.0034,abs(t-tgt)))*(1.-smoothstep(.055,.060,d))*in01;col=mix(col,mix(vec3(.80),vec3(.10),lite),tick);
     gl_FragColor=vec4(col,1.);float fade=smoothstep(1.,.25,length(p/vec2(10.5,7.5)));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -262,14 +260,14 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
   tube.layers.enable(motionLayer);
   scene.add(plug, tube);
 
-  let turn = 0, turnVel = 0, viewW = 0, viewH = 0;
+  let turn = 0, turnVel = 0, viewW = 0, viewH = 0, back = 1;
   function placeCamera(w: number, h: number) {
     viewW = w;
     viewH = h;
     const phone = w < h,
       az = (phone ? 47 : 30) * Math.PI / 180 + turn * Math.PI / 180,
       el = (phone ? 12 : 9) * Math.PI / 180;
-    const distance = phone ? 26.6 * Math.max(1, .46 * h / w) : 12.6 * Math.max(1, 1.32 * h / w);
+    const distance = back * (phone ? 26.6 * Math.max(1, .46 * h / w) : 12.6 * Math.max(1, 1.32 * h / w));
     cam.fov = phone ? 25 : 21;
     cam.position.set(-Math.sin(az) * Math.cos(el) * distance, .55 + Math.sin(el) * distance, side * Math.cos(az) * Math.cos(el) * distance);
     cam.lookAt(0, .55, 0);
@@ -289,6 +287,19 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
   scene.environment = env.texture;
   view.renderer.toneMappingExposure = light ? 1 : 1.05;
   const uniforms = floor.material.uniforms;
+  let level = soc, flow = Number(initial.flow);
+  // What the entrance still holds back: the light line, its light on the car, the current in the cable.
+  let line = 1, lit = 1, live = 1;
+  function shine() {
+    uniforms.soc.value = level < 0 ? level : level * line;
+    pts.forEach((p, i) => p.z = THREE.MathUtils.clamp(uniforms.soc.value * 28 - i, 0, 1));
+    pulse.value = flow * live;
+    // The studio light stays out at first, so that the light line finds the car in the dark.
+    const glow = THREE.MathUtils.lerp(.05 + .95 * lit, 1, uniforms.lite.value);
+    scene.environmentIntensity = uniforms.glow.value = glow;
+    lamp.color.copy(head).multiplyScalar(glow);
+    tail.color.copy(rear).multiplyScalar(glow);
+  }
 
   function update(state: State, lite: boolean, first = false) {
     if (lite !== light) {
@@ -297,7 +308,7 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
       env = environment(view.renderer, light);
       scene.environment = env.texture;
     }
-    const start = uniforms.soc.value,
+    const start = level,
       from = uniforms.on.value,
       old = uniforms.g.value.clone();
     const previousTarget = uniforms.tgt.value;
@@ -310,7 +321,7 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
       ground = background();
     const cord = new THREE.Color(light ? 0x34383d : 0x8d949e);
     const wasLight = uniforms.lite.value,
-      wasPulse = pulse.value;
+      wasFlow = flow;
     const opacity = cableMat.opacity;
 
     function step(t: number) {
@@ -324,11 +335,9 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
           material.needsUpdate = true;
         }
       }
-      const level = THREE.MathUtils.lerp(start, end, k);
-      uniforms.soc.value = level;
+      level = THREE.MathUtils.lerp(start, end, k);
       uniforms.tgt.value = previousTarget < 0 || state.target === null
         ? state.target ?? -1 : THREE.MathUtils.lerp(previousTarget, state.target, k);
-      pts.forEach((p, i) => p.z = THREE.MathUtils.clamp(level * 28 - i, 0, 1));
       uniforms.on.value = THREE.MathUtils.lerp(from, strength(state), k);
       uniforms.g.value.lerpVectors(old, color, k);
       uniforms.lite.value = THREE.MathUtils.lerp(wasLight, Number(light), k);
@@ -338,9 +347,13 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
       uniforms.bg.value.lerpColors(bg, ground, k);
       glass.envMapIntensity = .8 - .25 * uniforms.lite.value;
       view.renderer.toneMappingExposure = 1.05 - .05 * uniforms.lite.value;
-      pulse.value = THREE.MathUtils.lerp(wasPulse, Number(state.flow), k);
+      flow = THREE.MathUtils.lerp(wasFlow, Number(state.flow), k);
+      shine();
     }
-    if (first) step(1);
+    if (first) {
+      view.stop('default');
+      step(1);
+    }
     else view.animate(340, step);
     view.loop(30, state.flow ? ms => {
       phase.value = (phase.value + ms / 2200) % 1;
@@ -388,7 +401,24 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
     }, 'rotate');
   }
   update(initial, light, true);
+  // The light line runs to the battery level, its light finds the car, and the camera settles.
+  function arrive(still = false) {
+    const ms = still ? 1 : 1250;
+    const part = (t: number, from: number, to: number) => THREE.MathUtils.clamp((t - from) / (to - from), 0, 1);
+    // A finger on the car takes over the key 'rotate' and ends this turn.
+    turnVel = 0;
+    view.animate(ms, t => { turn = -13 * (1 - easeOutQuart(t)); }, 'rotate');
+    view.animate(ms, t => {
+      line = easeOutQuart(part(t, .04, .86));
+      lit = THREE.MathUtils.smoothstep(t, .1, .72);
+      live = part(t, .86, 1);
+      back = 1 + .07 * (1 - easeOutQuart(t));
+      shine();
+      if (viewW && viewH) placeCamera(viewW, viewH);
+    }, 'arrive');
+  }
   return {
+    arrive,
     ...view,
     update,
     rotate,

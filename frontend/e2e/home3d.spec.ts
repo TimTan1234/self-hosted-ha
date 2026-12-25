@@ -135,26 +135,24 @@ test('首页 3D 组件下载失败仅本次显示卡片', async ({page}) => {
   await ready(page,2);
 });
 
-for (const mode of ['放大', '卡片', '减弱动态', '无接口', '后退']) {
+for (const mode of ['放大', '卡片', '减弱动态', '浏览器已播放返回动画', '后退']) {
   test('从模型进入房间：' + mode, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: mode === '减弱动态' ? 'reduce' : 'no-preference' });
     await page.addInitScript(mode => {
       if (mode === '卡片') localStorage.setItem('ha_view', 'cards');
-      if (mode === '放大' || mode === '后退') {
-        // 软件渲染器编译首帧可能需要数秒。
-        window.setTimeout = new Proxy(window.setTimeout, {
-          apply(schedule, receiver, args) {
-            if (args[1] === 250) args[1] = 5000;
-            return Reflect.apply(schedule, receiver, args);
-          },
-        });
+      if (mode === '浏览器已播放返回动画') {
+        window.addEventListener('popstate', event => {
+          Object.defineProperty(event, 'hasUAVisualTransition', { value: true });
+          requestAnimationFrame(() => {
+            document.documentElement.dataset.returnFlight = String(document.querySelectorAll('.flight-overlay canvas').length);
+          });
+        }, true);
       }
-      const start = document.startViewTransition?.bind(document);
       let count = 0;
-      Object.defineProperty(document, 'startViewTransition', {
-        value: mode === '无接口' || !start ? undefined : (callback: ViewTransitionUpdateCallback) => {
-          document.documentElement.dataset.transitions = String(++count);
-          return start(callback);
+      HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
+        apply(original, canvas, args) {
+          if (args[0] === 'webgl2') document.documentElement.dataset.contexts = String(++count);
+          return Reflect.apply(original, canvas, args);
         },
       });
     }, mode);
@@ -162,22 +160,98 @@ for (const mode of ['放大', '卡片', '减弱动态', '无接口', '后退']) 
     await spatial(page).click();
     await ready(page, 2);
     const cell = page.getByRole('link', { name: '客厅', exact: true });
+    const original = await cell.locator('canvas').elementHandle();
+    const contexts = await page.locator('html').getAttribute('data-contexts');
+    expect(Number(contexts)).toBeGreaterThan(0);
     await page.clock.setFixedTime(new Date(2026, 11, 24, 20, 0, 1));
-    await cell.click();
-    if (mode === '后退') {
-      await page.locator('.room-stage.zooming').waitFor({ state: 'attached', timeout: 15000 });
-      await page.goBack();
+    for (let i = 0; i < 2; i++) {
+      if (mode === '后退') {
+        // The flight takes under half a second, so the page itself turns back in the frame in which it starts.
+        await page.evaluate(() => {
+          new MutationObserver((_, observer) => {
+            const stage = document.querySelector('.room-stage.zooming');
+            if (!stage) return;
+            observer.disconnect();
+            document.documentElement.dataset.turned = String(stage.querySelectorAll('canvas').length);
+            history.back();
+          }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+        });
+        await cell.click();
+        await expect(page.locator('html')).toHaveAttribute('data-turned', '1', { timeout: 15000 });
+        await page.evaluate(() => { delete document.documentElement.dataset.turned; });
+      } else {
+        await cell.click();
+        await expect(page).toHaveURL(/\/room\/living_room/);
+      }
+      if (mode === '卡片') {
+        await expect(page.locator('.room-page .tile').first()).toBeVisible();
+      } else if (mode !== '后退') {
+        const marker = page.locator('.room-stage:not(.loading) .marker').first();
+        await expect(marker).toHaveCSS('opacity', '1', { timeout: 15000 });
+        await marker.click({ trial: true, timeout: 15000 });
+        expect(await page.locator('.room-stage canvas').evaluate((el, old) => el === old, original)).toBe(true);
+      }
+      if (mode !== '后退') await page.goBack();
       await expect(page).toHaveURL(/\/$/);
       await ready(page, 2);
-    } else if (mode === '卡片') {
-      await expect(page.locator('.room-page .tile').first()).toBeVisible();
-    } else {
-      const marker = page.locator('.room-stage:not(.loading) .marker').first();
-      await expect(marker).toHaveCSS('opacity', '1', { timeout: 15000 });
-      await marker.click({ trial: true, timeout: 15000 });
+      await expect(page.locator('.flight-overlay canvas')).toHaveCount(0);
+      expect(await cell.locator('canvas').evaluate((el, old) => el === old, original)).toBe(true);
+      if (mode === '浏览器已播放返回动画') await expect(page.locator('html')).toHaveAttribute('data-return-flight', '0');
+      await expect(page.locator('html')).toHaveAttribute('data-contexts', contexts!);
     }
-    if (mode !== '后退') await expect(page).toHaveURL(/\/room\/living_room/);
-    expect(await page.locator('html').getAttribute('data-transitions'))
-      .toBe(mode === '放大' || mode === '后退' ? '1' : null);
   });
 }
+
+test('首页视图切换立即响应、淡入后无残留动画、连点三次落点正确、减弱动态即时切换', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await setup(page);
+  const cards = page.getByRole('radio', { name: '卡片视图' });
+  const view3d = spatial(page);
+  const runningAnimations = () => page.locator('.models, .pills, .tile-grid, .choose').evaluateAll(els =>
+    els.reduce((sum, el) => sum + el.getAnimations().length, 0),
+  );
+
+  await view3d.click();
+  await expect(view3d).toHaveAttribute('aria-checked', 'true');
+  await ready(page, 2);
+  await expect(page.locator('.models')).toHaveCSS('opacity', '1');
+  await expect.poll(runningAnimations).toBe(0);
+
+  await cards.click();
+  await expect(cards).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('.tile-grid')).toBeVisible();
+  await expect(page.locator('.tile-grid')).toHaveCSS('opacity', '1');
+  await expect.poll(runningAnimations).toBe(0);
+
+  await view3d.click();
+  await cards.click();
+  await view3d.click();
+  await expect(view3d).toHaveAttribute('aria-checked', 'true');
+  await ready(page, 2);
+  await expect(page.locator('.tile-grid')).toHaveCount(0);
+  await expect(page.locator('.models')).toHaveCSS('opacity', '1');
+  await expect.poll(runningAnimations).toBe(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => {
+    const host = document.querySelector('.home-page')!;
+    let animated = 0;
+    const observer = new MutationObserver(() => {
+      for (const el of host.querySelectorAll('.models, .pills, .tile-grid, .choose')) {
+        animated += el.getAnimations().length;
+      }
+    });
+    observer.observe(host, { childList: true });
+    (window as Window & { __homeMotion?: () => number }).__homeMotion = () => {
+      observer.disconnect();
+      return animated;
+    };
+  });
+  await cards.click();
+  await expect(page.locator('.tile-grid')).toBeVisible();
+  await expect(page.locator('.tile-grid')).toHaveCSS('opacity', '1');
+  await view3d.click();
+  await ready(page, 2);
+  await expect(page.locator('.models')).toHaveCSS('opacity', '1');
+  expect(await page.evaluate(() => (window as Window & { __homeMotion?: () => number }).__homeMotion?.())).toBe(0);
+});

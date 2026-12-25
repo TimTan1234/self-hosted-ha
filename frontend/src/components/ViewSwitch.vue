@@ -1,9 +1,24 @@
 <script setup lang="ts">
+import { nextTick, onUnmounted, ref } from 'vue';
 import { mdiCubeOutline, mdiViewGridOutline } from '@mdi/js';
 import MdiIcon from './MdiIcon.vue';
 
 defineProps<{ spatial: boolean; wall?: boolean }>();
 const emit = defineEmits<{ select: [boolean] }>();
+const picked = ref<boolean>();
+let seq = 0;
+let alive = true;
+onUnmounted(() => { alive = false; });
+// The switch answers in the next frame. Building the other view takes longer, so it starts after that.
+async function pick(value: boolean) {
+  const token = ++seq;
+  picked.value = value;
+  await new Promise(painted => requestAnimationFrame(() => setTimeout(painted)));
+  if (!alive || token !== seq) return;
+  emit('select', value);
+  await nextTick();
+  if (token === seq) picked.value = undefined;
+}
 function move(event: KeyboardEvent) {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
@@ -18,8 +33,8 @@ function move(event: KeyboardEvent) {
 
 <template>
   <div class="segments views" :class="{ wide: wall }" role="radiogroup" aria-label="视图" @keydown="move">
-    <button v-for="value in [true, false]" :key="Number(value)" role="radio" :aria-checked="spatial === value"
-      :aria-label="value ? '3D 视图' : '卡片视图'" :tabindex="spatial === value ? 0 : -1" @click="emit('select', value)">
+    <button v-for="value in [true, false]" :key="Number(value)" role="radio" :aria-checked="(picked ?? spatial) === value"
+      :aria-label="value ? '3D 视图' : '卡片视图'" :tabindex="(picked ?? spatial) === value ? 0 : -1" @click="pick(value)">
       <MdiIcon :path="value ? mdiCubeOutline : mdiViewGridOutline" :size="wall ? 24 : 20" />
     </button>
   </div>

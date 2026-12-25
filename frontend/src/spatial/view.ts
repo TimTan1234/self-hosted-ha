@@ -20,7 +20,7 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
   renderer.toneMapping = NeutralToneMapping;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let disposed = false, ready = false, visible = false, covered = false, resized = true;
-  let redraws = 0;
+  let redraws = 0, coarse = false;
   let settle: number | undefined;
   let request = 0, last = 0, slow = 0, interval = 0;
   let frames = Number(canvas.dataset.frames ?? 0);
@@ -28,7 +28,7 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
   let repeat: ((elapsed: number) => void) | undefined;
 
   function schedule() {
-    if (!ready || !visible || covered || document.hidden) {
+    if (!ready || !canvas.isConnected || !visible || covered || document.hidden) {
       cancelAnimationFrame(request);
       request = last = 0;
     } else if (!request && (redraws > 0 || transitions.size || (repeat && !motion.matches && slow < 10))) {
@@ -37,18 +37,26 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
   }
   function draw(now: number) {
     request = 0;
+    if (disposed || !canvas.isConnected || covered || document.hidden) return;
     const full = redraws > 0 || !!transitions.size;
     const elapsed = last ? now - last : interval;
     if (!full && repeat && !frameDue(elapsed, interval)) return schedule();
     if (resized) {
       const { clientWidth: w, clientHeight: h } = canvas;
       if (!w || !h) return;
-      renderer.setPixelRatio(Math.min(devicePixelRatio, wall ? 1.5 : 2));
-      renderer.setSize(w, h, false);
+      const full = Math.min(devicePixelRatio, wall ? 1.5 : 2);
+      // Large pictures are drawn a little softer while they move and sharp again at rest.
+      const ratio = coarse && w * h * full * full > 1.7e6 ? Math.sqrt(1.1e6 / (w * h)) : full;
+      // Setting the same size again would still throw the buffer away and cost a frame.
+      if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio) || renderer.getPixelRatio() !== ratio)
+        renderer.setDrawingBufferSize(w, h, ratio);
       resize(w, h);
       resized = false;
     }
+    const before = frames;
     for (const [key, step] of transitions) if (step(now)) transitions.delete(key);
+    // Landing may already have refitted and rendered the thumbnail synchronously.
+    if (frames !== before || !canvas.isConnected) return;
     const mask = camera.layers.mask;
     if (repeat && !motion.matches) {
       if (full) {
@@ -83,10 +91,13 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
   motion.addEventListener('change', schedule);
   return {
     renderer, scene, invalidate,
-    stop() { transitions.clear(); },
+    stop(key?: string) {
+      if (key) transitions.delete(key);
+      else transitions.clear();
+    },
     async start() {
       await renderer.compileAsync(scene, camera);
-      if (disposed || !canvas.isConnected || renderer.getContext().isContextLost()) return;
+      if (disposed || renderer.getContext().isContextLost()) return;
       // Chromium 114 后台编译完成前每帧都可能漏边，稍后再完整重绘一次。
       clearTimeout(settle);
       settle = window.setTimeout(invalidate, 1000);
@@ -94,8 +105,17 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
       ready = true;
       schedule();
     },
-    // 视图转场回调期间浏览器暂停动画帧和可见性观察。
-    drawNow() {
+    coarse(value: boolean) {
+      if (coarse === value) return;
+      coarse = value;
+      const ratio = Math.min(devicePixelRatio, wall ? 1.5 : 2);
+      if (!value && renderer.getPixelRatio() === ratio) return;
+      resized = true;
+      if (!value) invalidate();
+    },
+    refit() {
+      resized = true;
+      if (!ready || covered || !canvas.isConnected || document.hidden) return invalidate();
       cancelAnimationFrame(request);
       redraws = Math.max(1, redraws);
       draw(performance.now());

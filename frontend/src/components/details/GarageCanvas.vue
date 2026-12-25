@@ -3,16 +3,26 @@ import { watch } from 'vue';
 import { useSpatialCanvas } from '@/composables/useSpatialCanvas';
 import type { garageScene } from '@/utils/garage';
 import { useUiStore } from '@/stores/ui';
+import { calm } from '@/utils/flight';
+import { loadCar } from '@/utils/warm';
 
 const props = defineProps<{ scene: ReturnType<typeof garageScene>; wall?: boolean; interactive?: boolean }>();
 const emit = defineEmits<{ fallback: [persist: boolean] }>();
 const ui = useUiStore();
-const { canvas, current } = useSpatialCanvas(async (el, signal) => {
-  const { garage, load } = await import('@/spatial/garage');
-  const data = await load(signal);
+const { host, current } = useSpatialCanvas(async (el, signal) => {
+  // The page with its numbers comes first. The graphics context blocks the main thread for a moment.
+  const page = new Promise(painted => requestAnimationFrame(() => setTimeout(painted)));
+  const [{ garage }, data] = await Promise.all([import('@/spatial/garage'), loadCar(), page]);
   signal.throwIfAborted();
   return garage(el, !!props.wall, data, props.scene, !ui.displayDark);
-}, persist => emit('fallback', persist));
+}, persist => emit('fallback', persist), stage => {
+  stage.update(props.scene, !ui.displayDark, true);
+  if (props.interactive) {
+    stage.arrive(calm());
+    stage.refit();
+  }
+  if (!calm()) host.value!.firstElementChild!.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+}, props.interactive ? props.wall ? 'wall' : 'page' : undefined);
 watch([() => props.scene, () => ui.displayDark, () => ui.isNight], ([scene, dark, night], [previous, wasDark, wasNight]) => {
   if (night === wasNight && dark === wasDark && scene.tone === previous.tone && scene.level === previous.level &&
       scene.target === previous.target && scene.wired === previous.wired && scene.dim === previous.dim) return;
@@ -84,17 +94,18 @@ function finish(e?: Event) {
 </script>
 
 <template>
-  <canvas class="garage-canvas" ref="canvas" aria-hidden="true" :class="{ dim: scene.dim, interactive }"
+  <div class="garage-canvas" ref="host" aria-hidden="true" :class="{ dim: scene.dim, interactive }"
     @pointerdown="begin" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish" />
 </template>
 
 <style scoped>
-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
-canvas.interactive { pointer-events: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-canvas.interactive:active { cursor: grabbing; }
-canvas[data-frames] { opacity: 1; }
-canvas[data-frames].dim { opacity: .38; filter: grayscale(1); }
+.garage-canvas { position: fixed; inset: 0; pointer-events: none; }
+.interactive { pointer-events: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.interactive:active { cursor: grabbing; }
+.garage-canvas :deep(canvas) { display: block; width: 100%; height: 100%; opacity: 0; }
+.garage-canvas :deep(canvas[data-frames]) { opacity: 1; }
+.dim { opacity: .38; filter: grayscale(1); }
 @media (prefers-reduced-motion: no-preference) {
-  canvas { transition: opacity 300ms var(--ease-out), filter 280ms var(--ease-out); }
+  .garage-canvas { transition: opacity 300ms var(--ease-out), filter 280ms var(--ease-out); }
 }
 </style>

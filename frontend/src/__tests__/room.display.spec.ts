@@ -117,6 +117,23 @@ describe('v3.7 §13.9 per-device room & §13.10 display_as overrides', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps More closed when a late toggle follows Escape', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: appRouter.options.routes.map(route => ({ path: route.path, meta: route.meta, component: HomeView })),
+    });
+    await router.push('/');
+    const shell = mount(AppShell, { global: { plugins: [router] } });
+    const details = shell.get('details.mobile-more');
+    await details.get('summary').trigger('click');
+    expect(details.find('.mobile-more-menu').exists()).toBe(true);
+    await details.trigger('keydown', { key: 'Escape' });
+    expect(details.find('.mobile-more-menu').exists()).toBe(false);
+    await details.trigger('toggle');
+    expect(details.find('.mobile-more-menu').exists()).toBe(false);
+    shell.unmount();
+  });
+
   it.each(['/device/living_room.ceiling_light', '/discovery'])('hides only mobile navigation on %s', async path => {
     const router = createRouter({
       history: createMemoryHistory(),

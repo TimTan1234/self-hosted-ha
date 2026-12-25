@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue';
+import { computed, onBeforeUnmount, onDeactivated, ref, watch, type Ref } from 'vue';
 import type { Device } from '@/api/types';
 import { useDevicesStore } from '@/stores/devices';
 import { useThrottle } from '@/composables/useThrottle';
@@ -98,5 +98,6 @@ export function useTileDrag(device: Ref<Device>, offline: Ref<boolean>, hold?: (
   }
   watch(blocked, value => { if (value) finish(); });
   onBeforeUnmount(() => finish());
+  onDeactivated(() => finish());
   return { draft, adjustable, down, touchEnd, consumeClick };
 }

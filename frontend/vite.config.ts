@@ -2,7 +2,7 @@ import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig, loadEnv } from 'vite';
 
-const spatialChunks = ['PerfTest', 'spatial', 'roomWorker', 'HomeRooms', 'RoomStage', 'GarageCanvas', 'useSpatialCanvas', 'useRoomLighting', 'room3d', 'glow'];
+const spatialChunks = ['PerfTest', 'actors', 'spatial', 'roomWorker', 'HomeRooms', 'RoomStage', 'GarageCanvas', 'useSpatialCanvas', 'useRoomLighting', 'room3d', 'glow'];
 const srcDir = decodeURIComponent(new URL('./src', import.meta.url).pathname);
 
 export default defineConfig(({ mode }) => {
@@ -94,6 +94,9 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (id.endsWith('/src/utils/glow.ts')) return 'glow';
+            // The actor registry also uses router and store helpers. Let Rollup share those
+            // helpers independently so a card-only page never imports the Three.js chunk.
+            if (id.endsWith('/src/spatial/actors.ts')) return;
             if (id.includes('/node_modules/three/') || id.includes('/src/spatial/')) return 'spatial';
             if (
               id.includes('/node_modules/vue/') ||

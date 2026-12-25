@@ -247,6 +247,86 @@ test.describe('车库舞台', () => {
     await open(page);
     expect(errors).toEqual([]);
   });
+
+  test('从首页往返车库复用同一块画布，再次静止后停止绘制', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/?token=dev-token');
+    const garageTab = page.getByRole('link', { name: '车库' });
+    const homeTab = page.getByRole('link', { name: '首页' });
+    await expect(garageTab).toBeVisible();
+    await garageTab.click();
+    await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
+    await canvas(page).evaluate(el => { (el as HTMLCanvasElement & { __garageMark?: string }).__garageMark = 'reused'; });
+    const firstFrames = await frames(page);
+
+    await homeTab.click();
+    await expect(page.locator('.home-page')).toBeVisible();
+    await expect(canvas(page)).toHaveCount(0);
+
+    await garageTab.click();
+    await expect(canvas(page)).toBeVisible();
+    expect(await canvas(page).evaluate(el => (el as HTMLCanvasElement & { __garageMark?: string }).__garageMark)).toBe('reused');
+    await expect.poll(() => frames(page), { timeout: 30000 }).toBeGreaterThan(firstFrames);
+
+    await expect.poll(async () => {
+      const before = await frames(page);
+      await page.waitForTimeout(1600);
+      return before === await frames(page);
+    }, { timeout: 30000 }).toBe(true);
+  });
+
+  test('登场中数字和操控栏立即可操作', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(url);
+    const target = page.getByRole('button', { name: /^目标电量/ });
+    await expect(page.locator('.garage .soc')).toBeVisible();
+    await target.click();
+    await expect(target).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('.target-row .value-track')).toBeVisible();
+    await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
+  });
+
+  test('车库切到卡片时离场画布透传点击并在淡出后移除，切回 3D 复用同一画布', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await open(page);
+    await canvas(page).evaluate(el => { (el as HTMLCanvasElement & { __garageMark?: string }).__garageMark = 'kept'; });
+    await page.evaluate(() => {
+      const root = document.querySelector('.garage')!;
+      const observer = new MutationObserver(() => {
+        const leaving = root.querySelector('.garage-canvas.view-leave-active');
+        if (!leaving) return;
+        (window as Window & { __leavingPE?: string }).__leavingPE = getComputedStyle(leaving).pointerEvents;
+        observer.disconnect();
+      });
+      observer.observe(root, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    });
+
+    await page.getByRole('radio', { name: '卡片视图' }).click();
+    await expect(page.locator('.beam')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as Window & { __leavingPE?: string }).__leavingPE)).toBe('none');
+    await expect(page.locator('.garage-canvas')).toHaveCount(0);
+    await expect(canvas(page)).toHaveCount(0);
+
+    await page.getByRole('radio', { name: '3D 视图' }).click();
+    await expect(canvas(page)).toBeVisible();
+    expect(await canvas(page).evaluate(el => (el as HTMLCanvasElement & { __garageMark?: string }).__garageMark)).toBe('kept');
+    await expect.poll(() => frames(page), { timeout: 30000 }).toBeGreaterThan(0);
+  });
+
+  test('车辆详情页切到卡片后离场画布移除，切回 3D 仍正常绘制', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/device/garage.car?token=dev-token');
+    await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
+
+    await page.getByRole('radio', { name: '卡片视图' }).click();
+    await expect(page.locator('.beam')).toBeVisible();
+    await expect(page.locator('.garage-canvas')).toHaveCount(0);
+    await expect(canvas(page)).toHaveCount(0);
+
+    await page.getByRole('radio', { name: '3D 视图' }).click();
+    await expect(canvas(page)).toBeVisible();
+    await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
+  });
 });
 
 test('软件显卡不加载三维资源', async ({ page }) => {

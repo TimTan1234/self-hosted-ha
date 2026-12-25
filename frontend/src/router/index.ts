@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type LocationQueryRaw, type RouteRecordRaw } from 'vue-router';
+import './swipe';
 import { opensDeviceDrawer } from './deviceDrawer';
 import { getToken, setToken } from '@/api/auth';
 import { startSession } from '@/api/session';

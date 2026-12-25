@@ -50,6 +50,7 @@ import {
 } from '@/utils/kiosk';
 
 import { garagePair } from '@/utils/garage';
+import { cancelMorph, morph } from '@/utils/morph';
 const GarageStage = defineAsyncComponent(() => import('../details/GarageStage.vue'));
 const KioskPickerDialog = defineAsyncComponent(() => import('./KioskPickerDialog.vue'));
 const KioskScreensaverSheet = defineAsyncComponent(() => import('./KioskScreensaverSheet.vue'));
@@ -206,6 +207,16 @@ const visibleTiles = computed(() => tileEntries.value.filter(({ device }) =>
   device !== garage.value?.vehicle && device !== garage.value?.charger));
 
 const { source, spatial, select, fallback, RoomStage } = useRoomView(() => props.roomId, () => editMode.value || garage.value ? [] : roomDevices.value);
+const panel = ref<HTMLElement>();
+function show(value: boolean) {
+  if (value === spatial.value || !panel.value || ui.screensaverActive || editMode.value) select(value);
+  else void morph(panel.value, value, () => select(value));
+}
+function onFallback(persist: boolean) {
+  cancelMorph();
+  fallback(persist);
+}
+watch([() => props.roomId, editMode, () => ui.screensaverActive, () => !!garage.value], cancelMorph);
 const selected = ref(false);
 const { batchBusy, hasActiveRoomDevices, turnOffAllRoomDevices } = useRoomOff(() => props.roomId, () => tileEntries.value.map(e => e.device));
 const others = computed(() => {
@@ -359,18 +370,20 @@ onUnmounted(() => {
   }
   clearLongPress();
   cleanupTileDrag();
+  cancelMorph();
   kioskStore.setEditMode(false);
 });
 </script>
 
 <template>
   <section
+    ref="panel"
     class="kiosk-v2"
     :class="{ 'is-edit': editMode, 'is-garage': garage }"
     :aria-label="`${activeRoom?.name ?? roomId} 墙屏`"
   >
     <h1 class="sr-only">{{ activeRoom?.name ?? roomId }}墙屏</h1>
-    <AmbientLight v-if="!garage && !spatial" :devices="roomDevices" />
+    <AmbientLight v-if="!garage" :devices="spatial ? [] : roomDevices" />
     <div class="sr-only" role="status">{{ editAnnouncement }}</div>
     <GarageStage v-if="garage" ref="stage" v-bind="garage" wall :others="!!(visibleTiles.length || visibleReadings.length)">
       <section v-if="stage?.spatial" class="tile-grid">
@@ -378,7 +391,7 @@ onUnmounted(() => {
       </section>
       <button v-for="{ key, alias, reading } in stage?.spatial ? visibleReadings : []" :key="key" class="list-row" @click="openDeviceDetail(alias)">{{ reading }}</button>
     </GarageStage>
-    <RoomStage v-if="spatial && source" wall :others="!!others.length" :source="source" :devices="roomDevices" @fallback="fallback"
+    <RoomStage v-if="spatial && source" wall :others="!!others.length" :source="source" :devices="roomDevices" @fallback="onFallback"
       @open="openDeviceDetail" @selected="selected = $event">
       <section class="tile-grid"><DeviceTile v-for="d in others" :key="d.alias" :device="d" @open="openDeviceDetail" /></section>
     </RoomStage>
@@ -404,7 +417,7 @@ onUnmounted(() => {
             <span>{{ nextSchedule.hhmm }} {{ nextSchedule.schedule.name }}</span>
           </p>
           <AssistantButton v-if="!ui.screensaverActive && !editMode" :room-id="roomId" />
-          <ViewSwitch v-if="source" wall :spatial="spatial" @select="select" />
+          <ViewSwitch v-if="source" wall :spatial="spatial" @select="show" />
         </div>
       </header>
       <div v-if="garage" id="garage-switch" />

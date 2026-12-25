@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onDeactivated, ref, watch } from 'vue';
 import type { Scene } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 
@@ -44,6 +44,11 @@ function press(e: PointerEvent) {
   timer = setTimeout(() => { held = true; dialogOpen.value = true; }, 500);
 }
 onBeforeUnmount(cancel);
+onDeactivated(() => {
+  cancel();
+  held = false;
+  dialogOpen.value = false;
+});
 </script>
 
 <template>

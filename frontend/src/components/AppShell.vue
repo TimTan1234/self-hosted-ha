@@ -20,10 +20,11 @@ import { useHomeFavorites } from '@/composables/useHomeFavorites';
 import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useUiStore } from '@/stores/ui';
-import { isRoomTransitioning } from '@/utils/roomEntry';
 import MdiIcon from './MdiIcon.vue';
 import RecoveryNotice from './RecoveryNotice.vue';
 import WakeIndicator from './assistant/WakeIndicator.vue';
+
+import { flight, usePageMotion } from '@/utils/flight';
 
 const props = defineProps<{ background?: RouteLocationNormalizedLoaded }>();
 const currentRoute = useRoute();
@@ -37,6 +38,7 @@ const hideChrome = computed(() => Boolean(route.value.meta.hideChrome));
 
 const devices = useDevicesStore();
 const rooms = useRoomsStore();
+const motion = usePageMotion(() => rooms.rooms[0]?.id ?? '', () => ui.spatial, () => garage.value);
 const discovery = useDiscoveryStore();
 const favorites = useHomeFavorites();
 const FavoritesEditorDialog = defineAsyncComponent(() => import('./controls/FavoritesEditorDialog.vue'));
@@ -71,6 +73,8 @@ const active = computed(() => {
   if (r.name !== 'room') return 'more';
   return garage.value && (r.params.id || rooms.rooms[0]?.id) === garage.value ? 'garage' : 'room';
 });
+// The garage is a page of its own, so it fades like one. Rooms share a page and slide.
+const place = computed(() => !ui.kioskMode && route.value.name === 'room' && active.value === 'garage' ? 'garage' : undefined);
 const moreLinks = [
   { label: '场景', to: '/scenes', icon: mdiLightningBoltOutline },
   { label: '自动化', to: '/automations', icon: mdiCogSyncOutline },
@@ -95,11 +99,6 @@ function toggleMore(event: Event) {
     if (mobileMore.value) mobileMore.value.open = true;
     menuOpen.value = true;
   }
-}
-function onDetailsToggle() {
-  const open = !!mobileMore.value?.open;
-  if (open && !menuOpen.value) menuOpen.value = true;
-  else if (!open && menuOpen.value) menuOpen.value = false;
 }
 function closeMobileMore(restoreFocus = false) {
   if (!menuOpen.value) return;
@@ -152,7 +151,8 @@ watch(() => route.value.fullPath, () => {
   if (document.activeElement?.matches('.tab-link:focus-visible, .mobile-more summary:focus-visible')) {
     el.focus({ preventScroll: true });
   }
-  if (!isRoomTransitioning() && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+  if (flight.from === 'room' && flight.to === 'room' && el.querySelector('.room-stage')) return;
+  if (!flight.pair && !flight.instant && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
     entrance = el.animate?.([{ opacity: .65 }, { opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   }
 }, { flush: 'post' });
@@ -196,7 +196,7 @@ watch(
       </div>
       <RecoveryNotice v-if="!hideChrome && !isKioskRoomView && connection.status !== 'connected'" />
       <main ref="main" :aria-busy="navigating || undefined" id="main-content" class="main-content" tabindex="-1">
-        <slot />
+        <slot :motion="motion" :place="place" />
       </main>
     </div>
     <nav v-if="!hideChrome && !ui.kioskMode" class="bottom-tabbar" aria-label="主导航">
@@ -204,7 +204,7 @@ watch(
         <a :href="href" class="tab-link" :aria-label="item.label" :aria-current="active === item.key ? 'page' : undefined"
           :data-active="!menuOpen && active === item.key || undefined" @click="navigate"><MdiIcon :path="item.icon" :size="26" /></a>
       </RouterLink>
-      <details ref="mobileMore" @toggle="onDetailsToggle" class="mobile-more" :data-active="active === 'more' || undefined"
+      <details ref="mobileMore" class="mobile-more" :data-active="active === 'more' || undefined"
         @keydown.esc.prevent.stop="closeMobileMore(true)">
         <summary ref="mobileMoreSummary" :aria-label="discoverable && discovery.count ? '更多，发现 ' + discovery.count + ' 个新设备' : '更多'"
           :aria-current="active === 'more' ? 'page' : undefined" @click="toggleMore">

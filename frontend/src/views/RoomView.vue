@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { routerViewLocationKey, useRoute, useRouter } from 'vue-router';
+import { flight } from '@/utils/flight';
+import { cancelMorph, morph } from '@/utils/morph';
 import { useRoomView } from '@/composables/useRoomView';
 import { useRoomOff } from '@/composables/useRoomOff';
 import ViewSwitch from '@/components/ViewSwitch.vue';
@@ -57,6 +59,9 @@ const main = computed(() => garage.value?.charger ?? garage.value?.vehicle);
 watch(activeRoomId, () => { moreOpen.value = false; });
 const visible = computed(() => filterVisibleGridDevices(all.value, devices.byAlias));
 const { source, spatial, select, fallback, RoomStage } = useRoomView(() => activeRoomId.value, () => garage.value || ui.kioskMode ? [] : all.value);
+watch(spatial, enabled => {
+  if (!enabled && flight.to === 'room' && flight.from === 'home') flight.cancel?.();
+}, { immediate: true });
 const { batchBusy, hasActiveRoomDevices, turnOffAllRoomDevices } = useRoomOff(() => activeRoomId.value, () => controls.value);
 const confirmed = (d: Device) => !devices.isDeviceOffline(d.alias) && !devices.isDevicePending(d.alias) && !d.pending;
 const metrics = computed(() => roomMetrics(all.value, confirmed));
@@ -75,6 +80,18 @@ const readings = computed(() => visible.value.filter(d => !types.includes(d.type
     offline: !d.available && !connection.controlsBlocked && !d.pending && !devices.isDevicePending(d.alias),
   })));
 
+const page = ref<HTMLElement>();
+function show(value: boolean) {
+  if (value === spatial.value || !page.value) select(value);
+  else void morph(page.value, value, () => select(value));
+}
+function onFallback(persist: boolean) {
+  cancelMorph();
+  fallback(persist);
+}
+watch([activeRoomId, () => route.fullPath, () => ui.kioskMode, () => !!garage.value], cancelMorph);
+onBeforeUnmount(cancelMorph);
+
 function openDevice(alias: string) {
   void router.push({ name: 'device', params: { alias }, query: route.query });
 }
@@ -82,8 +99,8 @@ function openDevice(alias: string) {
 
 <template>
   <KioskRoomView v-if="ui.kioskMode" :room-id="activeRoomId" />
-  <div v-else class="room-page control-page">
-    <AmbientLight v-if="!garage && !spatial" :devices="all" />
+  <div v-else ref="page" class="room-page control-page">
+    <AmbientLight v-if="!garage" :devices="spatial ? [] : all" />
     <component :is="garage ? GarageStage : 'div'" v-bind="garage" :others="garage?.charger && garage.vehicle ? !!(controls.length || readings.length) : undefined" :class="{ 'room-content': !garage }">
       <template v-if="garage" #tools>
         <div class="control-header">
@@ -94,7 +111,7 @@ function openDevice(alias: string) {
         </div>
       </template>
       <h1 class="sr-only">{{ tabs[0]?.name || '房间' }}</h1>
-      <header v-if="!garage" :class="{ spatial }">
+      <header v-if="!garage" :class="{ spatial: !!source }">
         <div class="control-header">
           <nav ref="roomTabs" class="room-tabs" aria-label="切换房间">
             <RouterLink v-for="room in tabs" :key="room.id" :to="{ name: 'room', params: { id: room.id } }"
@@ -107,10 +124,10 @@ function openDevice(alias: string) {
             {{ ['温度', '湿度'].includes(item.label) ? '' : item.label }} <span>{{ item.value.replace('°C', '°').replace(/\s*[µμ]g\/m³/, '') }}</span>
           </button>
         </div>
-        <ViewSwitch v-if="source" :spatial="spatial" @select="select" />
+        <ViewSwitch v-if="source" :spatial="spatial" @select="show" />
       </header>
       <component :is="spatial && source ? RoomStage : 'div'" v-bind="spatial && source ? {source, devices: all, others: !!(remaining.length || readings.length)} : {}"
-        :class="{ 'room-content': !spatial }" @fallback="fallback" @open="openDevice">
+        :class="{ 'room-content': !spatial }" @fallback="onFallback" @open="openDevice">
         <template v-if="spatial" #scenes>
           <section class="scene-strip" aria-label="房间场景">
             <SceneChip v-for="scene in localScenes" :key="scene.id" :scene="scene" />

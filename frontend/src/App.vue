@@ -98,8 +98,12 @@ const AssistantChatDialog = defineAsyncComponent(
 
 <template>
   <BareShell v-if="settled && bare"><RouterView /></BareShell>
-  <AppShell v-else-if="settled" :background="background" :inert="drawerLoading || !!PerfTest">
-    <RouterView :route="background" />
+  <AppShell v-else-if="settled" v-slot="{ motion, place }" :background="background" :inert="drawerLoading || !!PerfTest">
+    <RouterView v-slot="{ Component }" :route="background">
+      <Transition :css="false" v-bind="motion">
+        <KeepAlive include="HomeView"><component :is="Component" :key="place" /></KeepAlive>
+      </Transition>
+    </RouterView>
   </AppShell>
   <DeviceDrawer v-if="background" />
   <SceneReview v-if="scenes.review" />

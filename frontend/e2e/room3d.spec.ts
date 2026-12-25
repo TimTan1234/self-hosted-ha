@@ -8,7 +8,7 @@ const frames = async (page: Page) => Number(await canvas(page).getAttribute('dat
 const marker = (page: Page, name = 'ceiling_light') => page.locator('.marker[data-alias="living_room.' + name + '"]');
 const lamp = 'living_room.ceiling_light';
 
-async function setup(page: Page, target = url, extraDevices = false, sceneNames: string[] = []) {
+async function setup(page: Page, target = url, extraDevices = false, sceneNames: string[] = [], threeRooms = false) {
   await enableSpatial(page);
   await page.setViewportSize({width:1280,height:800});
   await page.clock.install({time:new Date(2026,11,24,20,0)});
@@ -24,6 +24,23 @@ async function setup(page: Page, target = url, extraDevices = false, sceneNames:
   for (const key of ['hvac','ecobee']) add(key,'climate',key === 'hvac' ? '空调' : '温控器',['set_target_temp','set_mode'],
     {mode:'cool',target_temp:21,modes:['cool','off'],fan_modes:[]});
   add('plug','switch','插座',['toggle'],{on:false},'bedroom');
+  const rooms = [{id:'living_room',name:'客厅'},{id:'bedroom',name:'主卧'}];
+  if (threeRooms) {
+    rooms.push({id:'study',name:'书房'});
+    for (const room of ['bedroom','study']) add('bed_light','light','台灯',['toggle'],{on:false},room);
+    // Only two models ship. Give the study its own layout and reuse the bedroom geometry.
+    await page.route(/\/src\/utils\/roomSource\.ts(?:\?|$)/, async route => {
+      const response = await route.fetch();
+      const body = await response.text() + `
+        const bedroom = layouts['../assets/rooms/bedroom.json'];
+        layouts['../assets/rooms/study.json'] = {
+          ...bedroom, room: 'study', devices: [{ ...bedroom.devices[0], alias: 'study.bed_light' }]
+        };
+        models['../assets/rooms/study.bin'] = models['../assets/rooms/bedroom.bin'];
+      `;
+      await route.fulfill({ response, body });
+    });
+  }
   if (extraDevices) {
     add('speaker','media_player','音箱',[],{state:'off'});
     add('temperature','sensor','温度',[],{value:26.5,unit:'°C'});
@@ -53,7 +70,7 @@ async function setup(page: Page, target = url, extraDevices = false, sceneNames:
       ws.send(JSON.stringify({type:'action_result',request_id:msg.request_id,ok:true}));
     });
     ws.send(JSON.stringify({type:'snapshot',ha_connected:true,devices,scenes,schedules:[],
-      rooms:[{id:'living_room',name:'客厅'},{id:'bedroom',name:'主卧'}]}));
+      rooms}));
   });
   await page.goto(target);
   return {calls,update};
@@ -231,7 +248,7 @@ test('无布局只有卡片',async ({page}) => {
   await expect(page.locator('.tile-power-btn')).toBeEnabled();
   await expect(page.getByRole('radiogroup',{name:'视图'})).toHaveCount(0);
 });
-test('主动释放不计入丢失次数，真实丢失两次才持久回退',async ({page}) => {
+test('卡片收起并复用画布，真实丢失两次才持久回退',async ({page}) => {
   await setup(page);
   await ready(page);
   async function loseAndRestore() {
@@ -247,11 +264,12 @@ test('主动释放不计入丢失次数，真实丢失两次才持久回退',asy
   await loseAndRestore();
   const old = await canvas(page).elementHandle();
   await page.getByRole('radio',{name:'卡片视图'}).click();
-  await expect.poll(() => old!.evaluate(el => (el as HTMLCanvasElement).getContext('webgl2')!.isContextLost())).toBe(true);
+  await expect.poll(() => old!.evaluate((el: HTMLCanvasElement) => [el.isConnected, el.width, el.height])).toEqual([false, 1, 1]);
+  expect(await old!.evaluate((el: HTMLCanvasElement) => el.getContext('webgl2')!.isContextLost())).toBe(false);
   await page.getByRole('radio',{name:'3D 视图'}).click();
   await ready(page);
   expect(await page.evaluate(() => localStorage.getItem('ha_view'))).toBe('3d');
-  await loseAndRestore();
+  expect(await canvas(page).evaluate((el, previous) => el === previous, old)).toBe(true);
   await canvas(page).evaluate((el: HTMLCanvasElement) =>
     el.getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext());
   await expect(page.getByRole('radio',{name:'卡片视图'})).toBeChecked();
@@ -388,4 +406,67 @@ test('自由拖拽旋转驻留并可复位，放大态点另一设备不误开�
   await expect(marker(page, 'curtain')).toHaveAttribute('aria-current', 'true');
   await page.getByRole('button', {name:'退出聚焦'}).click();
   await expect(page.locator('.marker[aria-current="true"]')).toHaveCount(0);
+});
+
+test('连续切换客厅、主卧、书房后只保留书房画布和圆点，静止后停止绘制', async ({page}) => {
+  await setup(page, url, false, [], true);
+  const tab = (name: string) => page.locator('.room-tabs').getByRole('link', {name, exact:true});
+  const settled = async (alias: string) => {
+    await expect(page.locator('.room-stage .marker[data-alias="' + alias + '"]')).toHaveCSS('opacity','1',{timeout:30000});
+    await expect(canvas(page)).toHaveCount(1);
+    await ready(page);
+  };
+  await settled(lamp);
+  await tab('主卧').click();
+  await settled('bedroom.bed_light');
+  await tab('书房').click();
+  await settled('study.bed_light');
+  const study = await canvas(page).elementHandle();
+  await tab('客厅').click();
+  await settled(lamp);
+  await page.evaluate(() => {
+    const host = document.querySelector('.room-stage .host')!;
+    new MutationObserver((_, observer) => {
+      if (host.querySelectorAll('canvas').length !== 2) return;
+      observer.disconnect();
+      document.querySelector<HTMLAnchorElement>('.room-tabs a[href$="/room/study"]')!.click();
+    }).observe(host, {childList:true});
+  });
+  await tab('主卧').click();
+  await expect(page).toHaveURL(/\/room\/study/);
+  await settled('study.bed_light');
+  await expect(page.locator('.room-stage .marker')).toHaveCount(1);
+  expect(await canvas(page).evaluate((el, original) => el === original, study)).toBe(true);
+  await expect(page.locator('.flight-overlay canvas')).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  const before = await frames(page);
+  await page.waitForTimeout(500);
+  expect(await frames(page)).toBe(before);
+});
+
+test('手机和平板来回切换 3D 与卡片无残留副本，切换按钮位置和焦点不变', async ({page}) => {
+  await setup(page);
+  const cards = page.getByRole('radio', {name:'卡片视图'});
+  const view3d = page.getByRole('radio', {name:'3D 视图'});
+  for (const viewport of [{width:390, height:844}, {width:1257, height:823}]) {
+    await page.setViewportSize(viewport);
+    await ready(page);
+    await expect(marker(page)).toHaveCSS('opacity', '1');
+    const y = (await cards.boundingBox())!.y;
+    for (let i = 0; i < 2; i++) {
+      await cards.click();
+      await expect(page.locator('.room-page .tile-grid .tile[data-alias="' + lamp + '"]')).toBeVisible();
+      await expect(page.locator('[inert] .tile')).toHaveCount(0);
+      await expect(page.locator('[inert] .room-stage')).toHaveCount(0);
+      await expect(cards).toBeFocused();
+      expect((await cards.boundingBox())!.y).toBeCloseTo(y, 0);
+
+      await view3d.click();
+      await ready(page);
+      await expect(marker(page)).toHaveCSS('opacity', '1');
+      await expect(page.locator('[inert] .tile')).toHaveCount(0);
+      await expect(view3d).toBeFocused();
+      expect((await view3d.boundingBox())!.y).toBeCloseTo(y, 0);
+    }
+  }
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, inject, onMounted, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { mdiPower } from '@mdi/js';
 import type { Device, SensorDevice } from '@/api/types';
@@ -19,6 +19,7 @@ import { useScenesStore } from '@/stores/scenes';
 import { formatSensorValue } from '@/utils/deviceMeta';
 import ViewSwitch from '@/components/ViewSwitch.vue';
 import { useSpatialSupport } from '@/composables/useSpatialSupport';
+import { calm, flight } from '@/utils/flight';
 import { matchLayout } from '@/utils/roomLayouts';
 
 const HomeDeviceList = defineAsyncComponent(() => import('@/components/controls/HomeDeviceList.vue'));
@@ -50,9 +51,31 @@ const switchable = computed(() => rooms.rooms.some(r => matchLayout(r.id, all.va
 const spatial = ref(false);
 try { spatial.value = localStorage.getItem('ha_home_view') === '3d'; } catch { /* Storage is optional. */ }
 function select(value: boolean) {
+  flight.instant = false;
   spatial.value = value;
   try { localStorage.setItem('ha_home_view', value ? '3d' : 'cards'); } catch { /* Session only. */ }
 }
+// The switch answers at once. The page follows: the old view fades out before the new one is built.
+const view = ref(spatial.value);
+const page = ref<HTMLElement>();
+let fading: Animation[] = [];
+function fade(to: number, duration: number, from?: number) {
+  const before = fading;
+  fading = calm() ? [] : [...page.value?.querySelectorAll('.models, .pills, .tile-grid, .choose') ?? []].flatMap(part =>
+    part.animate?.({ opacity: [from ?? +getComputedStyle(part).opacity, to] },
+      { duration, easing: to ? 'ease-out' : 'linear', fill: to ? 'none' : 'forwards' }) ?? []);
+  before.forEach(animation => animation.cancel());
+}
+watch(spatial, async value => {
+  if (value === view.value) return fade(1, 120);
+  fade(0, 120);
+  if (fading.length) try {
+    await Promise.all(fading.map(animation => animation.finished));
+  } catch { return; } // The switch was turned back.
+  view.value = value;
+  await nextTick();
+  fade(1, 240, 0);
+});
 const loading = computed(() => !connection.lastSnapshotAt && !all.value.length && !rooms.rooms.length);
 const confirmed = (d: Device) => !devices.isDeviceOffline(d.alias) && !devices.isDevicePending(d.alias) && !d.pending;
 const overview = computed(() => homeDeviceRows(devices.byAlias, confirmed));
@@ -60,7 +83,17 @@ const overviewOpen = ref(false);
 const running = computed(() => overview.value.filter(row => row.state === 'on').length);
 const now = ref(new Date());
 let timer: ReturnType<typeof setInterval>;
-onMounted(() => { timer = setInterval(() => { now.value = new Date(); }, 30_000); });
+function resume() {
+  clearInterval(timer);
+  now.value = new Date();
+  timer = setInterval(() => { now.value = new Date(); }, 30_000);
+}
+onMounted(resume);
+onActivated(resume);
+onDeactivated(() => {
+  overviewOpen.value = false;
+  clearInterval(timer);
+});
 onUnmounted(() => clearInterval(timer));
 
 const readings = computed(() => {
@@ -82,7 +115,7 @@ function openDevice(alias: string) {
 </script>
 
 <template>
-  <div class="control-page home-page">
+  <div ref="page" class="control-page home-page">
     <AmbientLight :devices="all" />
     <header class="home-header control-header" :class="{ switchable }">
       <h1>
@@ -113,7 +146,7 @@ function openDevice(alias: string) {
       <span class="sr-only">正在加载设备</span>
       <div v-for="n in 4" :key="n" class="skeleton-tile glass" />
     </section>
-    <HomeRooms v-else-if="switchable && spatial" :rooms="rooms.rooms" :devices="all" :confirmed="confirmed" @fallback="select(false)" />
+    <HomeRooms v-else-if="switchable && view" :rooms="rooms.rooms" :devices="all" :confirmed="confirmed" @fallback="select(false)" />
     <section v-else-if="favoriteDevices.length" class="tile-grid" :aria-label="localOrder ? '本机常用设备' : '常用设备'">
       <DeviceTile v-for="d in favoriteDevices" :key="d.alias" :device="d" context="home"
         :show-room="duplicateNames.has(d.name)" @open="openDevice" @edit="edit?.()" />
@@ -156,7 +189,7 @@ function openDevice(alias: string) {
 @media (max-width: 360px) { .home-header { --header-gap: 5px; flex-wrap: wrap; } }
 .actions { display: contents; }
 @media (prefers-reduced-motion: no-preference) {
-  .home-page :is(.models, .tile-grid) {
+  .home-page .tile-grid {
     animation: view-enter 240ms var(--ease-out) backwards;
   }
 }

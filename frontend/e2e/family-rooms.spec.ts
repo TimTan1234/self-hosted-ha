@@ -180,7 +180,7 @@ test('home light inventory and room filters use confirmed local data without sen
   await expect(list).toBeHidden();
   await expect(metrics).not.toContainText('24.5');
   await expect(metrics).toContainText('彩灯');
-  await expect(page.locator('.ambient')).toBeVisible();
+  await expect(page.locator('.room-page .ambient')).toBeVisible();
   await expect(page.locator('.scene-chip-run')).toHaveCount(0);
   await page.locator('.room-tabs').getByRole('link', { name: '客厅', exact: true }).click();
   await expect(metrics).toContainText('76%');

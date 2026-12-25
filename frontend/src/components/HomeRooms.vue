@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import type { Device } from '@/api/types';
 import { fitRooms, type Cell } from '@/utils/homePlan';
 import { pillTint, roomLayout } from '@/utils/room3d';
 import { roomMetrics } from '@/utils/roomMetrics';
 import { rgbStr } from '@/utils/colorTemp';
-import { useRouter } from 'vue-router';
-import { useUiStore } from '@/stores/ui';
-import { transitionToRoom } from '@/utils/roomEntry';
 import RoomModel from './RoomModel.vue';
+import { warm } from '@/utils/warm';
 
 const props = defineProps<{
   rooms: { id: string; name: string }[];
@@ -16,23 +14,6 @@ const props = defineProps<{
   confirmed: (d: Device) => boolean;
 }>();
 const emit = defineEmits<{ fallback: [] }>();
-const router = useRouter();
-const ui = useUiStore();
-let origin: { id: string; rect: DOMRect } | undefined;
-function remember(event: MouseEvent, id: string) {
-  origin = undefined;
-  if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
-  const cell = event.currentTarget as HTMLElement;
-  if (cell.querySelector('canvas[data-frames]')) origin = { id, rect: cell.getBoundingClientRect() };
-}
-onBeforeUnmount(router.beforeResolve(to => {
-  const from = origin;
-  origin = undefined;
-  if (!from || to.name !== 'room' || to.params.id !== from.id || !ui.spatial ||
-      !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  return transitionToRoom(router, to.meta, from.rect);
-}));
-
 const loaded = ref(new Set<string>());
 const failed = ref(new Set<string>());
 const groups = computed(() => {
@@ -54,32 +35,49 @@ const groups = computed(() => {
   }
   return { models, pills };
 });
-const next = computed(() => groups.value.models.find(r => !loaded.value.has(r.id))?.id);
+const shown = ref(true);
+const next = computed(() => shown.value ? groups.value.models.find(r => !loaded.value.has(r.id))?.id : undefined);
 const box = ref<HTMLElement>();
 const pills = ref<HTMLElement>();
 const width = ref(0), height = ref(0), row = ref(false);
+let warmed = false;
+watch(() => shown.value && !!width.value && !next.value, drawn => {
+  if (!drawn || warmed) return;
+  warmed = true;
+  warm(props.devices.some(d => d.type === 'vehicle' || d.type === 'ev_charger'));
+}, { flush: 'post' });
+onDeactivated(pause);
+onActivated(resume);
 function measure() {
-  const el = box.value!;
-  const rect = el.getBoundingClientRect();
+  const el = box.value;
+  if (!shown.value || !el?.closest('main')) return;
+  // Layout sizes, not painted ones: a running scale must not change the plan.
+  let top = 0;
+  for (let node: HTMLElement | null = el; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
   const below = parseFloat(getComputedStyle(el.closest('main')!).paddingBottom);
   const gap = parseFloat(getComputedStyle(el.parentElement!).rowGap);
-  width.value = rect.width;
+  width.value = el.offsetWidth;
   row.value = innerWidth >= 768;
-  height.value = Math.max(220, innerHeight - rect.top - scrollY - below - (pills.value ? pills.value.offsetHeight + gap : 0));
+  height.value = Math.max(220, innerHeight - top - below - (pills.value ? pills.value.offsetHeight + gap : 0));
 }
 const observer = new ResizeObserver(measure);
-onMounted(() => {
+function resume() {
+  shown.value = true;
   const main = box.value!.closest('main')!;
+  if (!main) return;
   observer.observe(main);
   observer.observe(box.value!.parentElement!);
   observer.observe(box.value!);
   window.addEventListener('resize', measure);
   measure();
-});
-onBeforeUnmount(() => {
+}
+function pause() {
+  shown.value = false;
   observer.disconnect();
   window.removeEventListener('resize', measure);
-});
+}
+onMounted(resume);
+onBeforeUnmount(pause);
 
 const pen = document.createElement('canvas').getContext('2d')!;
 const plan = computed(() => {
@@ -107,8 +105,8 @@ function position(cell: Cell) {
   <section ref="box" class="models" :class="{ row }" aria-label="房间" :style="{ height: width ? plan.height + 'px' : undefined }">
     <template v-if="width">
       <RouterLink v-for="(r, i) in groups.models" :key="r.id" :to="'/room/' + r.id" draggable="false"
-        @click.capture="remember($event, r.id)" class="cell" :class="{ right: plan.cells[i].right }" :style="position(plan.cells[i])">
-        <RoomModel v-if="loaded.has(r.id) || next === r.id" :source="r.source" :devices="r.devices"
+        class="cell" :class="{ right: plan.cells[i].right }" :style="position(plan.cells[i])">
+        <RoomModel v-if="loaded.has(r.id) || next === r.id" :id="r.id" :source="r.source" :devices="r.devices"
           @ready="loaded.add(r.id)" @failed="$event ? emit('fallback') : failed.add(r.id)" />
         <span class="name"><span>{{ r.name }}</span><small v-if="r.temp">{{ r.temp }}</small></span>
       </RouterLink>
@@ -147,9 +145,4 @@ function position(cell: Cell) {
 @media (max-width: 767px) {
   :global(.has-tabbar .main-content:has(.home-page .models)) { padding-bottom: calc(78px + max(20px, env(safe-area-inset-bottom))); }
 }
-</style>
-
-<style>
-::view-transition { pointer-events: none; }
-::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; }
 </style>

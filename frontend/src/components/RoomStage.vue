@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { useRoute } from 'vue-router';
 import { mdiClose, mdiRestore } from '@mdi/js';
-import { roomEntry } from '@/utils/roomEntry';
+import { calm, flight } from '@/utils/flight';
+import { getActor, lend, makeActor, leaveRoom, takeoff, rest, type Actor } from '@/spatial/actors';
+import { useRoomsStore } from '@/stores/rooms';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Device } from '@/api/types';
-import { useSpatialCanvas } from '@/composables/useSpatialCanvas';
 import { useRoomLighting } from '@/composables/useRoomLighting';
 import { useDevicesStore } from '@/stores/devices';
 import { useUiStore } from '@/stores/ui';
@@ -16,18 +16,18 @@ import { isControllableActive, resolveTempRange } from '@/utils/deviceMeta';
 import { rgbStr } from '@/utils/colorTemp';
 import { tileStatus, tileValue, supportsColor } from './tiles/tileState';
 import Sheet from './Sheet.vue';
-import { airChange, arrangeMarkers, nearestMarker, canTap, pointColor, type Point, type Layout, type ProjectedMarker } from '@/utils/room3d';
+import { roomPan, panDirection } from '@/spatial/pan';
+import { lighting, daylight, airChange, arrangeMarkers, nearestMarker, canTap, pointColor, type Point, type Layout, type ProjectedMarker } from '@/utils/room3d';
 
 const props = defineProps<{ source: { layout: Layout; url: string }; devices: Device[]; others?: boolean; wall?: boolean }>();
 const emit = defineEmits<{ fallback: [persist: boolean]; open: [alias: string]; selected: [value: boolean] }>();
 const selected = ref('');
-const route = useRoute();
+const roomOrder = useRoomsStore();
 const zooming = ref(false);
 const revealing = ref(false);
-const switching = ref(false);
+const switching = ref(true);
 const rotated = ref(false);
 const loading = ref(true);
-let hasModel = false;
 const tile = ref<InstanceType<typeof DeviceTile>>();
 const preview = computed(() => tile.value?.draft == null ? undefined : {alias:selected.value, value:tile.value.draft});
 const { header, lights, connection } = useRoomLighting(props, preview);
@@ -106,66 +106,131 @@ function project(points: ProjectedMarker[]) {
     style.setProperty('--wall-distance', wallY != null && wallY > y ? (wallY-y)+'px' : '');
   }
 }
-const { canvas, current } = useSpatialCanvas(async (el, signal) => {
-  const { room, loadRoom } = await import('@/spatial/room');
-  signal.throwIfAborted();
-  const stage = room(el,!!props.wall,() => free,project);
-  const stop = watch(() => props.source.url, async (url,_,cleanup) => {
-    const controller = new AbortController();
-    let frame = 0;
-    cleanup(() => {
-      controller.abort();
-      cancelAnimationFrame(frame);
-      zooming.value = false;
-      revealing.value = false;
-      switching.value = false;
-    });
-    const entry = !props.wall && roomEntry(route.meta);
-    const animateSwitch =
-      hasModel && !entry && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (animateSwitch) {
-      switching.value = true;
+const canvas = ref<HTMLElement>();
+let actor: Actor | undefined;
+let gone = false, turn = 0;
+const current = () => actor?.id === props.source.layout.room ? actor.stage : undefined;
+const motion = roomPan();
+const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+let waitTimer: number, markerTimer: number, qualityTimer: number;
+function cancelTimers() {
+  clearTimeout(waitTimer);
+  clearTimeout(markerTimer);
+  clearTimeout(qualityTimer);
+}
+function show() {
+  const ticket = ++turn;
+  cancelTimers();
+  switching.value = true;
+  drag = undefined;
+  clearTimeout(hold);
+  if (actor) {
+    const area = actor.bounds();
+    actor.stage.bind(actor.bounds = () => area);
+    actor.project = undefined;
+    actor.stage.freeze();
+  }
+  void present(ticket).catch(() => {
+    if (gone || ticket !== turn) return;
+    cancelTimers();
+    emit('fallback', false);
+  });
+}
+
+async function present(ticket: number) {
+  const { source, devices } = props;
+  const id = source.layout.room;
+  const stale = () => gone || ticket !== turn;
+  let next = getActor(id, !!props.wall);
+  header.value = undefined;
+  if (!next) {
+    loading.value = !actor;
+    if (actor && !calm()) waitTimer = window.setTimeout(() => {
+      if (stale() || !actor) return;
+      motion.retire(actor, 200);
+      actor = undefined;
+    }, 300);
+    next = await makeActor(id, source, canvas.value!, !!props.wall, data =>
+      lighting(data.S, source.layout, devices, daylight(new Date()), ui.displayDark));
+    if (stale()) { if (!next.lent && !next.slot) rest(next); return; }
+    clearTimeout(waitTimer);
+  }
+  const plane = next, last = actor;
+  const resting = takeoff(plane);
+  actor = plane;
+  header.value = plane.data.S;
+  function arrive() {
+    if (gone || plane !== actor) return;
+    zooming.value = revealing.value = false;
+  }
+  function reveal(ms: number) {
+    if (!ms) switching.value = false;
+    else markerTimer = window.setTimeout(() => {
+      if (!stale()) { syncRotated(); switching.value = false; }
+    }, ms);
+  }
+  function sharpen() {
+    if (!stale()) qualityTimer = window.setTimeout(() => {
+      if (!stale()) plane.stage.coarse(false);
+    }, 80);
+  }
+  if (last === plane) {
+    plane.stage.bind(plane.bounds = () => free, plane.project = project);
+    plane.stage.update(lights.value!, true);
+    measure();
+    syncRotated();
+    sharpen();
+    reveal(0);
+    return;
+  }
+  zooming.value = revealing.value = rotated.value = false;
+  lend(plane, canvas.value!, () => free, project, {
+    light: () => lights.value!,
+    failed: persist => { if (plane === actor && current()) emit('fallback', persist); },
+    interrupt: arrive,
+  });
+  measure();
+  loading.value = false;
+  if (calm()) {
+    motion.clear();
+    if (last) rest(last);
+    plane.stage.neutral();
+    plane.stage.coarse(false);
+    plane.stage.redraw();
+    reveal(0);
+  } else if (last) {
+    void motion.pan(last, plane, panDirection(roomOrder.rooms, last.id, id), stale, sharpen);
+    reveal(360);
+  } else if (resting?.width) {
+    reveal(0);
+    zooming.value = true;
+    plane.stage.travel(resting, 1, arrive, () => { revealing.value = true; });
+  } else {
+    const turns = flight.from !== 'device';
+    plane.stage.coarse(turns);
+    if (turns) plane.stage.swing(6);
+    plane.stage.redraw();
+    if (turns) {
+      plane.canvas.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+      const entrance = plane.canvas.animate?.([{ scale: .95 }, { scale: 1 }], { duration: 420, easing: ease });
+      if (entrance) entrance.onfinish = sharpen;
     } else {
-      loading.value = true;
+      plane.canvas.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
     }
-    header.value = undefined;
-    try {
-      const data = animateSwitch
-        ? (await Promise.all([
-            loadRoom(url, controller.signal),
-            new Promise<void>(resolve => setTimeout(resolve, 130)),
-          ]))[0]
-        : await loadRoom(url, controller.signal);
-      if (controller.signal.aborted) return;
-      header.value = data.S;
-      stage.set(data,props.source.layout,lights.value!);
-      await stage.prepare();
-      if (controller.signal.aborted) return;
-      loading.value = false;
-      rotated.value = false;
-      hasModel = true;
-      if (entry) {
-        zooming.value = true;
-        revealing.value = false;
-        const run = stage.enter(entry.rect, () => { zooming.value = false; revealing.value = false; }, () => { revealing.value = true; });
-        await nextTick();
-        entry.drawn();
-        if (controller.signal.aborted) return;
-        frame = requestAnimationFrame(run);
-      } else if (animateSwitch) {
-        stage.transitionIn();
-        switching.value = false;
-      }
-      if (chosen.value) stage.focus(chosen.value.point.at);
-    } catch {
-      if (!controller.signal.aborted) emit('fallback',false);
-    }
-  }, {immediate:true});
-  signal.addEventListener('abort',stop,{once:true});
-  return stage;
-}, persist => emit('fallback',persist));
+    reveal(240);
+  }
+  if (chosen.value) plane.stage.focus(chosen.value.point.at);
+}
+onMounted(show);
+watch(() => props.source.layout.room, show);
+onBeforeUnmount(() => {
+  gone = true;
+  cancelTimers();
+  motion.clear(actor);
+  if (actor) leaveRoom(actor, free);
+});
 watch(lights, (next,old) => {
-  if (next && old) current()?.update(next,!!preview.value);
+  if (next && old && actor?.id === props.source.layout.room) current()?.update(next,!!preview.value);
 });
 const store = useDevicesStore();
 const climates = computed(() => props.source.layout.devices.flatMap(point => {
@@ -175,7 +240,7 @@ const climates = computed(() => props.source.layout.devices.flatMap(point => {
   return [{ alias: d.alias, mode: d.mode, target: d.target_temp, air: point.air }];
 }));
 const confirmed = new Map<string, (typeof climates.value)[number]>();
-watch(() => props.source.url, () => confirmed.clear());
+watch(() => props.source.layout.room, () => confirmed.clear());
 watch(climates, states => {
   for (const state of states) {
     const color = airChange(confirmed.get(state.alias), state);
@@ -213,7 +278,7 @@ watch(selected, value => {
   if (!loading.value) current()?.focus(chosen.value?.point.at);
   emit('selected',!!value);
 });
-watch(() => props.source.url, () => { selected.value = ''; otherOpen.value = false; rotated.value = false; });
+watch(() => props.source.layout.room, () => { selected.value = ''; otherOpen.value = false; rotated.value = false; });
 const temperature = ref<number>();
 let tempTimer: ReturnType<typeof setTimeout>;
 function resetTemperature() {
@@ -417,17 +482,17 @@ onBeforeUnmount(() => {
 <template>
   <div class="room-stage" :class="{wall, loading, zooming, revealing, switching, dark: ui.displayDark, dim: connection.controlsBlocked}"
     @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish">
-    <canvas ref="canvas" aria-hidden="true" @pointerdown="begin($event)" @click="click($event)" />
+    <div ref="canvas" class="host" aria-hidden="true" @pointerdown="begin($event)" @click="click($event)" />
     <button v-for="m in markers" :key="m.d.alias" :ref="el => el ? buttons.set(m.d.alias,el as HTMLElement) : buttons.delete(m.d.alias)"
-      class="marker" :class="{ active: m.active, offline: m.offline, pending: m.pending && !m.offline }"
+      class="marker" :inert="switching || loading || (zooming && !revealing)" :class="{ active: m.active, offline: m.offline, pending: m.pending && !m.offline }"
       :data-alias="m.d.alias" :aria-label="m.label" :aria-pressed="m.tap ? !!m.active : undefined"
       :aria-current="m.d.alias === selected ? 'true' : undefined" @pointerdown="begin($event,m.point)"
       @contextmenu.prevent @click="click($event,m.point)">
       <span v-if="m.temperature" class="temperature" :data-mode="m.tone">{{ m.temperature }}</span>
       <span v-else class="dot" :style="{ '--lamp': m.color }" />
     </button>
-    <Transition name="reset-pill">
-      <button v-if="rotated && !chosen && !loading && !zooming && !switching" type="button"
+    <Transition v-if="!switching" name="reset-pill">
+      <button v-if="rotated && !chosen && !loading && !zooming" type="button"
         class="reset-view glass-float" @click="resetCamera">
         <MdiIcon :path="mdiRestore" :size="18" />复位视角
       </button>
@@ -473,9 +538,9 @@ onBeforeUnmount(() => {
 }
 .dock-enter-from { opacity: 0; translate: 0 14px; scale: .98; }
 .dock-leave-to { opacity: 0; translate: 0 10px; }
-canvas, .marker { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-canvas { cursor: grab; }
-canvas:active { cursor: grabbing; }
+.host, .marker { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.host { cursor: grab; }
+.host:active { cursor: grabbing; }
 .marker {
   --outline: color-mix(in srgb,var(--color-bg) 80%,transparent);
   position: absolute; inset: 0 auto auto 0; display: grid; place-items: center; width: 44px; height: 44px;
@@ -615,24 +680,23 @@ canvas:active { cursor: grabbing; }
   .climate :deep(.tile-value) { font-size: 16px; }
 }
 .room-stage { position: fixed; inset: 0; pointer-events: none; }
-canvas { width: 100%; height: 100%; opacity: 0; }
-.room-stage:not(.wall, .zooming) canvas {
+.host { position: absolute; inset: 0; }
+.host :deep(canvas) { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.room-stage:not(.wall, .zooming) .host {
   --fade: 12px;
   -webkit-mask-image: linear-gradient(transparent var(--top),black calc(var(--top) + var(--fade)),
     black calc(var(--bottom) - var(--fade)),transparent var(--bottom));
   mask-image: linear-gradient(transparent var(--top),black calc(var(--top) + var(--fade)),
     black calc(var(--bottom) - var(--fade)),transparent var(--bottom));
 }
-.room-stage:not(.wall):has(.controls) canvas { --fade: 60px; }
-.room-stage:not(.loading) canvas[data-frames] { opacity: 1; }
+.room-stage:not(.wall):has(.controls) .host { --fade: 60px; }
+.room-stage:not(.loading) .host :deep(canvas[data-frames]) { opacity: 1; }
 .loading .marker { visibility: hidden; }
-.room-stage.switching canvas { opacity: 0; scale: .96; transition: opacity 140ms var(--ease-in), scale 160ms var(--ease-in); }
-.room-stage.switching .marker { opacity: 0; pointer-events: none; transition: opacity 110ms var(--ease-in); }
-.room-stage.dim:not(.loading, .switching) canvas[data-frames] { opacity: .5; }
-.zooming:not(.revealing) .marker { opacity: 0; scale: .88; pointer-events: none; }
-.zooming.revealing .marker { opacity: 1; scale: 1; transition: opacity 220ms var(--ease-out), scale 260ms var(--ease-spring); }
+.room-stage.switching .marker, .room-stage.switching .reset-view { opacity: 0; pointer-events: none; transition: none; }
+.room-stage.dim:not(.loading, .switching) .host :deep(canvas[data-frames]) { opacity: .5; }
+.zooming:not(.revealing) .marker { opacity: 0; pointer-events: none; }
+.zooming.revealing .marker { opacity: 1; transition: opacity 180ms var(--ease-out); }
 @media (prefers-reduced-motion: no-preference) {
-  .room-stage:not(.zooming, .switching) canvas { transition: opacity 240ms var(--ease-out), scale 320ms var(--ease-spring); }
   .room-stage:not(.zooming, .switching) .marker { transition: opacity 180ms var(--ease-out); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -640,7 +704,6 @@ canvas { width: 100%; height: 100%; opacity: 0; }
   .concealed { translate: none; transition: opacity 120ms ease-out, visibility 0s linear 120ms; }
   .dock-enter-active, .dock-leave-active, .reset-pill-enter-active, .reset-pill-leave-active { transition: opacity 120ms ease-out; }
   .dock-enter-from, .dock-leave-to, .reset-pill-enter-from, .reset-pill-leave-to { translate: none; scale: none; }
-  .room-stage.switching canvas { scale: none; }
   .zooming:not(.revealing) .marker { scale: none; }
   .zooming.revealing .marker { transition: opacity 120ms ease-out; }
 }
