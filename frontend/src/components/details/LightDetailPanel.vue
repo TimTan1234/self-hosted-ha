@@ -109,9 +109,11 @@ function handleCtSend(val: number | [number, number]): void {
 
 const pending = computed(() => !props.offline && devicesStore.isDevicePending(props.device.alias));
 const adjustingCt = computed(() => preview.value?.color_temp_k != null);
+const isLit = computed(() => !props.offline && display.value.on && effectiveDisplayType(props.device) === 'light');
 const lightStyle = computed(() => {
-  if (props.offline || !display.value.on || effectiveDisplayType(props.device) !== 'light') return;
+  if (props.offline || effectiveDisplayType(props.device) !== 'light') return;
   const color = lampColor(display.value);
+  if (!display.value.on) return { '--c': rgbStr(color) };
   const { ink } = lampContrast(color);
   return { '--c': rgbStr(color), '--big-ink': ink,
     '--icon-ink': displayBrightness.value < 20 ? 'var(--color-ink)' : ink };
@@ -120,7 +122,7 @@ const lightStyle = computed(() => {
 
 <template>
   <div class="detail-controls" :data-type="effectiveDisplayType(device)" :data-offline="offline || undefined" :data-pending="pending || undefined"
-    :class="{ lit: !!lightStyle }" :style="lightStyle">
+    :class="{ lit: isLit }" :style="lightStyle">
     <DetailValue v-if="offline || !display.on" :offline="offline" value="关" word muted />
     <DetailValue v-else-if="adjustingCt" :value="activeCt" unit="K" />
     <DetailValue v-else-if="canBrightness" :value="displayBrightness" unit="%" />
@@ -159,14 +161,19 @@ const lightStyle = computed(() => {
 </template>
 
 <style scoped>
+.detail-controls[data-type="light"] {
+  transition: --c var(--duration-base) var(--ease-out);
+}
 .lit {
   --switch-on: var(--big-fill); --switch-ink: var(--big-ink);
   --big-track: color-mix(in oklab, var(--c) var(--lamp-mix), var(--lamp-ground));
   --big-fill: linear-gradient(color-mix(in oklab, var(--c) 72%, var(--lamp-highlight)), var(--c));
 }
-.lit::before {
-  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: var(--ambient-opacity);
+.detail-controls[data-type="light"]::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
   background: radial-gradient(90% 62% at 26% 0, color-mix(in oklab, var(--c) 17%, transparent), transparent 74%);
+  transition: opacity 420ms var(--ease-out), --c var(--duration-base) var(--ease-out);
 }
+.lit::before { opacity: var(--ambient-opacity); }
 [data-offline] { --ct-track: var(--glass-chip); }
 </style>

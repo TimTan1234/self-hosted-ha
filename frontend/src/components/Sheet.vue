@@ -74,8 +74,25 @@ watch(open, (value, _, cleanup) => {
   width: min(480px, 100% - 32px); height: calc(100% - 32px); max-height: none;
   margin: 16px; padding: 20px 24px;
 }
-.sheet { transition: opacity var(--duration-base); }
+.sheet {
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    scale var(--duration-spring) var(--ease-out),
+    transform var(--duration-spring) var(--ease-out);
+}
 .sheet.covered { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .sheet.covered {
+    scale: .95;
+    transform: translateY(-10px);
+  }
+  .sheet[data-side="right"].covered {
+    transform: translateX(-14px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet { transition: opacity 120ms ease-out; }
+}
 .sheet:not(.chat-sheet) > .sheet-body {
   padding-bottom: 20px; margin-bottom: -20px;
   -webkit-mask-image: linear-gradient(black calc(100% - 20px), transparent);

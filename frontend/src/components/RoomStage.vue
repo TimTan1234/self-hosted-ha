@@ -15,12 +15,14 @@ import { rgbStr } from '@/utils/colorTemp';
 import { tileStatus, tileValue, supportsColor } from './tiles/tileState';
 import Sheet from './Sheet.vue';
 import { airChange, arrangeMarkers, nearestMarker, canTap, pointColor, type Point, type Layout, type ProjectedMarker } from '@/utils/room3d';
+import { rubberBand } from '@/spatial/motion';
 
 const props = defineProps<{ source: { layout: Layout; url: string }; devices: Device[]; others?: boolean; wall?: boolean }>();
 const emit = defineEmits<{ fallback: [persist: boolean]; open: [alias: string]; selected: [value: boolean] }>();
 const selected = ref('');
 const route = useRoute();
 const zooming = ref(false);
+const revealing = ref(false);
 const loading = ref(true);
 const tile = ref<InstanceType<typeof DeviceTile>>();
 const preview = computed(() => tile.value?.draft == null ? undefined : {alias:selected.value, value:tile.value.draft});
@@ -32,7 +34,8 @@ let free = new DOMRect();
 let top = 0, bottom = 0;
 let observer: ResizeObserver;
 function measure() {
-  const el = canvas.value!;
+  const el = canvas.value;
+  if (!el) return;
   const w = el.clientWidth, h = el.clientHeight;
   let rect: DOMRect;
   if (props.wall) {
@@ -41,10 +44,13 @@ function measure() {
     const left = h < 784 ? Math.max(170, right - 150) : 170;
     rect = new DOMRect(left,34,w-left-44,h-174);
   } else {
-    top = el.closest('.room-page')!.querySelector('header')!.getBoundingClientRect().bottom;
-    const scene = scenes.value!.querySelector('button');
+    const headerEl = el.closest('.room-page')?.querySelector('header');
+    const scenesEl = scenes.value;
+    if (!headerEl || !scenesEl) return;
+    top = headerEl.getBoundingClientRect().bottom;
+    const scene = scenesEl.querySelector('button');
     const sceneTop = scene?.getBoundingClientRect().top ??
-      scenes.value!.getBoundingClientRect().bottom - (other.value?.offsetHeight ?? 0);
+      scenesEl.getBoundingClientRect().bottom - (other.value?.offsetHeight ?? 0);
     bottom = dock.value?.getBoundingClientRect().top ?? sceneTop;
     el.style.setProperty('--top', top + 'px');
     el.style.setProperty('--bottom', bottom + 'px');
@@ -105,6 +111,7 @@ const { canvas, current } = useSpatialCanvas(async (el, signal) => {
       controller.abort();
       cancelAnimationFrame(frame);
       zooming.value = false;
+      revealing.value = false;
     });
     loading.value = true;
     header.value = undefined;
@@ -119,7 +126,8 @@ const { canvas, current } = useSpatialCanvas(async (el, signal) => {
       const entry = !props.wall && roomEntry(route.meta);
       if (entry) {
         zooming.value = true;
-        const run = stage.enter(entry.rect, () => { zooming.value = false; });
+        revealing.value = false;
+        const run = stage.enter(entry.rect, () => { zooming.value = false; revealing.value = false; }, () => { revealing.value = true; });
         await nextTick();
         entry.drawn();
         if (controller.signal.aborted) return;
@@ -219,7 +227,7 @@ function escape(e: KeyboardEvent) {
 }
 let hold: ReturnType<typeof setTimeout>;
 let suppressed = false;
-let drag: { id: number; x: number; y: number; turned?: boolean } | undefined;
+let drag: { id: number; x: number; y: number; turned?: boolean; lastTurn: number; lastTime: number; vel: number } | undefined;
 function hit(e: MouseEvent, point: Point, keyboard = false) {
   const targets = new Map<string, DOMRect>();
   if (!keyboard) for (const [alias, button] of buttons) {
@@ -230,7 +238,7 @@ function hit(e: MouseEvent, point: Point, keyboard = false) {
 function begin(e: PointerEvent, point?: Point) {
   if (e.button !== 0 || !e.isPrimary) return;
   suppressed = false;
-  drag = { id:e.pointerId, x:e.clientX, y:e.clientY };
+  drag = { id:e.pointerId, x:e.clientX, y:e.clientY, lastTurn:0, lastTime:e.timeStamp || performance.now(), vel:0 };
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   if (!point) return;
   const alias = hit(e,point);
@@ -246,11 +254,24 @@ function move(e: PointerEvent) {
   clearTimeout(hold);
   suppressed = true;
   drag.turned = true;
-  current()?.rotate(Math.max(-17.5,Math.min(17.5,-dx*44/innerWidth)));
+  const turn = rubberBand(-dx * 44 / innerWidth, 18.5);
+  const now = e.timeStamp || performance.now();
+  const dt = now - drag.lastTime;
+  if (dt > 0 && dt < 200) {
+    const inst = Math.max(-0.25, Math.min(0.25, (turn - drag.lastTurn) / dt));
+    drag.vel = drag.vel * 0.45 + inst * 0.55;
+  }
+  drag.lastTurn = turn;
+  drag.lastTime = now;
+  current()?.rotate(turn);
 }
-function finish() {
+function finish(e?: Event) {
   clearTimeout(hold);
-  if (drag?.turned) current()?.rotate();
+  if (drag?.turned) {
+    const now = e?.timeStamp || performance.now();
+    const vel = now - drag.lastTime > 80 ? 0 : drag.vel;
+    current()?.rotate(undefined, vel);
+  }
   drag = undefined;
 }
 function click(e: MouseEvent, point?: Point) {
@@ -269,7 +290,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div class="room-stage" :class="{wall, loading, zooming, dark: ui.displayDark, dim: connection.controlsBlocked}"
+  <div class="room-stage" :class="{wall, loading, zooming, revealing, dark: ui.displayDark, dim: connection.controlsBlocked}"
     @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish">
     <canvas ref="canvas" aria-hidden="true" @pointerdown="begin($event)" @click="click($event)" />
     <button v-for="m in markers" :key="m.d.alias" :ref="el => el ? buttons.set(m.d.alias,el as HTMLElement) : buttons.delete(m.d.alias)"
@@ -285,21 +306,37 @@ onBeforeUnmount(() => {
       <Sheet v-model:open="otherOpen" title="其他设备"><slot /></Sheet>
     </template>
     <div v-if="!wall" ref="scenes" class="room-dock" :class="{ concealed: chosen }"><slot name="scenes" /></div>
-    <div v-if="chosen && control" ref="dock" class="room-dock controls"
-      :class="{ climate, compact: wall && control.type !== 'climate' && !supportsTileDrag(control) }">
-      <DeviceTile ref="tile" :key="selected" wide :device="control" @open="emit('open',$event)" />
-      <LightSwatches v-if="'brightness' in control && supportsColor(control)" :display="control"
-        :offline="chosen.offline" :class="{ 'glass-float': wall }"
-        @select="rgb => store.dispatchAction(selected,'turn_on',{rgb})" @more="emit('open',selected)" />
-      <template v-if="climate">
-        <button class="detail-round" aria-label="降低一度" :disabled="chosen.offline || climate.value <= climate.min" @click="adjust(-1)">−</button>
-        <button class="detail-round" aria-label="升高一度" :disabled="chosen.offline || climate.value >= climate.max" @click="adjust(1)">+</button>
-      </template>
-    </div>
+    <Transition name="dock">
+      <div v-if="chosen && control" ref="dock" class="room-dock controls"
+        :class="{ climate, compact: wall && control.type !== 'climate' && !supportsTileDrag(control) }">
+        <DeviceTile ref="tile" :key="selected" wide :device="control" @open="emit('open',$event)" />
+        <LightSwatches v-if="'brightness' in control && supportsColor(control)" :display="control"
+          :offline="chosen.offline" :class="{ 'glass-float': wall }"
+          @select="rgb => store.dispatchAction(selected,'turn_on',{rgb})" @more="emit('open',selected)" />
+        <template v-if="climate">
+          <button class="detail-round" aria-label="降低一度" :disabled="chosen.offline || climate.value <= climate.min" @click="adjust(-1)">−</button>
+          <button class="detail-round" aria-label="升高一度" :disabled="chosen.offline || climate.value >= climate.max" @click="adjust(1)">+</button>
+        </template>
+      </div>
+    </Transition>
   </div>
 </template>
 <style scoped>
-.concealed { visibility: hidden; }
+.other, .room-dock:not(.controls) {
+  transition: opacity 220ms var(--ease-out), translate 280ms var(--ease-out), visibility 0s linear 0s;
+}
+.concealed {
+  opacity: 0; translate: 0 12px; pointer-events: none; visibility: hidden;
+  transition: opacity var(--duration-exit) var(--ease-in), translate 200ms var(--ease-in), visibility 0s linear var(--duration-exit);
+}
+.dock-enter-active {
+  transition: opacity 220ms var(--ease-out), translate 300ms var(--ease-spring), scale 300ms var(--ease-spring);
+}
+.dock-leave-active {
+  transition: opacity var(--duration-exit) var(--ease-in), translate var(--duration-exit) var(--ease-in);
+}
+.dock-enter-from { opacity: 0; translate: 0 14px; scale: .98; }
+.dock-leave-to { opacity: 0; translate: 0 10px; }
 canvas, .marker { pointer-events: auto; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .marker {
   --outline: color-mix(in srgb,var(--color-bg) 80%,transparent);
@@ -314,7 +351,20 @@ canvas, .marker { pointer-events: auto; touch-action: pan-y; -webkit-user-select
 }
 .marker:focus-visible { outline: 2px solid var(--color-ink); box-shadow: 0 0 0 4px var(--color-bg); }
 .marker span { position: relative; border-radius: 32px; box-shadow: 0 0 8px #0007; }
-.dot { width: var(--dot,16px); height: var(--dot,16px); border: 1.6px solid currentColor; }
+.dot {
+  width: var(--dot,16px); height: var(--dot,16px); border: 1.6px solid currentColor;
+  transition: background-color var(--duration-base) var(--ease-out), border-color var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
+.temperature {
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), color var(--duration-base) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .marker:active :is(.dot, .temperature) {
+    scale: .88;
+    transition-duration: var(--duration-fast), var(--duration-fast), var(--duration-press);
+    transition-timing-function: var(--ease-out);
+  }
+}
 .active .dot { background: var(--lamp,currentColor); border: 1.5px solid #fff9; background-clip: padding-box; }
 .dark .active .dot { border-color: #0006; }
 .marker:not(.active) .dot {
@@ -330,9 +380,13 @@ canvas, .marker { pointer-events: auto; touch-action: pan-y; -webkit-user-select
   box-shadow: 0 0 0 1.5px var(--outline), inset 0 0 0 1.5px var(--outline);
 }
 .marker[aria-current] .dot::after { inset: -8.5px; }
+@media (prefers-reduced-motion: no-preference) {
+  .marker[aria-current] span::after { animation: marker-ring-in 240ms var(--ease-spring-snappy) both; }
+}
+@keyframes marker-ring-in { from { opacity: 0; scale: .78; } }
 .pending span::before { inset: -5px; animation: breathe 1.1s ease-in-out infinite alternate; }
 @keyframes breathe { from { opacity: .15; } to { opacity: .8; } }
-@media (prefers-reduced-motion: reduce) { .pending span::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pending span::before { animation: none; opacity: .65; } }
 .other { position: absolute; left: 16px; bottom: calc(260px + env(safe-area-inset-bottom)); pointer-events: auto;
   border: none; border-radius: 26px; padding-inline: 22px; height: 44px; }
 .room-stage { --dock-bottom: calc(142px + env(safe-area-inset-bottom)); }
@@ -393,9 +447,18 @@ canvas { width: 100%; height: 100%; opacity: 0; }
 .room-stage:not(.loading) canvas[data-frames] { opacity: 1; }
 .loading .marker { visibility: hidden; }
 .room-stage.dim:not(.loading) canvas[data-frames] { opacity: .5; }
-.zooming .marker { opacity: 0; pointer-events: none; }
+.zooming:not(.revealing) .marker { opacity: 0; scale: .88; pointer-events: none; }
+.zooming.revealing .marker { opacity: 1; scale: 1; transition: opacity 220ms var(--ease-out), scale 260ms var(--ease-spring); }
 @media (prefers-reduced-motion: no-preference) {
-  .room-stage:not(.zooming) canvas { transition: opacity 200ms; }
-  .room-stage:not(.zooming) .marker { transition: opacity 160ms; }
+  .room-stage:not(.zooming) canvas { transition: opacity 200ms var(--ease-out); }
+  .room-stage:not(.zooming) .marker { transition: opacity 160ms var(--ease-out); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .other, .room-dock:not(.controls) { transition: opacity 120ms ease-out, visibility 0s linear 0s; }
+  .concealed { translate: none; transition: opacity 120ms ease-out, visibility 0s linear 120ms; }
+  .dock-enter-active, .dock-leave-active { transition: opacity 120ms ease-out; }
+  .dock-enter-from, .dock-leave-to { translate: none; scale: none; }
+  .zooming:not(.revealing) .marker { scale: none; }
+  .zooming.revealing .marker { transition: opacity 120ms ease-out; }
 }
 </style>

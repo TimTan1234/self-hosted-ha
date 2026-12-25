@@ -105,12 +105,14 @@ function variantIcon(variant: string): string {
             <MdiIcon :path="mdiClose" :size="18" />
           </button>
         </div>
-        <ul v-if="toast.items?.length && expanded[toast.id]" class="toast-details">
-          <li v-for="(item, idx) in toast.items" :key="`${toast.id}-${idx}`">
-            <span class="toast-detail-alias">{{ resolveDeviceName(item.alias) }}</span>
-            <span class="toast-detail-msg">{{ item.superseded ? '已被后续操作替代' : failureDetail(item.error, devicesStore.byAlias, item.message) }}</span>
-          </li>
-        </ul>
+        <Transition name="toast-detail">
+          <ul v-if="toast.items?.length && expanded[toast.id]" class="toast-details">
+            <li v-for="(item, idx) in toast.items" :key="`${toast.id}-${idx}`">
+              <span class="toast-detail-alias">{{ resolveDeviceName(item.alias) }}</span>
+              <span class="toast-detail-msg">{{ item.superseded ? '已被后续操作替代' : failureDetail(item.error, devicesStore.byAlias, item.message) }}</span>
+            </li>
+          </ul>
+        </Transition>
       </div>
     </TransitionGroup>
   </div>
@@ -131,7 +133,17 @@ body:has(.sheet[data-side="right"][data-open]) .toast-region { right: min(508px,
   border-radius: 26px; font-size: var(--text-sm);
 }
 .toast-main, button { display: flex; align-items: center; gap: 8px; }
-button { background: none; border: 0; border-radius: var(--radius-pill); flex: none; min-width: var(--touch-min); justify-content: center; }
+button {
+  background: none; border: 0; border-radius: var(--radius-pill); flex: none; min-width: var(--touch-min); justify-content: center;
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-fast) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:enabled:active {
+    scale: .92;
+    transition-duration: var(--duration-press), var(--duration-fast);
+    transition-timing-function: var(--ease-out);
+  }
+}
 .toast-title { overflow-wrap: anywhere; }
 [data-variant="error"] .toast-icon { color: var(--color-danger); }
 [data-variant="warning"] .toast-icon { color: var(--color-warn); }
@@ -139,9 +151,56 @@ button { background: none; border: 0; border-radius: var(--radius-pill); flex: n
 .toast-details { max-height: 40dvh; overflow: auto; padding: 8px 16px 12px 0; overflow-wrap: anywhere; }
 .toast-details li { display: flex; gap: 10px; padding-block: 4px; }
 .toast-detail-msg { color: var(--ink-muted-float); }
+.toast-chevron { transition: rotate var(--duration-base) var(--ease-out); }
 .toast-chevron[data-expanded] { rotate: 180deg; }
-.toast-enter-active, .toast-leave-active { transition: opacity var(--duration-base) var(--ease-out); }
-.toast-enter-from, .toast-leave-to { opacity: 0; }
+.toast-enter-active {
+  transition:
+    opacity 200ms var(--ease-out),
+    translate 260ms var(--ease-spring-snappy),
+    scale 260ms var(--ease-spring-snappy);
+}
+.toast-leave-active {
+  pointer-events: none;
+  transition:
+    opacity var(--duration-exit) var(--ease-in),
+    translate var(--duration-exit) var(--ease-in),
+    scale var(--duration-exit) var(--ease-in);
+}
+.toast-move {
+  transition: transform var(--duration-base) var(--ease-out);
+}
+.toast-enter-from, .toast-leave-to {
+  opacity: 0;
+  translate: 0 -10px;
+  scale: .96;
+}
+.bottom .toast-enter-from, .bottom .toast-leave-to {
+  translate: 0 10px;
+}
+.toast-detail-enter-active {
+  transition: opacity 200ms var(--ease-out), translate 220ms var(--ease-out);
+}
+.toast-detail-leave-active {
+  transition: opacity 140ms var(--ease-in), translate 140ms var(--ease-in);
+}
+.toast-detail-enter-from, .toast-detail-leave-to {
+  opacity: 0;
+  translate: 0 -4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-chevron { transition: none; }
+  .toast-enter-active, .toast-leave-active,
+  .toast-detail-enter-active, .toast-detail-leave-active {
+    transition: opacity 120ms ease-out;
+  }
+  .toast-move { transition: none; }
+  .toast-enter-from, .toast-leave-to,
+  .bottom .toast-enter-from, .bottom .toast-leave-to,
+  .toast-detail-enter-from, .toast-detail-leave-to {
+    translate: none;
+    scale: none;
+  }
+}
 @media (width < 960px) {
   html:not([data-kiosk="true"]) .toast-region { inset-inline: 14px; padding: 0; }
   html:not([data-kiosk="true"]) .toast-region:not(.bottom) { top: calc(env(safe-area-inset-top) + 48px); }

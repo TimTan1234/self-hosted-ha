@@ -13,7 +13,9 @@ onUnmounted(router.afterEach(to => {
 }));
 
 function leave() {
-  router.go(origin - (window.history.state?.position ?? origin + 1));
+  const delta = origin - (window.history.state?.position ?? origin + 1);
+  if (delta < 0) router.go(delta);
+  else if (router.currentRoute.value.name === 'device') void router.replace('/');
 }
 </script>
 

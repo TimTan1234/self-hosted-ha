@@ -39,7 +39,7 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
     request = 0;
     const full = redraws > 0 || !!transitions.size;
     const elapsed = last ? now - last : interval;
-    if (repeat && !frameDue(elapsed, interval)) return schedule();
+    if (!full && repeat && !frameDue(elapsed, interval)) return schedule();
     if (resized) {
       const { clientWidth: w, clientHeight: h } = canvas;
       if (!w || !h) return;
@@ -50,13 +50,17 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
     }
     for (const [key, step] of transitions) if (step(now)) transitions.delete(key);
     const mask = camera.layers.mask;
-    if (!full && repeat && !motion.matches) {
-      slow = elapsed > 100 ? slow + 1 : 0;
-      repeat(elapsed);
-      // 仅光照变化，复用上一帧的颜色和深度，避免重复提交静态网格。
-      camera.layers.set(motionLayer);
-      renderer.autoClear = false;
-      renderer.setScissorTest(true);
+    if (repeat && !motion.matches) {
+      if (full) {
+        repeat(elapsed);
+      } else {
+        slow = elapsed > 100 ? slow + 1 : 0;
+        repeat(elapsed);
+        // 仅光照变化，复用上一帧的颜色和深度，避免重复提交静态网格。
+        camera.layers.set(motionLayer);
+        renderer.autoClear = false;
+        renderer.setScissorTest(true);
+      }
     }
     renderer.render(scene, camera);
     camera.layers.mask = mask;

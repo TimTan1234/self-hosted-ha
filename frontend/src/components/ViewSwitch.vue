@@ -26,10 +26,10 @@ function move(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.segments.views { padding: 0 2px; width: 96px; flex: none;
+.segments.views { --seg-pad-y: 0px; --seg-pad-x: 2px; padding: var(--seg-pad-y) var(--seg-pad-x); width: 96px; flex: none;
   background: var(--light, var(--color-surface)) var(--dark, var(--glass-chip));
   box-shadow: var(--light, var(--glass-shadow)) var(--dark, inset 0 0 0 1px var(--glass-ring)); }
-.segments.views.wide { width: 116px; padding: 2px; }
+.segments.views.wide { --seg-pad-y: 2px; width: 116px; }
 .segments.views button { min-width: 0; min-height: 0; height: 44px; display: grid; place-items: center; }
 .segments.views.wide button { height: 52px; }
 </style>

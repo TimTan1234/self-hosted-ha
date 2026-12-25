@@ -76,4 +76,5 @@ const rows = computed(() => {
 <style scoped>
 .spinner { display: inline-block; width: 24px; height: 24px; border: 3px solid; border-right-color: transparent; border-radius: 50%; animation: rotate 1s linear infinite; }
 @keyframes rotate { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; opacity: .7; } }
 </style>

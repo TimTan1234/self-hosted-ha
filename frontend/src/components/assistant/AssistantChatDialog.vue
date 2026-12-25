@@ -420,7 +420,7 @@ watch(messagesEl, scrollToBottom);
         <p role="status" :class="{ 'sr-only': !!issue || (assistantStore.liveActive && !assistantStore.liveWarning && !assistantStore.liveNotice) }">{{ assistantStore.liveWarning || assistantStore.liveNotice || liveStatusLabel }}</p>
         <button v-if="quotaEnded" class="starter-chip" @click="focusTextInput">改用打字</button>
         <div v-if="assistantStore.liveActive" class="live-wave" aria-hidden="true">
-          <i v-for="(level,i) in liveWaveBars" :key="i" :style="{height:level*44+'px'}"/>
+          <i v-for="(level,i) in liveWaveBars" :key="i" :style="{ transform: 'scaleY(' + Math.max(0.12, level) + ')' }"/>
         </div>
       </div>
       <div v-if="issue" class="chat-error list-error" role="alert">{{ issue }}
@@ -460,7 +460,10 @@ watch(messagesEl, scrollToBottom);
 .chat-footer,.recording-bar,.live-wave { display: flex; align-items: center; gap: 8px; }
 .chat-footer > button { width: 52px; height: 52px; border: none; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--color-ink); color: var(--color-accent-ink); }
 .chat-footer .field,.recording-bar { flex: 1; border-radius: 26px; height: 52px; font-size: var(--text-base); }
-.chat-footer .hold-voice-btn { touch-action: none; user-select: none; -webkit-user-select: none; }
+.chat-footer .hold-voice-btn {
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out);
+}
 [data-mode=idle] .hold-voice-btn,.recording-bar { background: var(--glass-chip); color: inherit; }
 [data-mode=recording] .hold-voice-btn { scale: 1.1; }
 .recording-bar { padding: 0 12px; font-size: var(--text-sm); }
@@ -471,8 +474,12 @@ watch(messagesEl, scrollToBottom);
 .chat-error button { color: var(--color-ink); }
 .live-bar p:not(.sr-only) + .live-wave { margin-top: 10px; }
 .live-wave { justify-content: center; height: 44px; }
-.live-wave i { width: 5px; border-radius: 4px; background: currentColor; }
+.live-wave i { width: 5px; height: 44px; border-radius: 4px; background: currentColor; transform-origin: center; transition: transform 80ms linear; }
 [data-state=connecting] i { display: none; }
 [data-state=connecting] .live-wave::before { content: ''; width: 130px; height: 3px; background: currentColor; animation: pulse 1s infinite alternate; }
 @keyframes pulse { to { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) {
+  .live-wave i { transition: none; }
+  [data-state=connecting] .live-wave::before { animation: none; opacity: .6; }
+}
 </style>

@@ -15,6 +15,7 @@ interface WakeOptions {
   wake: () => void;
   stopLive: () => void;
   refresh: () => Promise<unknown>;
+  onAuthFailed?: () => void;
 }
 
 function savedOptIn(): boolean {
@@ -87,6 +88,7 @@ export function useWakeWord(options: WakeOptions) {
       wake: () => {
         if (client === stream && listening.value && document.visibilityState === 'visible') options.wake();
       },
+      onAuthFailed: options.onAuthFailed,
     });
     client = stream;
     if (paused.value) stream.pause(true);

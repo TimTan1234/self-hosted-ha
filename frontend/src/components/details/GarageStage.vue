@@ -47,11 +47,15 @@ const time = computed(() => weekly.value || can('set_duration_limit') || (props.
 const timerOpen = ref(false);
 const card = ref<InstanceType<typeof WeeklyScheduleCard>>();
 const panel = ref('');
+const shownPanel = ref('');
+watch(panel, value => { if (value) shownPanel.value = value; });
 function toggle(name: string) { panel.value = panel.value === name ? '' : name; }
-watch([() => props.charger?.alias, () => props.vehicle?.alias], () => { panel.value = ''; });
+watch([() => props.charger?.alias, () => props.vehicle?.alias], () => { panel.value = ''; shownPanel.value = ''; });
 watch([() => can('set_current'), target, time], () => {
   if ((panel.value === 'current' && !can('set_current')) || (panel.value === 'target' && !target.value)
     || (panel.value === 'time' && !time.value)) panel.value = '';
+  if ((shownPanel.value === 'current' && !can('set_current')) || (shownPanel.value === 'target' && !target.value)
+    || (shownPanel.value === 'time' && !time.value)) shownPanel.value = '';
 });
 const scheduled = computed(() => {
   const schedule = props.charger?.schedule;
@@ -79,7 +83,7 @@ function confirm() {
 
 <template>
   <section class="garage" :class="{ wall, detail, expanded: panel }" :data-state="state" aria-label="车辆与充电">
-    <GarageCanvas v-if="spatial" :scene="scene" :wall="wall" @fallback="persist => persist ? select(false) : failed = true" />
+    <GarageCanvas v-if="spatial" :scene="scene" :wall="wall" :interactive="!detail" @fallback="persist => persist ? select(false) : failed = true" />
     <div class="hero">
       <div v-if="vehicle" role="group" :aria-label="vehicleLabel">
         <p class="soc" :class="{ muted: vehicleOffline }" :aria-hidden="soc == null || undefined">{{ soc ?? '--' }}<sup v-if="soc != null">%</sup></p>
@@ -119,11 +123,13 @@ function confirm() {
             <MdiIcon :path="mdiClockOutline" :size="22" />{{ scheduled }}
           </button>
         </div>
-        <div class="options" :class="{ 'glass-float': wall }" v-show="panel" data-drawer-no-drag>
-          <EVChargerDetailPanel :device="charger" :panel="panel" :allow-schedule="allowSchedule" :weekly="weekly"
-            :disabled="pending || state === 'offline'" @weekly="timerOpen = true" />
-          <VehicleDetailPanel v-if="panel === 'target' && vehicle && target" :device="vehicle"
-            :disabled="pending || vehicleOffline" />
+        <div class="options-collapse" :data-open="panel ? '' : undefined" :inert="!panel" data-drawer-no-drag>
+          <div class="options" :class="{ 'glass-float': wall }">
+            <EVChargerDetailPanel :device="charger" :panel="shownPanel" :allow-schedule="allowSchedule" :weekly="weekly"
+              :disabled="pending || state === 'offline'" @weekly="timerOpen = true" />
+            <VehicleDetailPanel v-if="shownPanel === 'target' && vehicle && target" :device="vehicle"
+              :disabled="pending || vehicleOffline" />
+          </div>
         </div>
         <div class="slide-area">
           <div v-if="state === 'fault'" class="fault" role="alert">
@@ -154,15 +160,25 @@ function confirm() {
 .tools { display: grid; justify-items: end; gap: 12px; }
 .device-drawer .detail canvas { position: absolute; }
 canvas { z-index: -1; }
-.other { display: block; margin-bottom: 12px; height: 44px; border: none; border-radius: 26px; padding-inline: 22px; color: var(--color-ink); }
+.other {
+  display: block; margin-bottom: 12px; height: 44px; border: none; border-radius: 26px; padding-inline: 22px; color: var(--color-ink);
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .other:enabled:active {
+    scale: .95;
+    transition-duration: var(--duration-press), var(--duration-base);
+    transition-timing-function: var(--ease-out);
+  }
+}
 .wall .other { height: 52px; }
 
-.soc { margin: 0; font: 300 var(--soc, 124px)/.86 var(--font-digits); letter-spacing: -.045em; font-variant-numeric: normal; }
+.soc { margin: 0; font: 300 var(--soc, 124px)/.86 var(--font-digits); letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
 .soc sup { font-size: .36em; line-height: 1; vertical-align: .98em; letter-spacing: 0; margin-left: .05em; }
-.range-km { margin: 18px 0 0 6px; font-size: 28px; line-height: 1; color: var(--color-ink-muted); font-family: var(--font-digits); }
+.range-km { margin: 18px 0 0 6px; font-size: 28px; line-height: 1; color: var(--color-ink-muted); font-family: var(--font-digits); font-variant-numeric: tabular-nums; }
 .beam { position: relative; height: 6px; border-radius: 3px; background: var(--ring-off); }
-.beam i { position: absolute; inset: 0 auto 0 0; width: var(--v); border-radius: 3px; background: var(--beam, var(--color-ink)); overflow: hidden; }
-.beam b { position: absolute; left: var(--t); top: -7px; width: 3px; height: 20px; margin-left: -1.5px; border-radius: 2px; background: var(--color-ink); }
+.beam i { position: absolute; inset: 0 auto 0 0; width: var(--v); border-radius: 3px; background: var(--beam, var(--color-ink)); overflow: hidden; transition: width var(--duration-base) var(--ease-out), background-color var(--duration-base) var(--ease-out); }
+.beam b { position: absolute; left: var(--t); top: -7px; width: 3px; height: 20px; margin-left: -1.5px; border-radius: 2px; background: var(--color-ink); transition: left var(--duration-base) var(--ease-out); }
 .garage[data-state='charging'] .beam { --beam: var(--color-ok); }
 .garage[data-state='charging'] .beam::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--v); border-radius: 3px; box-shadow: 0 0 26px 2px color-mix(in srgb, var(--color-ok) 55%, transparent); }
 /* 充电光束的高光在两种主题下均为半透明白光。 */
@@ -174,12 +190,25 @@ canvas { z-index: -1; }
 .soc.muted, .garage[data-state='offline'] { color: var(--color-ink-muted); }
 .dock { border-radius: 30px; box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring), var(--shadow-tile); }
 .stats { display: flex; justify-content: space-between; }
-.stats button { min-width: 44px; height: 52px; border: 0; padding: 0 8px; border-radius: 16px; background: none; color: var(--color-ink); font: 500 22px/1 var(--font-digits); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.stats button {
+  min-width: 44px; height: 52px; border: 0; padding: 0 8px; border-radius: 16px; background: none; color: var(--color-ink); font: 500 22px/1 var(--font-digits); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stats button:enabled:active, .options :deep(button:not(.list-row):enabled:active) {
+    scale: .95;
+    transition-duration: var(--duration-base), var(--duration-fast), var(--duration-press);
+    transition-timing-function: var(--ease-out);
+  }
+}
 .stats button small { font-size: 16px; font-weight: 500; color: var(--ink-muted-float); }
 .stats button[aria-expanded='true'] { background: var(--glass-chip); }
 .stats .bolt { color: var(--color-ok); }
 .options :deep(.choices) { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
-.options :deep(button:not(.list-row)) { flex: 1 0 52px; height: 52px; padding: 0 14px; border: 0; border-radius: 26px; background: var(--glass-chip); color: var(--color-ink); font: 500 var(--slide-font, 17px)/1 var(--font-digits); white-space: nowrap; }
+.options :deep(button:not(.list-row)) {
+  flex: 1 0 52px; height: 52px; padding: 0 14px; border: 0; border-radius: 26px; background: var(--glass-chip); color: var(--color-ink); font: 500 var(--slide-font, 17px)/1 var(--font-digits); white-space: nowrap;
+  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
 .options :deep(button:is([aria-pressed=true], .confirm-time)) { background: var(--color-ink); color: var(--color-accent-ink); }
 .options :deep(button:disabled) { opacity: .5; }
 .options :deep(.time-row button), .options :deep(.target-row button) { flex-basis: auto; }
@@ -191,9 +220,19 @@ canvas { z-index: -1; }
 .state { font-size: clamp(40px, 14vw, 64px); }
 .beam { margin: 16px 4px; flex: none; }
 .controls { position: fixed; z-index: 2; inset: auto 16px calc(80px + max(20px, env(safe-area-inset-bottom))); }
-.dock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px 12px; }
+.dock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 10px 12px 12px; }
+.slide-area { margin-top: 8px; }
 .stats { overflow-x: auto; scrollbar-width: none; }
 .stats button { justify-content: center; }
+.options-collapse {
+  display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; margin-top: 0;
+  transition: grid-template-rows 280ms var(--ease-out), opacity 200ms var(--ease-out), margin-top 280ms var(--ease-out), visibility 0s linear 280ms;
+}
+.options-collapse[data-open] {
+  grid-template-rows: 1fr; opacity: 1; visibility: visible; margin-top: 8px;
+  transition: grid-template-rows 280ms var(--ease-out), opacity 220ms var(--ease-out), margin-top 280ms var(--ease-out), visibility 0s linear 0s;
+}
+.options-collapse > .options { min-height: 0; overflow: hidden; }
 .options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .options.glass-float { padding: 12px; border-radius: 30px; }
 .plain, .fault {
@@ -214,8 +253,17 @@ canvas { z-index: -1; }
 .wall .controls { inset: auto 46px 36px; }
 .wall .dock { padding: 12px 28px 12px 14px; grid-template-columns: min(40%, 464px) minmax(0, 1fr); gap: 32px; align-items: center; }
 .wall .stats { grid-area: 1 / 2; }
-.wall .slide-area { grid-area: 1 / 1; }
-.wall .dock .options { position: absolute; inset: auto 0 calc(100% + 12px); }
+.wall .slide-area { grid-area: 1 / 1; margin-top: 0; }
+.wall .dock .options-collapse {
+  position: absolute; inset: auto 0 calc(100% + 12px); margin-top: 0; grid-template-rows: 1fr;
+  translate: 0 10px; scale: .98; pointer-events: none;
+  transition: opacity var(--duration-exit) var(--ease-in), translate var(--duration-exit) var(--ease-in), scale var(--duration-exit) var(--ease-in), visibility 0s linear var(--duration-exit);
+}
+.wall .dock .options-collapse[data-open] {
+  translate: 0 0; scale: 1; pointer-events: auto;
+  transition: opacity 220ms var(--ease-out), translate 280ms var(--ease-spring), scale 280ms var(--ease-spring), visibility 0s linear 0s;
+}
+.wall .dock .options-collapse > .options { overflow: visible; }
 .wall .slide-area:has(.fault + *) { display: flex; gap: 8px; }
 .wall .fault:has(+ *) { margin-bottom: 0; font-size: 20px; background: none; }
 .wall .slide-area :deep(.swipe-wrap) { flex: 1; }
@@ -226,9 +274,18 @@ canvas { z-index: -1; }
     grid-template-columns: min(40%, 464px) minmax(0, 1fr); align-items: center; gap: 24px; padding: 12px 24px 12px 12px;
   }
   .garage:not(.wall, .device-drawer *) .stats { grid-area: 1 / 2; }
-  .garage:not(.wall, .device-drawer *) .slide-area { grid-area: 1 / 1; }
+  .garage:not(.wall, .device-drawer *) .slide-area { grid-area: 1 / 1; margin-top: 0; }
+  .garage:not(.wall, .device-drawer *) .dock .options-collapse {
+    position: absolute; inset: auto 0 calc(100% + 12px); margin-top: 0; grid-template-rows: 1fr;
+    translate: 0 10px; scale: .98; pointer-events: none;
+    transition: opacity var(--duration-exit) var(--ease-in), translate var(--duration-exit) var(--ease-in), scale var(--duration-exit) var(--ease-in), visibility 0s linear var(--duration-exit);
+  }
+  .garage:not(.wall, .device-drawer *) .dock .options-collapse[data-open] {
+    translate: 0 0; scale: 1; pointer-events: auto;
+    transition: opacity 220ms var(--ease-out), translate 280ms var(--ease-spring), scale 280ms var(--ease-spring), visibility 0s linear 0s;
+  }
   .garage:not(.wall, .device-drawer *) .dock .options {
-    position: absolute; inset: auto 0 calc(100% + 12px); padding: 12px; border-radius: 30px;
+    overflow: visible; padding: 12px; border-radius: 30px;
     background: var(--glass-float); box-shadow: var(--glass-shadow);
   }
   .garage:not(.wall, .device-drawer *) .controls { position: fixed; inset: auto 24px 24px 112px; max-width: 1072px; margin-inline: auto; }
@@ -252,7 +309,22 @@ canvas { z-index: -1; }
   .dock { grid-template-columns: min(35%, 290px) minmax(0, 1fr); padding: 8px; align-items: center; }
   .stats { grid-area: 1 / 2; }
   .stats button { padding-inline: 4px; font-size: 19px; }
-  .slide-area { grid-area: 1 / 1; }
-  .dock .options { grid-column: 1 / -1; grid-row: 2; max-height: 36dvh; overflow-y: auto; }
+  .slide-area { grid-area: 1 / 1; margin-top: 0; }
+  .dock .options-collapse { grid-column: 1 / -1; grid-row: 2; }
+  .dock .options-collapse > .options { max-height: 36dvh; overflow-y: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .options-collapse, .options-collapse[data-open],
+  .wall .dock .options-collapse, .wall .dock .options-collapse[data-open],
+  .garage:not(.wall, .device-drawer *) .dock .options-collapse,
+  .garage:not(.wall, .device-drawer *) .dock .options-collapse[data-open] {
+    translate: none; scale: none;
+    transition: opacity 120ms ease-out, visibility 0s linear 120ms;
+  }
+  .options-collapse[data-open],
+  .wall .dock .options-collapse[data-open],
+  .garage:not(.wall, .device-drawer *) .dock .options-collapse[data-open] {
+    transition: opacity 120ms ease-out, visibility 0s linear 0s;
+  }
 }
 </style>

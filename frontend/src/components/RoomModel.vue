@@ -42,5 +42,5 @@ watch(lights, next => { if (next) current()?.update(next, false); });
 canvas { display: block; width: 100%; height: 100%; opacity: 0; }
 canvas[data-frames] { opacity: 1; }
 canvas[data-frames].dim { opacity: .5; }
-@media (prefers-reduced-motion: no-preference) { canvas { transition: opacity 300ms; } }
+@media (prefers-reduced-motion: no-preference) { canvas { transition: opacity 300ms var(--ease-out); } }
 </style>

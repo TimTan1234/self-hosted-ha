@@ -32,6 +32,9 @@ const time = (t: number) => new Date(t * 1000).toLocaleTimeString('zh-CN', {
 });
 const hostEl = ref<HTMLElement | null>(null);
 const status = ref<'loading' | 'ready' | 'empty' | 'error'>('loading');
+const minValue = ref(0);
+const maxValue = ref(0);
+let activeAbort: AbortController | null = null;
 
 let plotInstance: uPlot | null = null;
 let pointer: number | null = null;
@@ -186,6 +189,9 @@ async function mountUplot(numeric: Array<{ t: number; v: number }>, token: numbe
 
 async function renderChart(): Promise<void> {
   if (props.disabled) return;
+  activeAbort?.abort();
+  const controller = new AbortController();
+  activeAbort = controller;
   const token = ++loadToken;
   destroyChart();
   cachedPoints = [];
@@ -193,7 +199,7 @@ async function renderChart(): Promise<void> {
   status.value = 'loading';
 
   try {
-    const history = await getDeviceHistory(props.alias, hours.value);
+    const history = await getDeviceHistory(props.alias, hours.value, controller.signal);
     if (token !== loadToken) return;
 
     const rawPoints = Array.isArray(history?.points) ? history.points : [];
@@ -212,10 +218,20 @@ async function renderChart(): Promise<void> {
     }
 
     cachedPoints = holdHistory(numeric, props.unit, hours.value * 3600);
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const p of cachedPoints) {
+      if (p.v < minV) minV = p.v;
+      if (p.v > maxV) maxV = p.v;
+    }
+    minValue.value = minV;
+    maxValue.value = maxV;
     await mountUplot(cachedPoints, token);
   } catch {
-    if (token !== loadToken) return;
+    if (token !== loadToken || controller.signal.aborted) return;
     status.value = 'error';
+  } finally {
+    if (activeAbort === controller) activeAbort = null;
   }
 }
 
@@ -245,6 +261,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   loadToken += 1;
+  activeAbort?.abort();
+  activeAbort = null;
   mediaQuery?.removeEventListener?.('change', redrawWithTheme);
   mediaQuery = null;
   destroyChart();
@@ -267,8 +285,8 @@ onUnmounted(() => {
       <button type="button" class="retry-btn" :disabled="disabled" @click="renderChart">重试</button>
     </div>
     <div v-if="status === 'ready'" class="stats tabular-nums sr-only">
-      <span>采样最低<strong>{{ format(Math.min(...cachedPoints.map(p => p.v))) }}</strong></span>
-      <span>采样最高<strong>{{ format(Math.max(...cachedPoints.map(p => p.v))) }}</strong></span>
+      <span>采样最低<strong>{{ format(minValue) }}</strong></span>
+      <span>采样最高<strong>{{ format(maxValue) }}</strong></span>
       <span v-if="selected != null && cachedPoints[selected]">
         {{ time(cachedPoints[selected].t) }}<strong>{{ format(cachedPoints[selected].v) }}</strong>
       </span>

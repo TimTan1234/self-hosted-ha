@@ -1,22 +1,72 @@
 import * as THREE from 'three';
 import { createView, release } from './view';
 import { loadModel } from './load';
+import { easeOutQuart, easeOutQuint, solveSpring } from './motion';
 import type { Layout, lighting, Point, ProjectedMarker } from '@/utils/room3d';
 import { readRoom, type RoomData, type Header } from './roomFile';
 
-const decoded = new Map<string, Promise<RoomData>>();
+const MAX_CACHED_ROOMS = 8;
+interface RoomCacheEntry {
+  promise: Promise<RoomData>;
+  waiters: Set<AbortSignal>;
+  controller: AbortController;
+  settled: boolean;
+}
+const decoded = new Map<string, RoomCacheEntry>();
+
+function evictRooms() {
+  if (decoded.size <= MAX_CACHED_ROOMS) return;
+  for (const [key, entry] of decoded) {
+    if (decoded.size <= MAX_CACHED_ROOMS) break;
+    if (entry.settled) decoded.delete(key);
+  }
+}
+
 export function loadRoom(url: string, signal: AbortSignal) {
   if (signal.aborted) return Promise.reject<RoomData>(signal.reason);
-  const cached = decoded.get(url);
-  if (cached) return cached;
-  const pending = fetchRoom(url, signal);
-  decoded.set(url, pending);
-  function forget() {
-    if (decoded.get(url) === pending) decoded.delete(url);
+  let entry = decoded.get(url);
+  if (entry) {
+    decoded.delete(url);
+    decoded.set(url, entry);
+  } else {
+    const controller = new AbortController();
+    const waiters = new Set<AbortSignal>();
+    const current: RoomCacheEntry = {
+      promise: fetchRoom(url, controller.signal),
+      waiters,
+      controller,
+      settled: false,
+    };
+    const cleanup = new Map<AbortSignal, () => void>();
+    const onSettled = (ok: boolean) => {
+      current.settled = true;
+      for (const [w, fn] of cleanup) w.removeEventListener('abort', fn);
+      cleanup.clear();
+      waiters.clear();
+      if (ok) evictRooms();
+      else if (decoded.get(url) === current) decoded.delete(url);
+    };
+    current.promise.then(() => onSettled(true), () => onSettled(false));
+    (current as RoomCacheEntry & { _cleanup?: Map<AbortSignal, () => void> })._cleanup = cleanup;
+    decoded.set(url, current);
+    entry = current;
   }
-  signal.addEventListener('abort', forget, { once: true });
-  pending.then(() => signal.removeEventListener('abort', forget), forget);
-  return pending;
+  if (!entry.settled && !entry.waiters.has(signal)) {
+    const current = entry;
+    const cleanup = (current as RoomCacheEntry & { _cleanup?: Map<AbortSignal, () => void> })._cleanup!;
+    const onAbort = () => {
+      current.waiters.delete(signal);
+      cleanup.delete(signal);
+      if (!current.settled && current.waiters.size === 0) {
+        if (decoded.get(url) === current) decoded.delete(url);
+        current.controller.abort(signal.reason);
+      }
+    };
+    current.waiters.add(signal);
+    cleanup.set(signal, onAbort);
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+  return entry.promise;
 }
 
 function fetchRoom(url: string, signal: AbortSignal) {
@@ -24,14 +74,17 @@ function fetchRoom(url: string, signal: AbortSignal) {
     signal.throwIfAborted();
     if (typeof Worker === 'undefined') return readRoom(bytes);
     const worker = new Worker(new URL('./roomWorker.ts', import.meta.url), { type: 'module' });
+    let onAbort: (() => void) | undefined;
     try {
       return await new Promise<RoomData>((resolve, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
         worker.onerror = reject;
         worker.onmessage = e => e.data ? resolve(e.data) : reject(Error('无法读取房间'));
         worker.postMessage(bytes, [bytes]);
       });
     } finally {
+      if (onAbort) signal.removeEventListener('abort', onAbort);
       worker.terminate();
     }
   });
@@ -239,7 +292,7 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
   view.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   let model: ReturnType<typeof build>, header: Header, layout: Layout, light: Light;
   const flows = new Map<string, ReturnType<typeof airSheet>>();
-  let turn = 0, zoom = 1;
+  let turn = 0, turnVel = 0, zoom = 1, zoomVel = 0;
   let origin: DOMRect | undefined;
   let progress = 0;
   function area() {
@@ -250,6 +303,7 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
       mix(origin.width, dest.width), mix(origin.height, dest.height));
   }
   const target = new THREE.Vector3();
+  const targetVel = new THREE.Vector3();
   function position() {
     const W = canvas.clientWidth, H = canvas.clientHeight;
     if (!model || !W || !H) return;
@@ -287,7 +341,10 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
       header = data.S;
       layout = next;
       turn = 0;
+      turnVel = 0;
       zoom = 1;
+      zoomVel = 0;
+      targetVel.set(0, 0, 0);
       model = build(view.scene,data);
       model.apply(light = initial);
       position();
@@ -296,7 +353,8 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
     update(next: Light, immediate: boolean) {
       const from = light;
       function step(t: number) {
-        const mix = (a: number,b: number) => a+(b-a)*t;
+        const k = immediate || t === 1 ? t : easeOutQuart(t);
+        const mix = (a: number,b: number) => a+(b-a)*k;
         const vec = (a: number[],b: number[]) => a.map((v,i) => mix(v,b[i]));
         light = t === 1 ? next : {
           c: from.c.map((v,i) => vec(v,next.c[i])), k: from.k.map((v,i) => vec(v,next.k[i])),
@@ -305,7 +363,7 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
         };
         model.apply(light);
       }
-      view.animate(immediate ? 1 : 280,step);
+      view.animate(immediate ? 1 : 300,step);
     },
     air(alias: string, source: NonNullable<Point['air']>, color: 'cool' | 'warm') {
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -322,28 +380,68 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
     focus(at?: number[]) {
       if (wall) return;
       const start = zoom, from = target.clone();
+      const goal = at ? 1.5 : 1;
       const to = at ? new THREE.Vector3(...at) : from;
-      if (start === 1) from.copy(to);
-      view.animate(320,t => {
-        target.lerpVectors(from,to,t);
-        zoom = start+((at ? 1.5 : 1)-start)*t;
+      if (start === 1) {
+        from.copy(to);
+        targetVel.set(0, 0, 0);
+      }
+      const sZoom = solveSpring(0.36, 1, start - goal, zoomVel, 0.001, 0.0005);
+      const sx = solveSpring(0.36, 1, from.x - to.x, targetVel.x, 0.002, 0.0005);
+      const sy = solveSpring(0.36, 1, from.y - to.y, targetVel.y, 0.002, 0.0005);
+      const sz = solveSpring(0.36, 1, from.z - to.z, targetVel.z, 0.002, 0.0005);
+      const duration = Math.max(1, sZoom.duration, sx.duration, sy.duration, sz.duration);
+      view.animate(duration, t => {
+        if (t === 1) {
+          target.copy(to);
+          targetVel.set(0, 0, 0);
+          zoom = goal;
+          zoomVel = 0;
+        } else {
+          const ms = t * duration;
+          target.set(to.x + sx.position(ms), to.y + sy.position(ms), to.z + sz.position(ms));
+          targetVel.set(sx.velocity(ms), sy.velocity(ms), sz.velocity(ms));
+          zoom = goal + sZoom.position(ms);
+          zoomVel = sZoom.velocity(ms);
+        }
         position();
-      },'zoom');
+      }, 'zoom');
     },
-    rotate(degrees?: number) {
-      const start = turn;
-      view.animate(degrees == null ? 300 : 1,t => {
-        turn = degrees ?? start*(1-t)**3;
+    rotate(degrees?: number, velocityDegPerMs?: number) {
+      if (degrees != null) {
+        turn = degrees;
+        turnVel = 0;
+        view.animate(1, () => {
+          turn = degrees;
+          position();
+        }, 'rotate');
+        return;
+      }
+      const spring = solveSpring(0.34, 0.88, turn, velocityDegPerMs ?? turnVel, 0.03, 0.002);
+      view.animate(spring.duration, t => {
+        if (t === 1) {
+          turn = 0;
+          turnVel = 0;
+        } else {
+          const ms = t * spring.duration;
+          turn = spring.position(ms);
+          turnVel = spring.velocity(ms);
+        }
         position();
-      },'rotate');
+      }, 'rotate');
     },
-    enter(rect: DOMRect, done: () => void) {
+    enter(rect: DOMRect, done: () => void, onReveal?: () => void) {
       origin = rect;
       progress = 0;
+      let revealed = false;
       position();
       view.drawNow();
-      return () => view.animate(360, t => {
-        progress = t * t * (3 - 2 * t);
+      return () => view.animate(380, t => {
+        progress = easeOutQuint(t);
+        if (!revealed && (t >= 0.62 || t === 1)) {
+          revealed = true;
+          onReveal?.();
+        }
         if (t === 1) {
           origin = undefined;
           done();

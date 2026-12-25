@@ -34,6 +34,15 @@ function onChange(open: boolean, details: { returnValue?: string }) {
   background: var(--color-surface-elevated); color: var(--color-ink);
   display: grid; gap: 16px; max-height: 90dvh; overflow: auto; overflow-wrap: anywhere;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .veil { animation: veil-in 200ms var(--ease-out) both; }
+  .review-dialog { animation: dialog-in 260ms var(--ease-spring-snappy) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .veil, .review-dialog { animation: veil-in 120ms ease-out both; }
+}
+@keyframes veil-in { from { opacity: 0; } }
+@keyframes dialog-in { from { opacity: 0; scale: .92; } }
 .expanded { width: min(420px, 100vw - 32px); gap: 14px; grid-template-rows: auto auto minmax(0, 1fr) auto; overflow: hidden; }
 .expanded p { color: var(--color-ink-muted); }
 .expanded footer { margin-top: 6px; }
@@ -41,7 +50,17 @@ function onChange(open: boolean, details: { returnValue?: string }) {
 h2 { font-size: 20px; }
 p { font-size: var(--text-base); line-height: 1.5; }
 footer { display: flex; gap: 12px; }
-button { flex: 1; height: 52px; border: 0; border-radius: 26px; color: var(--color-ink); background: var(--color-bg); }
+button {
+  flex: 1; height: 52px; border: 0; border-radius: 26px; color: var(--color-ink); background: var(--color-bg);
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  footer button:enabled:active {
+    scale: .96;
+    transition-duration: var(--duration-press), var(--duration-base), var(--duration-base);
+    transition-timing-function: var(--ease-out);
+  }
+}
 button:last-child { background: var(--color-danger); color: var(--color-accent-ink); }
 button.positive { background: var(--color-accent); color: var(--color-accent-ink); }
 </style>

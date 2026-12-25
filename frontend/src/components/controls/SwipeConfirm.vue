@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { mdiChevronDoubleRight, mdiCheck } from '@mdi/js';
 import MdiIcon from '@/components/MdiIcon.vue';
 
@@ -34,11 +34,14 @@ const thumbEl = ref<HTMLElement>();
 const dragging = ref(false);
 const progress = ref(0);
 const justConfirmed = ref(false);
+const lockedEnd = ref(false);
 const incompleteHint = ref(false);
 let activePointerId: number | null = null;
 let startX = 0;
-let maxTravel = 1;
+let maxTravel = 200;
 let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
+const travelPx = ref(200);
+let trackObserver: ResizeObserver | undefined;
 
 const isBlocked = computed(() => props.disabled || props.pending);
 watch([() => props.label, isBlocked], () => {
@@ -46,6 +49,7 @@ watch([() => props.label, isBlocked], () => {
   dragging.value = false;
   progress.value = 0;
   incompleteHint.value = false;
+  if (!justConfirmed.value) lockedEnd.value = false;
 });
 
 function clearFeedbackTimer(): void {
@@ -60,23 +64,29 @@ function measureMaxTravel(): number {
   return Math.max(40, width - (thumbEl.value?.offsetWidth || THUMB_SIZE) - TRACK_PAD * 2);
 }
 
-const pct = computed(() => Math.round(progress.value * 100));
-const thumbOffsetPx = computed(() => {
-  const travel = trackEl.value ? measureMaxTravel() : maxTravel;
-  return Math.round(progress.value * travel);
-});
+function syncTravel(): void {
+  maxTravel = measureMaxTravel();
+  travelPx.value = maxTravel;
+}
 
-const fillScale = computed(() => Number(progress.value.toFixed(3)));
-const showFill = computed(() => progress.value > 0.01);
+const pct = computed(() => Math.round(progress.value * 100));
+const visualProgress = computed(() => (lockedEnd.value ? 1 : progress.value));
+const thumbOffsetPx = computed(() => Math.round(visualProgress.value * travelPx.value));
+
+const fillScale = computed(() => Number(visualProgress.value.toFixed(3)));
+const showFill = computed(() => visualProgress.value > 0.01);
+const labelOpacity = computed(() => (dragging.value ? Number(Math.max(0, 1 - progress.value * 1.45).toFixed(3)) : 1));
 
 function triggerConfirm(): void {
   justConfirmed.value = true;
+  lockedEnd.value = true;
   incompleteHint.value = false;
   progress.value = 0;
   emit('confirm');
   clearFeedbackTimer();
   feedbackTimer = setTimeout(() => {
     justConfirmed.value = false;
+    lockedEnd.value = false;
   }, 1200);
 }
 
@@ -90,7 +100,12 @@ function showIncompleteHint(): void {
 
 function onPointerDown(event: PointerEvent): void {
   if (isBlocked.value || (event.button !== undefined && event.button !== 0)) return;
-  maxTravel = measureMaxTravel();
+  if (lockedEnd.value) {
+    lockedEnd.value = false;
+    justConfirmed.value = false;
+    clearFeedbackTimer();
+  }
+  syncTravel();
   activePointerId = event.pointerId;
   startX = event.clientX - progress.value * maxTravel;
   dragging.value = true;
@@ -141,6 +156,11 @@ function onTrackClick(): void {
 
 function onThumbKeydown(event: KeyboardEvent): void {
   if (isBlocked.value) return;
+  if (lockedEnd.value) {
+    lockedEnd.value = false;
+    justConfirmed.value = false;
+    clearFeedbackTimer();
+  }
   if (event.key === 'ArrowRight' || event.key === 'PageUp') {
     event.preventDefault();
     const next = Math.min(1, progress.value + 0.25);
@@ -158,7 +178,16 @@ function onThumbKeydown(event: KeyboardEvent): void {
   }
 }
 
+onMounted(() => {
+  syncTravel();
+  if (typeof ResizeObserver !== 'undefined' && trackEl.value) {
+    trackObserver = new ResizeObserver(syncTravel);
+    trackObserver.observe(trackEl.value);
+  }
+});
+
 onUnmounted(() => {
+  trackObserver?.disconnect();
   clearFeedbackTimer();
 });
 </script>
@@ -169,6 +198,7 @@ onUnmounted(() => {
       ref="trackEl"
       class="swipe-track"
       :data-dragging="dragging || undefined"
+      :data-confirmed="lockedEnd || undefined"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="finishPointerDrag($event, false)"
@@ -180,7 +210,7 @@ onUnmounted(() => {
         aria-hidden="true"
         :style="{ transform: `scaleX(${fillScale})`, opacity: showFill ? 1 : 0 }"
       />
-      <span class="swipe-label">
+      <span class="swipe-label" :style="{ opacity: labelOpacity }">
         {{
           justConfirmed
             ? confirmedLabel
@@ -266,13 +296,16 @@ onUnmounted(() => {
   z-index: 1;
   width: 100%;
   text-align: center;
-  padding-inline: 52px;
+  padding-inline: 60px;
   font-size: var(--slide-font, var(--text-base));
   font-weight: 600;
   line-height: 1.2;
   text-box: trim-both cap alphabetic;
   color: var(--color-ink);
   pointer-events: none;
+}
+.swipe-track:not([data-dragging]) .swipe-label {
+  transition: opacity var(--duration-fast) var(--ease-out);
 }
 
 .swipe-thumb {
@@ -297,10 +330,20 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .swipe-track:not([data-dragging]) .swipe-thumb,
-  .swipe-track:not([data-dragging]) .swipe-fill {
-    transition: transform var(--duration-base) var(--ease-out);
+  .swipe-track:not([data-dragging]) .swipe-thumb {
+    transition: transform var(--duration-spring) var(--ease-spring-snappy);
   }
+  .swipe-track:not([data-dragging]) .swipe-fill {
+    transition:
+      transform var(--duration-spring) var(--ease-spring-snappy),
+      opacity var(--duration-fast) var(--ease-out);
+  }
+  .swipe-track[data-confirmed] .swipe-thumb svg {
+    animation: swipe-check-pop 280ms var(--ease-spring-snappy) both;
+  }
+}
+@keyframes swipe-check-pop {
+  from { opacity: 0; scale: .6; }
 }
 
 </style>

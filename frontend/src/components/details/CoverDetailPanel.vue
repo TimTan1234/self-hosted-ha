@@ -70,13 +70,14 @@ function key(event: KeyboardEvent) {
   <div class="detail-controls" :data-offline="offline || undefined" :data-pending="!offline && devicesStore.isDevicePending(device.alias) || undefined">
     <DetailValue :offline="offline" :value="known ? position : word" :unit="known ? '%' : ''" :word="!known" />
     <div class="detail-main">
-      <div data-drawer-no-drag class="window" :class="{ night: ui.isNight, adjusting: preview != null }" :style="{ '--v': position + '%' }"
+      <div data-drawer-no-drag class="window" :class="{ night: ui.isNight, adjusting: preview != null }" :style="{ '--v': position + '%', '--v-num': position }"
         :role="canPosition ? 'slider' : 'img'" :tabindex="enabled ? 0 : undefined"
         :aria-label="canPosition ? '开合度调节' : '窗帘' + word" :aria-disabled="canPosition ? offline : undefined"
         :aria-valuenow="canPosition ? position : undefined" :aria-valuetext="canPosition ? position + '%' : undefined"
         @pointerdown="start" @pointermove="move" @pointerup="release" @pointercancel="cancel" @lostpointercapture="cancel"
         @keydown="key" @keyup="key" @blur="cancel">
         <i class="curtain" /><i class="curtain" />
+        <span class="curtain-grip" aria-hidden="true" /><span class="curtain-grip" aria-hidden="true" />
       </div>
     </div>
     <div class="detail-pills">
@@ -89,17 +90,20 @@ function key(event: KeyboardEvent) {
 
 <style scoped>
 .window { position: relative; width: 300px; height: 100%; border-radius: 44px; overflow: hidden; background: var(--sky); box-shadow: inset 0 0 0 1px var(--glass-ring); }
-.curtain { position: absolute; top: 0; bottom: 0; width: calc(8% + (100% - var(--v)) * .42); background: linear-gradient(90deg, var(--fold-lo), var(--fold-hi) 45%, var(--fold-lo)) 0 0 / calc(100% / 5) 100%; transition: width var(--duration-base) var(--ease-out); }
-.curtain:first-child { left: 0; } .curtain:nth-child(2) { right: 0; }
-.curtain::after { content: ''; position: absolute; top: 50%; width: 5px; height: 44px; margin-top: -22px; border-radius: 3px; background: var(--color-ink); opacity: .55; }
-.curtain:first-child::after { right: 9px; } .curtain:nth-child(2)::after { left: 9px; }
+.curtain { position: absolute; top: 0; bottom: 0; width: 50%; background: linear-gradient(90deg, var(--fold-lo), var(--fold-hi) 45%, var(--fold-lo)) 0 0 / calc(100% / 5) 100%; transform: scaleX(calc(.16 + (100 - var(--v-num)) * .0084)); transition: transform var(--duration-base) var(--ease-out); }
+.curtain:first-of-type { left: 0; transform-origin: left center; } .curtain:nth-of-type(2) { right: 0; transform-origin: right center; }
+.curtain-grip { position: absolute; top: 0; bottom: 0; width: 50%; pointer-events: none; transition: translate var(--duration-base) var(--ease-out); }
+.curtain-grip:first-of-type { left: 0; translate: calc(var(--v) * -.84) 0; }
+.curtain-grip:nth-of-type(2) { right: 0; translate: calc(var(--v) * .84) 0; }
+.curtain-grip::after { content: ''; position: absolute; top: 50%; width: 5px; height: 44px; margin-top: -22px; border-radius: 3px; background: var(--color-ink); opacity: .55; }
+.curtain-grip:first-of-type::after { right: 9px; } .curtain-grip:nth-of-type(2)::after { left: 9px; }
 /* 褶皱明暗表现布料质感。 */
 .window { --fold-lo: var(--dark, #25272b) var(--light, #e3e6ea); --fold-hi: var(--dark, #3d4046) var(--light, #fdfdfe); }
 /* 白天天空使用地平线渐变。 */
 .window { --sky: var(--dark, linear-gradient(#8ea6bd, #c9d3da 78%)) var(--light, linear-gradient(#b9d3ec, #e9f1f7 78%)); }
 
 .window[role="slider"] { touch-action: none; cursor: ew-resize; }
-.adjusting .curtain { transition: none; }
+.adjusting :is(.curtain, .curtain-grip) { transition: none; }
 /* 夜空按室外时间着色。 */
 .window.night { --sky: linear-gradient(#151b30, #526075); }
 [data-offline] .window { --sky: var(--glass-chip); }

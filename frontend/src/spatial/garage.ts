@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { garageScene } from '@/utils/garage';
 import { load } from './load';
 import { createView, motionLayer, release } from './view';
+import { easeOutQuart, solveSpring } from './motion';
 
 export { load };
 type State = ReturnType<typeof garageScene>;
@@ -261,9 +262,12 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
   tube.layers.enable(motionLayer);
   scene.add(plug, tube);
 
-  const view = createView(canvas, cam, wall, (w, h) => {
+  let turn = 0, turnVel = 0, viewW = 0, viewH = 0;
+  function placeCamera(w: number, h: number) {
+    viewW = w;
+    viewH = h;
     const phone = w < h,
-      az = (phone ? 47 : 30) * Math.PI / 180,
+      az = (phone ? 47 : 30) * Math.PI / 180 + turn * Math.PI / 180,
       el = (phone ? 12 : 9) * Math.PI / 180;
     const distance = phone ? 26.6 * Math.max(1, .46 * h / w) : 12.6 * Math.max(1, 1.32 * h / w);
     cam.fov = phone ? 25 : 21;
@@ -279,7 +283,8 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
     }
     box.expandByScalar(3);
     view.renderer.setScissor(Math.floor(box.min.x), Math.floor(box.min.y), Math.ceil(box.max.x - box.min.x), Math.ceil(box.max.y - box.min.y));
-  }, scene);
+  }
+  const view = createView(canvas, cam, wall, placeCamera, scene);
   let env = environment(view.renderer, light);
   scene.environment = env.texture;
   view.renderer.toneMappingExposure = light ? 1 : 1.05;
@@ -309,7 +314,8 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
     const opacity = cableMat.opacity;
 
     function step(t: number) {
-      const alpha = THREE.MathUtils.lerp(opacity, Number(state.wired), t);
+      const k = t === 1 ? 1 : easeOutQuart(t);
+      const alpha = THREE.MathUtils.lerp(opacity, Number(state.wired), k);
       tube.visible = plug.visible = alpha > 0;
       for (const material of [cableMat, plug.material]) {
         material.opacity = alpha;
@@ -318,32 +324,56 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
           material.needsUpdate = true;
         }
       }
-      const level = THREE.MathUtils.lerp(start, end, t);
+      const level = THREE.MathUtils.lerp(start, end, k);
       uniforms.soc.value = level;
       uniforms.tgt.value = previousTarget < 0 || state.target === null
-        ? state.target ?? -1 : THREE.MathUtils.lerp(previousTarget, state.target, t);
+        ? state.target ?? -1 : THREE.MathUtils.lerp(previousTarget, state.target, k);
       pts.forEach((p, i) => p.z = THREE.MathUtils.clamp(level * 28 - i, 0, 1));
-      uniforms.on.value = THREE.MathUtils.lerp(from, strength(state), t);
-      uniforms.g.value.lerpVectors(old, color, t);
-      uniforms.lite.value = THREE.MathUtils.lerp(wasLight, Number(light), t);
+      uniforms.on.value = THREE.MathUtils.lerp(from, strength(state), k);
+      uniforms.g.value.lerpVectors(old, color, k);
+      uniforms.lite.value = THREE.MathUtils.lerp(wasLight, Number(light), k);
       reflected.copy(uniforms.g.value).multiplyScalar((1 - .5 * uniforms.lite.value) * uniforms.on.value);
-      paint.color.lerpColors(base, next, t);
-      cableMat.color.lerpColors(cable, cord, t);
-      uniforms.bg.value.lerpColors(bg, ground, t);
+      paint.color.lerpColors(base, next, k);
+      cableMat.color.lerpColors(cable, cord, k);
+      uniforms.bg.value.lerpColors(bg, ground, k);
       glass.envMapIntensity = .8 - .25 * uniforms.lite.value;
       view.renderer.toneMappingExposure = 1.05 - .05 * uniforms.lite.value;
-      pulse.value = THREE.MathUtils.lerp(wasPulse, Number(state.flow), t);
+      pulse.value = THREE.MathUtils.lerp(wasPulse, Number(state.flow), k);
     }
     if (first) step(1);
-    else view.animate(280, step);
+    else view.animate(340, step);
     view.loop(30, state.flow ? ms => {
       phase.value = (phase.value + ms / 2200) % 1;
     } : undefined);
+  }
+  function rotate(degrees?: number, velocityDegPerMs?: number) {
+    if (degrees != null) {
+      turn = degrees;
+      turnVel = 0;
+      view.animate(1, () => {
+        turn = degrees;
+        if (viewW && viewH) placeCamera(viewW, viewH);
+      }, 'rotate');
+      return;
+    }
+    const spring = solveSpring(0.36, 0.88, turn, velocityDegPerMs ?? turnVel, 0.03, 0.002);
+    view.animate(spring.duration, t => {
+      if (t === 1) {
+        turn = 0;
+        turnVel = 0;
+      } else {
+        const ms = t * spring.duration;
+        turn = spring.position(ms);
+        turnVel = spring.velocity(ms);
+      }
+      if (viewW && viewH) placeCamera(viewW, viewH);
+    }, 'rotate');
   }
   update(initial, light, true);
   return {
     ...view,
     update,
+    rotate,
     dispose() {
       env.dispose();
       occlusion.dispose();

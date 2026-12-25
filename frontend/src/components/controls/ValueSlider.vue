@@ -55,9 +55,26 @@ const format = (value: number) => value + props.unit;
 .value-control { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; touch-action: none; }
 .value-track { position: relative; width: 100%; height: 100%; }
 .value-fill { width: 100%; border-radius: 12px 12px 0 0; background: var(--big-fill, var(--color-surface-active)); }
-.value-slider:not([data-dragging]) .value-fill { transition: height var(--duration-base) var(--ease-out), width var(--duration-base) var(--ease-out); }
+.value-slider:not(.range, [data-orientation="horizontal"]) .value-fill {
+  height: 100% !important; bottom: 0 !important;
+  translate: 0 calc(100% - var(--slider-indicator-size, 0%));
+}
+[data-orientation="horizontal"].value-slider:not(.range) .value-fill {
+  width: 100% !important; inset-inline-start: 0 !important;
+  translate: calc(var(--slider-indicator-size, 0%) - 100%) 0;
+}
+.range:not([data-orientation="horizontal"]) .value-fill {
+  height: 100% !important; bottom: 0 !important;
+  clip-path: inset(calc(100% - var(--slider-indicator-start, 0%) - var(--slider-indicator-size, 0%)) 0 var(--slider-indicator-start, 0%) 0 round 12px);
+}
+.value-slider:not([data-dragging]) .value-fill {
+  transition: translate var(--duration-base) var(--ease-out), clip-path var(--duration-base) var(--ease-out), opacity var(--duration-fast) var(--ease-out), background-color var(--duration-base) var(--ease-out);
+}
 .value-fill::before { content: ''; position: absolute; left: 50%; top: 10px; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: currentColor; opacity: .28; }
-.low .value-fill::before, .range .value-fill::before, .empty .value-fill { display: none; }
+.low .value-fill::before, .range .value-fill::before { display: none; }
+.empty .value-fill { opacity: 0; }
+.empty:not(.range, [data-orientation="horizontal"]) .value-fill { translate: 0 100%; }
+[data-orientation="horizontal"].empty:not(.range) .value-fill { translate: -100% 0; }
 .value-icon { position: absolute; left: 50%; bottom: 24px; translate: -50%; pointer-events: none; color: var(--icon-ink, inherit); }
 .value-thumb { width: 44px; height: 44px; translate: -50% 50%; }
 [data-orientation="horizontal"] .value-thumb { translate: -50% -50%; }
@@ -73,7 +90,16 @@ const format = (value: number) => value + props.unit;
 .temperature.empty:not(:has(:focus-visible)) .value-thumb { opacity: 0; }
 .temperature .value-control { padding-block: 38px; }
 /* 白边和阴影区分色温滑块与同色轨道。 */
-.temperature .value-thumb { width: 60px; height: 60px; border-radius: 50%; border: 5px solid #fff; background: var(--c, var(--color-ink-muted)); box-shadow: 0 2px 8px rgb(0 0 0 / 35%); }
+.temperature .value-thumb {
+  width: 60px; height: 60px; border-radius: 50%; border: 5px solid #fff; background: var(--c, var(--color-ink-muted)); box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
+}
+.value-slider.temperature:not([data-dragging]) .value-thumb {
+  transition: bottom var(--duration-base) var(--ease-out), background-color var(--duration-base) var(--ease-out), opacity var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .value-slider.temperature[data-dragging] .value-thumb { scale: 1.07; }
+}
 [data-orientation="horizontal"].value-slider { width: 100%; height: 64px; }
 [data-orientation="horizontal"] .value-fill { height: 100%; width: auto; border-radius: 0 12px 12px 0; }
 [data-orientation="horizontal"] .value-fill::before { inset: 50% 10px auto auto; width: 5px; height: 28px; margin: -14px 0 0; }

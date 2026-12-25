@@ -122,8 +122,10 @@ function position(cell: Cell) {
 
 <style scoped>
 .models { position: relative; }
-.cell, .pill { color: inherit; text-decoration: none; transition: scale var(--duration-fast); }
-.cell:active, .pill:active { scale: .97; }
+.cell, .pill { color: inherit; text-decoration: none; transition: scale var(--duration-spring) var(--ease-spring-snappy); }
+@media (prefers-reduced-motion: no-preference) {
+  .cell:active, .pill:active { scale: .96; transition-duration: var(--duration-press); transition-timing-function: var(--ease-out); }
+}
 .cell { position: absolute; pointer-events: none; }
 .cell::after { content: ''; position: absolute; inset: 0; pointer-events: auto; clip-path: var(--shape); }
 .cell:focus-visible { outline: none; }

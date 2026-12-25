@@ -6,6 +6,7 @@ interface Options {
   terminal: string;
   status: (value: WakeConnection) => void;
   wake: () => void;
+  onAuthFailed?: () => void;
 }
 
 const MAX_RETRY_MS = 30_000;
@@ -64,8 +65,17 @@ export class WakeWordClient {
         this.retry(msg.code === 'too_many_streams' ? 'full' : 'unavailable');
       }
     };
-    ws.onerror = ws.onclose = () => {
+    ws.onerror = () => {
       if (this.socket === ws) this.retry();
+    };
+    ws.onclose = (ev?: CloseEvent) => {
+      if (this.socket !== ws) return;
+      if (ev?.code === 4401) {
+        this.stop();
+        this.opts.onAuthFailed?.();
+        return;
+      }
+      this.retry();
     };
   }
 

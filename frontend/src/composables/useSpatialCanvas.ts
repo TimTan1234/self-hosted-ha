@@ -26,6 +26,7 @@ export function useSpatialCanvas<T extends Stage>(
   const observer = new MutationObserver(cover);
   watch(() => ui.screensaverActive, cover);
   async function start() {
+    abort?.abort();
     const controller = abort = new AbortController();
     try {
       const next = await create(canvas.value!, controller.signal);
@@ -42,7 +43,11 @@ export function useSpatialCanvas<T extends Stage>(
     abort.abort();
     stage?.dispose();
     stage = undefined;
-    if (++losses > 1) fallback(true);
+    if (++losses > 1) {
+      canvas.value?.removeEventListener('webglcontextrestored', start);
+      observer.disconnect();
+      fallback(true);
+    }
   }
   onMounted(() => {
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-open','aria-modal','open'] });

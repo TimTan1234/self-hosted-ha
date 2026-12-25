@@ -8,6 +8,7 @@ export function useWakeLock() {
 
   let enabled = false;
   let acquiring = false;
+  let hasGranted = false;
   let sentinel: WakeLockSentinel | null = null;
   let listenerAttached = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -44,6 +45,7 @@ export function useWakeLock() {
         return false;
       }
       sentinel = obtained;
+      hasGranted = true;
       const since = Date.now();
       if (obtained.released) {
         onRelease(obtained, since);
@@ -52,8 +54,16 @@ export function useWakeLock() {
       obtained.addEventListener('release', () => onRelease(obtained, since), { once: true });
       active.value = true;
       return true;
-    } catch {
+    } catch (err) {
       active.value = false;
+      const name = err instanceof DOMException ? err.name : '';
+      const permDenied =
+        !hasGranted &&
+        (name === 'NotAllowedError' || name === 'SecurityError' || name === 'NotSupportedError');
+      if (!permDenied && enabled && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        retryTimer = setTimeout(() => { void acquire(); }, retryDelay);
+        retryDelay = Math.min(60_000, retryDelay * 2);
+      }
       return false;
     } finally {
       acquiring = false;
@@ -88,6 +98,7 @@ export function useWakeLock() {
 
   async function disable(): Promise<void> {
     enabled = false;
+    hasGranted = false;
     cancelRetry();
     retryDelay = 2000;
     if (listenerAttached && typeof document !== 'undefined') {

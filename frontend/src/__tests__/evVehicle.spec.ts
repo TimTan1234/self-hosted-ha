@@ -357,6 +357,33 @@ describe('EV charger, vehicle, and v3 device behavior', () => {
     expect(wrapper.emitted('confirm')).toHaveLength(2);
   });
 
+  it('SwipeConfirm fades label during drag, locks thumb at end on confirm, and unlocks on next interaction', async () => {
+    const wrapper = mount(SwipeConfirm, {
+      props: { label: '开始充电' },
+    });
+    const track = wrapper.get('.swipe-track');
+    Object.defineProperty(track.element, 'clientWidth', { value: 264 });
+
+    await track.trigger('pointerdown', { pointerId: 1, button: 0, clientX: 10 });
+    await track.trigger('pointermove', { pointerId: 1, clientX: 110 });
+    expect(Number((wrapper.get('.swipe-label').element as HTMLElement).style.opacity)).toBeLessThan(0.5);
+
+    await track.trigger('pointermove', { pointerId: 1, clientX: 250 });
+    await track.trigger('pointerup', { pointerId: 1, clientX: 250 });
+    expect(wrapper.emitted('confirm')).toHaveLength(1);
+    expect(track.attributes('data-confirmed')).toBeDefined();
+    expect(wrapper.get('.swipe-fill').attributes('style')).toContain('scaleX(1)');
+    expect((wrapper.get('.swipe-label').element as HTMLElement).style.opacity).toBe('1');
+
+    // Starting a new drag immediately clears the confirmed end lock
+    await track.trigger('pointerdown', { pointerId: 2, button: 0, clientX: 10 });
+    expect(track.attributes('data-confirmed')).toBeUndefined();
+    await track.trigger('pointermove', { pointerId: 2, clientX: 250 });
+    await track.trigger('pointerup', { pointerId: 2, clientX: 250 });
+    expect(wrapper.emitted('confirm')).toHaveLength(2);
+    wrapper.unmount();
+  });
+
   it('EVChargerDetailPanel enforces current_limit_a cap, dispatches actions on confirm, and conditionally shows console link', async () => {
     const devicesStore = useDevicesStore();
     const ui = useUiStore();

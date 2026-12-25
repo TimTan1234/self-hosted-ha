@@ -20,6 +20,7 @@ import { useHomeFavorites } from '@/composables/useHomeFavorites';
 import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useUiStore } from '@/stores/ui';
+import { isRoomTransitioning } from '@/utils/roomEntry';
 import MdiIcon from './MdiIcon.vue';
 import RecoveryNotice from './RecoveryNotice.vue';
 import WakeIndicator from './assistant/WakeIndicator.vue';
@@ -87,10 +88,26 @@ const mobileMore = ref<HTMLDetailsElement>();
 const menuOpen = ref(false);
 const mobileMoreSummary = ref<HTMLElement>();
 
-function closeMobileMore() {
-  if (!mobileMore.value?.open) return;
-  mobileMore.value.open = false;
-  mobileMoreSummary.value?.focus();
+function toggleMore(event: Event) {
+  event.preventDefault();
+  if (menuOpen.value) closeMobileMore(true);
+  else {
+    if (mobileMore.value) mobileMore.value.open = true;
+    menuOpen.value = true;
+  }
+}
+function onDetailsToggle() {
+  const open = !!mobileMore.value?.open;
+  if (open && !menuOpen.value) menuOpen.value = true;
+  else if (!open && menuOpen.value) menuOpen.value = false;
+}
+function closeMobileMore(restoreFocus = false) {
+  if (!menuOpen.value) return;
+  menuOpen.value = false;
+  if (restoreFocus) mobileMoreSummary.value?.focus();
+}
+function onMenuAfterLeave() {
+  if (!menuOpen.value && mobileMore.value) mobileMore.value.open = false;
 }
 function dismissMobileMoreOutside(event: PointerEvent) {
   if (event.target instanceof Node && !mobileMore.value?.contains(event.target)) closeMobileMore();
@@ -135,8 +152,8 @@ watch(() => route.value.fullPath, () => {
   if (document.activeElement?.matches('.tab-link:focus-visible, .mobile-more summary:focus-visible')) {
     el.focus({ preventScroll: true });
   }
-  if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-    entrance = el.animate?.([{ opacity: .65 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
+  if (!isRoomTransitioning() && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    entrance = el.animate?.([{ opacity: .65 }, { opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   }
 }, { flush: 'post' });
 
@@ -187,26 +204,28 @@ watch(
         <a :href="href" class="tab-link" :aria-label="item.label" :aria-current="active === item.key ? 'page' : undefined"
           :data-active="!menuOpen && active === item.key || undefined" @click="navigate"><MdiIcon :path="item.icon" :size="26" /></a>
       </RouterLink>
-      <details ref="mobileMore" @toggle="menuOpen = !!mobileMore?.open" class="mobile-more" :data-active="active === 'more' || undefined"
-        @keydown.esc.prevent.stop="closeMobileMore()">
+      <details ref="mobileMore" @toggle="onDetailsToggle" class="mobile-more" :data-active="active === 'more' || undefined"
+        @keydown.esc.prevent.stop="closeMobileMore(true)">
         <summary ref="mobileMoreSummary" :aria-label="discoverable && discovery.count ? '更多，发现 ' + discovery.count + ' 个新设备' : '更多'"
-          :aria-current="active === 'more' ? 'page' : undefined">
+          :aria-current="active === 'more' ? 'page' : undefined" @click="toggleMore">
           <MdiIcon :path="mdiDotsHorizontal" :size="26" />
           <span v-if="discoverable && discovery.count" class="dot" />
         </summary>
-        <div v-if="menuOpen" class="mobile-more-menu glass-float">
-          <button v-if="assistantStore.enabled" @click="closeMobileMore(); assistantStore.openPanel()">
-            <MdiIcon :path="mdiMicrophone" />{{ assistantStore.name }}
-          </button>
-          <RouterLink v-for="item in moreLinks" :key="item.to" :to="item.to" @click="closeMobileMore()">
-            <MdiIcon :path="item.icon" />{{ item.label }}
-          </RouterLink>
-          <button @click="closeMobileMore(); ui.favoritesOpen = true"><MdiIcon :path="mdiStarOutline" />常用设备</button>
-          <RouterLink v-if="discoverable" to="/discovery" @click="closeMobileMore()">
-            <MdiIcon :path="mdiPlus" />添加设备<span>{{ discovery.count }}</span>
-          </RouterLink>
-          <RouterLink to="/settings" @click="closeMobileMore()"><MdiIcon :path="mdiCogOutline" />设置</RouterLink>
-        </div>
+        <Transition name="more-menu" @after-leave="onMenuAfterLeave">
+          <div v-if="menuOpen" class="mobile-more-menu glass-float">
+            <button v-if="assistantStore.enabled" @click="closeMobileMore(); assistantStore.openPanel()">
+              <MdiIcon :path="mdiMicrophone" />{{ assistantStore.name }}
+            </button>
+            <RouterLink v-for="item in moreLinks" :key="item.to" :to="item.to" @click="closeMobileMore()">
+              <MdiIcon :path="item.icon" />{{ item.label }}
+            </RouterLink>
+            <button @click="closeMobileMore(); ui.favoritesOpen = true"><MdiIcon :path="mdiStarOutline" />常用设备</button>
+            <RouterLink v-if="discoverable" to="/discovery" @click="closeMobileMore()">
+              <MdiIcon :path="mdiPlus" />添加设备<span>{{ discovery.count }}</span>
+            </RouterLink>
+            <RouterLink to="/settings" @click="closeMobileMore()"><MdiIcon :path="mdiCogOutline" />设置</RouterLink>
+          </div>
+        </Transition>
       </details>
     </nav>
     <FavoritesEditorDialog v-if="favoritesMounted" :trigger="favoritesTrigger" @closed="favoritesMounted = false" v-model:open="ui.favoritesOpen"
@@ -313,6 +332,14 @@ watch(
 .tab-link, summary {
   display: grid; place-items: center; cursor: pointer; list-style: none;
   width: 64px; height: 50px; border-radius: var(--radius-pill); position: relative;
+  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.tab-link, summary):active {
+    scale: .9;
+    transition-duration: var(--duration-base), var(--duration-fast), var(--duration-press);
+    transition-timing-function: var(--ease-out);
+  }
 }
 .tab-link[data-active], details[data-active] summary, details[open] summary {
   background: var(--color-surface-active); color: var(--color-ink);
@@ -321,10 +348,27 @@ watch(
 .mobile-more-menu {
   position: absolute; inset: auto 0 calc(100% + 10px); display: grid; padding: 8px;
   border-radius: var(--radius-xl); color: var(--color-ink); max-height: calc(100dvh - 136px); overflow: auto;
+  transform-origin: bottom right;
 }
+.more-menu-enter-active {
+  transition: opacity 200ms var(--ease-out), scale 240ms var(--ease-spring-snappy), translate 240ms var(--ease-spring-snappy);
+}
+.more-menu-leave-active {
+  pointer-events: none;
+  transition: opacity 160ms var(--ease-in), scale 160ms var(--ease-in), translate 160ms var(--ease-in);
+}
+.more-menu-enter-from, .more-menu-leave-to { opacity: 0; scale: .92; translate: 0 8px; }
 .mobile-more-menu a, .mobile-more-menu button {
   display: flex; align-items: center; gap: 14px; padding: 0 16px; min-height: 52px;
   border: 0; background: none; border-radius: var(--radius-md);
+  transition: background-color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-more-menu :is(a, button):active {
+    scale: .97;
+    transition-duration: var(--duration-fast), var(--duration-press);
+    transition-timing-function: var(--ease-out);
+  }
 }
 .mobile-more-menu span { margin-left: auto; }
 .mobile-more-menu a[aria-current], .mobile-more-menu :is(a,button):hover { background: var(--color-surface-active); }
@@ -336,6 +380,11 @@ watch(
     flex-direction: column; gap: 6px; padding-block: 6px; border-radius: 32px;
   }
   .tab-link, summary { width: 52px; height: 52px; }
-  .mobile-more-menu { inset: 50% auto auto calc(100% + 12px); transform: translateY(-50%); width: 260px; }
+  .mobile-more-menu { inset: 50% auto auto calc(100% + 12px); transform: translateY(-50%); width: 260px; transform-origin: left center; }
+  .more-menu-enter-from, .more-menu-leave-to { translate: -8px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .more-menu-enter-active, .more-menu-leave-active { transition: opacity 120ms ease-out; }
+  .more-menu-enter-from, .more-menu-leave-to { scale: none; translate: none; }
 }
 </style>

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { useWakeWord } from '@/composables/useWakeWord';
-import { getToken } from '@/api/auth';
+import { clearToken, getToken, notifyUnauthorized } from '@/api/auth';
 import {
   acceptAssistantSuggestion,
   ApiHttpError,
@@ -204,6 +204,10 @@ export const useAssistantStore = defineStore('assistant', () => {
     release: releaseAudio,
     stopLive,
     refresh: refreshStatus,
+    onAuthFailed: () => {
+      clearToken();
+      notifyUnauthorized();
+    },
     wake: () => {
       ui.setScreensaverActive(false);
       liveAudio?.playCue('wake');
@@ -251,9 +255,12 @@ export const useAssistantStore = defineStore('assistant', () => {
       onInputEnded: () => {
         if (liveAudio !== audio) return;
         const message = '麦克风已断开，请检查权限或设备后重新开启';
+        const wasLive = liveActive.value;
         wake.inputFailed(message);
-        if (liveActive.value) stopLive();
-        liveError.value = message;
+        if (wasLive) {
+          stopLive();
+          liveError.value = message;
+        }
       },
     });
     liveAudio = audio;
@@ -420,18 +427,33 @@ export const useAssistantStore = defineStore('assistant', () => {
         void fetchPending().catch(() => {});
       }
       return next;
-    } catch {
-      const fallback: AssistantStatus = {
+    } catch (err) {
+      if (epoch !== statusEpoch) return status.value ?? {
         enabled: false,
         name: '管家',
         requests_today: 0,
         daily_limit: 0,
         speaker_playback: false,
       };
-      if (epoch !== statusEpoch) return fallback;
-      status.value = fallback;
-      statusLoaded.value = true;
-      return fallback;
+      if (err instanceof ApiHttpError && err.status === 404) {
+        const fallback: AssistantStatus = {
+          enabled: false,
+          name: '管家',
+          requests_today: 0,
+          daily_limit: 0,
+          speaker_playback: false,
+        };
+        status.value = fallback;
+        statusLoaded.value = true;
+        return fallback;
+      }
+      return status.value ?? {
+        enabled: false,
+        name: '管家',
+        requests_today: 0,
+        daily_limit: 0,
+        speaker_playback: false,
+      };
     } finally {
       if (epoch === statusEpoch) statusLoading.value = false;
     }
@@ -1072,6 +1094,10 @@ export const useAssistantStore = defineStore('assistant', () => {
           audio.playPcm24k(pcm24kLe);
         },
         onEnded: (reason) => handleLiveEnded(seq, reason),
+        onAuthFailed: () => {
+          clearToken();
+          notifyUnauthorized();
+        },
       });
       liveClient = client;
       client.connect();

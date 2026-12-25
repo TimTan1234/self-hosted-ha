@@ -78,6 +78,11 @@ watch(() => ui.screensaverActive, active => {
   if (active) {
     scenes.review = null;
     devices.answerPowerReview();
+    assistantStore.closePanel();
+    ui.favoritesOpen = false;
+    if (background.value && router.currentRoute.value.name === 'device') {
+      void router.replace(background.value.fullPath).catch(() => {});
+    }
   }
 });
 watch(() => router.currentRoute.value.fullPath, () => devices.answerPowerReview());

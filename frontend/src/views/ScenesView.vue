@@ -110,7 +110,7 @@ async function save(list: Scene[], index: number) {
   } catch { announcement.value = '调整场景顺序失败'; }
   finally { saving.value = false; }
 }
-const { dragState, setTileSlotRef, onEditTilePointerDown, cleanupTileDrag } = useGridDrag(
+const { dragState, setTileSlotRef, onEditTilePointerDown, cleanupTileDrag, tileDragStyle, flipTiles } = useGridDrag(
   () => editing.value && !saving.value && !grabbed.value,
   (from, to) => save(moved(from, to), to), cancel,
 );
@@ -140,7 +140,7 @@ function key(event: KeyboardEvent, scene: Scene, index: number) {
   event.preventDefault();
   const to = index + step;
   if (!items.value[to]) return;
-  preview.value = moved(index, to);
+  flipTiles(() => { preview.value = moved(index, to); });
   announcement.value = `已将“${scene.name}”移动到第 ${to + 1} 位，共 ${items.value.length} 项`;
   const button = event.currentTarget as HTMLElement;
   void nextTick(() => button.focus());
@@ -179,7 +179,8 @@ function move(e: PointerEvent) {
     <div v-else-if="!items.length && !scenesStore.error" class="page-empty">还没有场景<button class="page-action" @click="openCreateEditor">新建场景</button></div>
     <div v-else class="tile-grid" :class="{ editing }">
       <article v-for="(scene, i) in items" :id="'scene-' + scene.id" :key="scene.id" :ref="el => setTileSlotRef(i, el)"
-        class="tile" :data-dragging="editing || undefined" :data-pending="scenesStore.isRunning(scene.id) || undefined"
+        class="tile" :data-dragging="editing || undefined" :data-reordering="dragState?.active || undefined" :data-pending="scenesStore.isRunning(scene.id) || undefined"
+        :style="tileDragStyle(i)"
         :class="{ lifted: grabbed === scene.id || (dragState?.active && dragState.fromIndex === i), over: dragState?.active && dragState.overIndex === i }"
         @pointerdown="press($event, i)" @pointermove="move" @pointerup="stop" @pointercancel="stop" @pointerleave="stop"
         @touchend="held && $event.cancelable && $event.preventDefault()" @contextmenu.prevent>
@@ -218,6 +219,13 @@ function move(e: PointerEvent) {
 .paused { opacity: .45; }
 .editing .tile, .editing .tile-open-btn { touch-action: none; cursor: grab; }
 .editing .tile-icon { pointer-events: none; }
-.tile.lifted { background: var(--color-surface-active); scale: 1.04; z-index: 1; }
-.tile.over { outline: 2px solid currentColor; }
+.editing .tile:not(.lifted) {
+  transition: transform 240ms var(--ease-spring), background-color var(--duration-base) var(--ease-out);
+}
+.tile.lifted { background: var(--color-surface-active); box-shadow: var(--shadow-sheet); z-index: 1; transition: box-shadow var(--duration-fast) var(--ease-out); }
+.tile.lifted:not([data-reordering]) { scale: 1.04; }
+@media (prefers-reduced-motion: reduce) {
+  .editing .tile:not(.lifted) { transition: background-color 120ms ease-out; }
+  .tile.over { outline: 2px solid currentColor; }
+}
 </style>

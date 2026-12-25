@@ -50,6 +50,11 @@ const fault = computed(() => !offline.value && 'faults' in device.value &&
   (device.value.faults.length > 0 || device.value.status?.includes('fault')));
 const active = computed(() => !offline.value && (draft.value != null ? draft.value > 0 :
   flashing.value || fault.value || isControllableActive(device.value) || ('position' in device.value && device.value.state === 'open')));
+const lampColorStr = computed(() => {
+  const d = device.value;
+  if (effectiveDisplayType(d) !== 'light' || !('brightness' in d)) return;
+  return rgbStr(lampColor(d));
+});
 const lamp = computed(() => {
   const d = device.value;
   if (!active.value || effectiveDisplayType(d) !== 'light' || !('brightness' in d)) return;
@@ -103,7 +108,7 @@ function toggle() {
     :data-pending="pending && !offline || undefined" :data-error="error && !offline || undefined"
     :data-offline="offline" :data-fault="fault || undefined"
     :data-dragging="draft != null || undefined" :data-adjustable="adjustable || undefined"
-    :style="{ '--v': (level ?? 0) + '%', '--c': lamp?.color, '--on-lamp': lamp?.ink }"
+    :style="{ '--v': (level ?? 0) + '%', '--c': lampColorStr, '--on-lamp': lamp?.ink }"
     @pointerdown="down" @touchend="touchEnd" @contextmenu.prevent>
     <button class="tile-open-btn" :aria-label="label" @click="!consumeClick() && emit('open', device.alias)" />
     <div v-for="layer in 2" :key="layer" aria-hidden="true" class="tile-text" :class="{ 'tile-fill': layer === 2 }">

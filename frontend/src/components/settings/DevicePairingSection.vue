@@ -5,6 +5,7 @@ import type { DeviceTokenInfo, IssuedDeviceToken } from '@/api/types';
 import MdiIcon from '@/components/MdiIcon.vue';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useUiStore } from '@/stores/ui';
+import { copyToClipboard } from '@/utils/clipboard';
 
 const props = defineProps<{
   initialTokens: DeviceTokenInfo[] | null; error: boolean;
@@ -23,6 +24,10 @@ const creating = ref(false);
 
 const issuedToken = ref<IssuedDeviceToken | null>(null);
 const qrSvgData = ref<{ size: number; path: string } | null>(null);
+const manualCopyText = ref('');
+const isInsecureContext = computed(
+  () => typeof window !== 'undefined' && window.isSecureContext === false,
+);
 
 const revokeTarget = ref<DeviceTokenInfo | null>(null);
 const revoking = ref(false);
@@ -136,14 +141,16 @@ async function handleCreateToken(): Promise<void> {
 function closeIssuedModal(): void {
   issuedToken.value = null;
   qrSvgData.value = null;
+  manualCopyText.value = '';
 }
 
 async function copyText(text: string, successTitle: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
+  if (await copyToClipboard(text)) {
+    manualCopyText.value = '';
     ui.pushToast(successTitle, 'success');
-  } catch {
-    ui.pushToast('复制失败，请允许访问剪贴板后重试', 'info');
+  } else {
+    manualCopyText.value = text;
+    ui.pushToast('无法自动复制，请长按或全选下方文本框手动复制', 'info');
   }
 }
 
@@ -223,6 +230,15 @@ const revoked = computed(() => tokens.value.filter(t => t.revoked));
         <button class="list-row" @click="copyText(issuedToken.token,'令牌已复制')"><MdiIcon :path="mdiContentCopy"/>复制令牌</button>
         <button class="list-row" @click="copyText(pairingUrl,'配对链接已复制')"><MdiIcon :path="mdiLink"/>复制配对链接</button>
       </div>
+      <input
+        v-if="manualCopyText || isInsecureContext"
+        type="text"
+        readonly
+        class="field mono"
+        :value="manualCopyText || pairingUrl"
+        aria-label="手动复制内容"
+        @focus="($event.target as HTMLInputElement).select()"
+      />
     </template>
     <form v-else-if="adding" id="issue" class="pairing-section" @submit.prevent="handleCreateToken">
       <input id="pairing-device-name" v-model="deviceNameInput" class="field" maxlength="48" autocomplete="off" aria-label="新设备名称" placeholder="设备名"/>
@@ -256,4 +272,5 @@ const revoked = computed(() => tokens.value.filter(t => t.revoked));
 .qr-frame { align-self: center; width: min(232px,100%); background: white; border-radius: 20px; padding: 12px; }
 .token-item { min-height: 64px; }
 .pairing-section { display: grid; gap: 12px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; }
 </style>

@@ -31,7 +31,29 @@ const wakeLock = useWakeLock();
 const now = ref(new Date());
 const overlayEl = ref<HTMLElement | null>(null);
 const slideIndex = ref(0);
+const supportsPopover =
+  typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
 let previousFocusedEl: HTMLElement | null = null;
+
+function promotePopover(el: Element | null): void {
+  if (!supportsPopover || !el) return;
+  const pop = el as HTMLElement;
+  try {
+    if (!pop.matches?.(':popover-open')) pop.showPopover();
+  } catch {
+    // Fallback to fixed z-index overlay
+  }
+}
+
+function demotePopover(el: Element | null): void {
+  if (!supportsPopover || !el) return;
+  const pop = el as HTMLElement;
+  try {
+    if (pop.matches?.(':popover-open')) pop.hidePopover();
+  } catch {
+    // Ignore already closed popover
+  }
+}
 
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let clockTimer: ReturnType<typeof setInterval> | null = null;
@@ -391,6 +413,7 @@ onUnmounted(() => {
       window.removeEventListener(evt, handleUserActivity, true);
     }
   }
+  if (overlayEl.value) demotePopover(overlayEl.value);
   void wakeLock.disable();
   ui.setScreensaverActive(false);
 });
@@ -427,11 +450,12 @@ const position = computed(() => {
 </script>
 <template>
   <Teleport to="body">
-    <Transition name="saver">
+    <Transition name="saver" @enter="promotePopover" @after-leave="demotePopover">
       <div
         v-if="ui.screensaverActive"
         ref="overlayEl"
         class="kiosk-screensaver"
+        :popover="supportsPopover ? 'manual' : undefined"
         role="dialog"
         aria-modal="true"
         :aria-label="showWallpaperMode ? '照片屏保' : '墙面时钟屏保'"
@@ -474,14 +498,15 @@ const position = computed(() => {
 <style scoped>
 .saver-leave-active { pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .saver-enter-active { transition: opacity 400ms; }
-  .saver-leave-active { transition: opacity 300ms; }
+  .saver-enter-active { transition: opacity 400ms var(--ease-out); }
+  .saver-leave-active { transition: opacity 300ms var(--ease-out); }
   .saver-enter-from, .saver-leave-to { opacity: 0; }
 }
 .kiosk-screensaver { position: fixed; inset: 0; background: black; color: var(--clock-ink); z-index: 90; overflow: hidden; outline: none; touch-action: none; }
+.kiosk-screensaver[popover] { margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; }
 .safe { position: absolute; inset: min(76px,10vh) min(84px,7vw); }
-.screensaver-stage { position: absolute; width: max-content; max-width: 100%; transition: opacity .6s; }
-.moving { opacity: 0; transition: opacity .6s, left .6s, top .6s, transform .6s; }
+.screensaver-stage { position: absolute; width: max-content; max-width: 100%; transition: opacity .6s var(--ease-out); }
+.moving { opacity: 0; transition: opacity .6s var(--ease-out); }
 time { display: block; font: 200 min(212px,28vw)/.82 var(--font-digits); letter-spacing: -.05em; margin-left: -10px; }
 p { margin: 36px 0 0; font-size: min(28px,4vw); color: var(--clock-muted); display: flex; gap: 32px; flex-wrap: wrap; }
 [data-night=true] { color: var(--clock-night-ink); }
@@ -491,10 +516,10 @@ p { margin: 36px 0 0; font-size: min(28px,4vw); color: var(--clock-muted); displ
 .wallpaper-stage::after { content: ''; position: absolute; inset: auto 0 0; height: max(60%, 480px); background: linear-gradient(transparent, rgb(0 0 0 / .5) 34%, rgb(0 0 0 / .82)); }
 [data-mode=wallpaper] .screensaver-stage { bottom: 0; color: white; }
 @media (prefers-reduced-motion: no-preference) {
-  [data-mode=wallpaper] .screensaver-stage { transition: transform 1s; }
+  [data-mode=wallpaper] .screensaver-stage { transition: transform 1s var(--ease-out); }
 }
 [data-mode=wallpaper] p { color: white; }
-.wp-fade-enter-active,.wp-fade-leave-active { transition: opacity 1s; }
+.wp-fade-enter-active,.wp-fade-leave-active { transition: opacity 1s var(--ease-out); }
 .wp-fade-enter-from,.wp-fade-leave-to { opacity: 0; }
 .screensaver-mic { position: absolute; right: 28px; bottom: 28px; z-index: 2; }
 @media (prefers-reduced-motion: reduce) { .kiosk-screensaver, .screensaver-stage { transition: none !important; } }

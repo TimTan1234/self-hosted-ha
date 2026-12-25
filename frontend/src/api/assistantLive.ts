@@ -27,6 +27,8 @@ export interface AssistantLiveClientOptions {
   onMessage?: (msg: LiveServerMessage) => void;
   onAudio?: (pcm24kLe: ArrayBuffer) => void;
   onEnded?: (reason: LiveEndReason | string) => void;
+  onAuthFailed?: () => void;
+  handshakeTimeoutMs?: number;
 }
 
 export function buildAssistantLiveWsUrl(
@@ -46,6 +48,7 @@ export class AssistantLiveClient {
   private ready = false;
   private closed = false;
   private endedDelivered = false;
+  private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(opts: AssistantLiveClientOptions) {
     this.opts = opts;
@@ -58,9 +61,23 @@ export class AssistantLiveClient {
 
   connect(): void {
     const url = buildAssistantLiveWsUrl(this.opts.token, this.opts.location);
-    const socket = new this.wsCtor(url);
+    let socket: LiveSocketLike;
+    try {
+      socket = new this.wsCtor(url);
+    } catch {
+      this.deliverEnded('upstream_error');
+      return;
+    }
     socket.binaryType = 'arraybuffer';
     this.ws = socket;
+    const timeoutMs = this.opts.handshakeTimeoutMs ?? 15_000;
+    if (timeoutMs > 0) {
+      this.handshakeTimer = setTimeout(() => {
+        if (!this.ready && !this.endedDelivered) {
+          this.deliverEnded('upstream_error');
+        }
+      }, timeoutMs);
+    }
 
     const openState = this.wsCtor.OPEN ?? 1;
 
@@ -70,7 +87,11 @@ export class AssistantLiveClient {
       if (this.opts.conversationId) startPayload.conversation_id = this.opts.conversationId;
       if (this.opts.room) startPayload.room = this.opts.room;
       if (this.opts.clientId) startPayload.client_id = this.opts.clientId;
-      socket.send(JSON.stringify(startPayload));
+      try {
+        socket.send(JSON.stringify(startPayload));
+      } catch {
+        this.deliverEnded('upstream_error');
+      }
     };
 
     socket.onmessage = (event: MessageEvent) => {
@@ -98,6 +119,7 @@ export class AssistantLiveClient {
 
       if (parsed.type === 'ready') {
         this.ready = true;
+        this.clearHandshakeTimer();
       }
       this.opts.onMessage?.(parsed);
       if (parsed.type === 'ended') {
@@ -105,10 +127,16 @@ export class AssistantLiveClient {
       }
     };
 
-    socket.onclose = () => {
+    socket.onclose = (event?: CloseEvent) => {
       if (this.ws !== socket) return;
       this.ws = null;
       this.ready = false;
+      this.clearHandshakeTimer();
+      if (event?.code === 4401 && !this.endedDelivered) {
+        this.opts.onAuthFailed?.();
+        this.deliverEnded('unauthorized');
+        return;
+      }
       if (!this.endedDelivered) {
         this.deliverEnded(this.closed ? 'client' : 'upstream_error');
       }
@@ -122,11 +150,19 @@ export class AssistantLiveClient {
     };
   }
 
+  private clearHandshakeTimer(): void {
+    if (this.handshakeTimer !== null) {
+      clearTimeout(this.handshakeTimer);
+      this.handshakeTimer = null;
+    }
+  }
+
   private deliverEnded(reason: LiveEndReason | string): void {
     if (this.endedDelivered) return;
     this.endedDelivered = true;
     this.ready = false;
     this.closed = true;
+    this.clearHandshakeTimer();
     const socket = this.ws;
     this.ws = null;
     if (socket) {
@@ -155,8 +191,13 @@ export class AssistantLiveClient {
     ) {
       return false;
     }
-    this.ws.send(pcm16Le);
-    return true;
+    try {
+      this.ws.send(pcm16Le);
+      return true;
+    } catch {
+      this.deliverEnded('upstream_error');
+      return false;
+    }
   }
 
   sendText(text: string): boolean {
@@ -166,8 +207,13 @@ export class AssistantLiveClient {
       return false;
     }
     const payload: LiveClientMessage = { type: 'text', text: trimmed };
-    this.ws.send(JSON.stringify(payload));
-    return true;
+    try {
+      this.ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      this.deliverEnded('upstream_error');
+      return false;
+    }
   }
 
   end(reason: LiveEndReason = 'client'): void {

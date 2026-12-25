@@ -3,37 +3,49 @@ export const WAKE_WORD_KEY = 'ha_wake_word_enabled';
 export const HOME_FAVORITES_KEY = 'ha_home_favorites_v1';
 
 const unauthorizedListeners = new Set<() => void>();
+let memoryToken: string | null = null;
+let storageFailed = false;
 
 export function getToken(): string | null {
   try {
     const val = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-    return val && val.trim() ? val.trim() : null;
+    if (val && val.trim()) {
+      storageFailed = false;
+      return val.trim();
+    }
+    return storageFailed ? memoryToken : null;
   } catch {
-    return null;
+    storageFailed = true;
+    return memoryToken;
   }
 }
 
 export function setToken(token: string): void {
   const normalized = token.trim();
   if (!normalized) return;
+  const previous = getToken();
+  memoryToken = normalized;
   try {
-    if (normalized !== getToken()) {
+    if (normalized !== previous) {
       window.localStorage.removeItem(WAKE_WORD_KEY);
       window.localStorage.removeItem(HOME_FAVORITES_KEY);
     }
     window.localStorage.setItem(TOKEN_STORAGE_KEY, normalized);
+    storageFailed = false;
   } catch {
-    // Ignore storage quota / private mode failures
+    storageFailed = true;
   }
 }
 
 export function clearToken(): void {
+  memoryToken = null;
+  storageFailed = false;
   try {
     window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     window.localStorage.removeItem(WAKE_WORD_KEY);
     window.localStorage.removeItem(HOME_FAVORITES_KEY);
   } catch {
-    // Ignore storage access failures
+    // Keep memoryToken cleared even when storage access fails
   }
 }
 

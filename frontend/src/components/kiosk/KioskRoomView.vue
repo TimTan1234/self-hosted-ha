@@ -87,7 +87,7 @@ const pickerOpen = ref(false);
 const screensaverOpen = ref(false);
 const editAnnouncement = ref('');
 
-const { dragState, setTileSlotRef, onEditTilePointerDown, cleanupTileDrag } = useGridDrag(
+const { dragState, setTileSlotRef, onEditTilePointerDown, cleanupTileDrag, tileDragStyle, flipTiles } = useGridDrag(
   () => editMode.value && draft.value.tiles.length > 1,
   (from, to) => {
     draft.value = draftReorderTiles(draft.value, from, to);
@@ -238,7 +238,9 @@ function pressClock(event: PointerEvent) {
 
 function enterEditMode(): void {
   clearLongPress();
-  draft.value = cloneKioskDraft({ room: props.roomId, customized: false, ...activePayload.value });
+  const nextDraft = cloneKioskDraft({ room: props.roomId, customized: false, ...activePayload.value });
+  nextDraft.tiles = nextDraft.tiles.filter((alias) => alias in devicesStore.byAlias);
+  draft.value = nextDraft;
   saveErrors.value = [];
   editMode.value = true;
   kioskStore.setEditMode(true);
@@ -301,7 +303,7 @@ function onEditTileKeydown(idx: number, event: KeyboardEvent): void {
   }
   if (targetIdx === null || targetIdx < 0 || targetIdx >= draft.value.tiles.length) return;
   event.preventDefault();
-  draft.value = draftReorderTiles(draft.value, idx, targetIdx);
+  flipTiles(() => { draft.value = draftReorderTiles(draft.value, idx, targetIdx!); });
   editAnnouncement.value = `已将设备移至第 ${targetIdx + 1} 位`;
 }
 
@@ -441,16 +443,16 @@ onUnmounted(() => {
       </div>
     </header>
     <section v-if="!stage?.spatial && !spatial" class="devices-grid" aria-label="设备控制区" :class="{ dense: tileEntries.length + Number(editMode) > 8 }">
-      <div v-for="(entry, idx) in visibleTiles" :key="entry.alias" :ref="el => setTileSlotRef(idx, el)"
-        class="tile-slot" :data-tile-idx="idx" :class="{
-          'is-drag-source': dragState?.active && dragState.fromIndex === idx,
-          'is-drag-over': dragState?.active && dragState.overIndex === idx,
+      <div v-for="entry in visibleTiles" :key="entry.alias" :ref="el => setTileSlotRef(entry.index, el)"
+        class="tile-slot" :data-tile-idx="entry.index" :style="tileDragStyle(entry.index)" :class="{
+          'is-drag-source': dragState?.active && dragState.fromIndex === entry.index,
+          'is-drag-over': dragState?.active && dragState.overIndex === entry.index,
         }">
         <DeviceTile v-if="!editMode" class="kiosk-tile" :device="entry.device" @open="openDeviceDetail" />
         <template v-else>
           <DeviceTile inert :device="entry.device" />
           <button class="is-edit-tile" :aria-label="entry.device.name + '，按方向键可调整排序'"
-            @pointerdown="onEditTilePointerDown(idx, $event)" @keydown="onEditTileKeydown(idx, $event)" />
+            @pointerdown="onEditTilePointerDown(entry.index, $event)" @keydown="onEditTileKeydown(entry.index, $event)" />
           <button class="x-remove-btn" :aria-label="'移除设备 ' + entry.device.name" @click="handleRemoveTile(entry.alias)">
             <MdiIcon :path="mdiClose" :size="24" />
           </button>
@@ -586,8 +588,12 @@ button span, .next-schedule span { white-space: nowrap; overflow: hidden; text-o
   position: absolute; right: -6px; top: -6px; background: var(--color-surface-elevated);
   box-shadow: var(--glass-shadow); border-radius: 50%;
 }
-.is-drag-source { opacity: .55; }
-.is-drag-over { outline: 2px solid var(--color-ink); border-radius: var(--radius-md); }
+.is-edit .tile-slot:not(.is-drag-source) { transition: transform 240ms var(--ease-spring); }
+.is-drag-source { opacity: .96; border-radius: var(--radius-md); box-shadow: var(--shadow-sheet); }
+@media (prefers-reduced-motion: reduce) {
+  .is-edit .tile-slot:not(.is-drag-source) { transition: none; }
+  .is-drag-over { outline: 2px solid var(--color-ink); border-radius: var(--radius-md); }
+}
 .tile-add { height: var(--wall-height,168px); }
 .kiosk-edit-dock { position: relative; }
 .kiosk-error-box {

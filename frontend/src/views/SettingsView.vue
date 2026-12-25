@@ -20,6 +20,7 @@ import { nightOptions, lowQuota } from "@/utils/preferences";
 import MdiIcon from '@/components/MdiIcon.vue';
 import { useMinBusy } from '@/composables/useMinBusy';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
+import { copyToClipboard } from '@/utils/clipboard';
 import { useAssistantStore } from '@/stores/assistant';
 import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
@@ -184,12 +185,15 @@ function handleThemeChange(val: string | null): void {
   }
 }
 
+const kioskUrlManual = ref(false);
+
 async function copyKioskUrl(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(kioskUrl.value);
+  if (await copyToClipboard(kioskUrl.value)) {
+    kioskUrlManual.value = false;
     ui.pushToast('墙屏链接已复制', 'success');
-  } catch {
-    ui.pushToast('复制失败，请允许访问剪贴板后重试', 'info');
+  } else {
+    kioskUrlManual.value = true;
+    ui.pushToast('无法自动复制，请长按或全选下方文本框手动复制', 'info');
   }
 }
 
@@ -303,6 +307,16 @@ const extra = computed(() => [
         <MdiIcon :path="i ? mdiPencilOutline : mdiOpenInNew" />{{ label }}<MdiIcon class="list-end" :path="mdiChevronRight"/>
       </RouterLink>
       <button class="list-row" @click="copyKioskUrl"><MdiIcon :path="mdiLink"/>复制墙屏地址</button>
+      <div v-if="kioskUrlManual" class="list-row">
+        <input
+          type="text"
+          readonly
+          class="field"
+          :value="kioskUrl"
+          aria-label="墙屏地址"
+          @focus="($event.target as HTMLInputElement).select()"
+        />
+      </div>
     </div>
     <template v-if="assistantStore.enabled">
       <h2 class="page-label">AI 管家</h2>

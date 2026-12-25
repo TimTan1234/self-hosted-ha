@@ -1,5 +1,21 @@
 @layer ui-sdk, base, tokens, components;
 
+@property --c {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+@property --amb1 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+@property --amb2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
 @font-face {
   font-family: 'Home Digits';
   src: url('../assets/fonts/home-digits.woff2') format('woff2');
@@ -101,9 +117,15 @@
     --radius-lg: 22px;
     --radius-xl: 30px;
     --radius-pill: 9999px;
-    --duration-fast: 90ms;
+    --duration-press: 90ms;
+    --duration-fast: 160ms;
     --duration-base: 280ms;
-    --ease-out: cubic-bezier(.22, .8, .24, 1);
+    --duration-spring: 360ms;
+    --duration-exit: 180ms;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-in: cubic-bezier(0.4, 0, 1, 1);
+    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
     --ring-focus: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent);
 
 
@@ -129,6 +151,13 @@
   ::selection {
     background: var(--color-accent-soft);
     color: var(--color-ink);
+  }
+
+  @supports (transition-timing-function: linear(0, 1)) {
+    :root, [data-theme] {
+      --ease-spring: linear(0, 0.012 1.5%, 0.048 3.2%, 0.175 6.8%, 0.435 13%, 0.678 20%, 0.842 27.5%, 0.938 35.5%, 0.985 44%, 1.003 53%, 1.005 62%, 1.002 74%, 1);
+      --ease-spring-snappy: linear(0, 0.018 1.5%, 0.072 3.2%, 0.258 7%, 0.562 13.5%, 0.818 21%, 0.962 29%, 1.018 37%, 1.024 44%, 1.012 55%, 1.002 68%, 0.999 82%, 1);
+    }
   }
 
 }

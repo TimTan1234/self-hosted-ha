@@ -111,6 +111,36 @@ export interface ApiFetchOptions {
   timeoutMs?: number;
 }
 
+export function createRequestSignal(
+  timeoutMs: number,
+  external?: AbortSignal,
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const onExternalAbort = () => {
+    controller.abort(external?.reason);
+  };
+  if (external) {
+    if (external.aborted) {
+      controller.abort(external.reason);
+    } else {
+      external.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+        }, timeoutMs)
+      : undefined;
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      if (timer !== undefined) clearTimeout(timer);
+      external?.removeEventListener('abort', onExternalAbort);
+    },
+  };
+}
+
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {},
@@ -139,48 +169,48 @@ export async function apiFetch<T>(
     encodedBody = JSON.stringify(options.body);
   }
 
-  const timeoutSignal =
-    !options.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(options.timeoutMs ?? 15_000)
-      : undefined;
+  const reqSignal = createRequestSignal(options.timeoutMs ?? 15_000, options.signal);
+  try {
+    const response = await fetch(path, {
+      method: options.method ?? 'GET',
+      headers,
+      body: encodedBody,
+      signal: reqSignal.signal,
+    });
 
-  const response = await fetch(path, {
-    method: options.method ?? 'GET',
-    headers,
-    body: encodedBody,
-    signal: options.signal ?? timeoutSignal,
-  });
-
-  if (response.status === 401) {
-    if (!options.suppressUnauthorizedHandler) {
-      clearToken();
-      notifyUnauthorized();
+    if (response.status === 401) {
+      if (!options.suppressUnauthorizedHandler) {
+        clearToken();
+        notifyUnauthorized();
+      }
+      throw new ApiHttpError(401, '访问令牌无效或已过期', 'unauthorized');
     }
-    throw new ApiHttpError(401, '访问令牌无效或已过期', 'unauthorized');
-  }
 
-  const text = await response.text();
-  let parsed: unknown = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
     }
-  }
 
-  const allowed = options.allowErrorStatuses?.includes(response.status) ?? false;
-  if (!response.ok && !allowed) {
-    const extracted = extractErrorMessage(parsed);
-    throw new ApiHttpError(
-      response.status,
-      extracted.message || `请求失败 (${response.status})`,
-      extracted.code,
-      extracted.detail,
-    );
-  }
+    const allowed = options.allowErrorStatuses?.includes(response.status) ?? false;
+    if (!response.ok && !allowed) {
+      const extracted = extractErrorMessage(parsed);
+      throw new ApiHttpError(
+        response.status,
+        extracted.message || `请求失败 (${response.status})`,
+        extracted.code,
+        extracted.detail,
+      );
+    }
 
-  return parsed as T;
+    return parsed as T;
+  } finally {
+    reqSignal.cleanup();
+  }
 }
 
 export function verifyToken(token: string): Promise<Room[]> {
@@ -248,9 +278,10 @@ export function runDeviceAction(
   );
 }
 
-export function getDeviceHistory(alias: string, hours = 24): Promise<History> {
+export function getDeviceHistory(alias: string, hours = 24, signal?: AbortSignal): Promise<History> {
   return apiFetch<History>(
     `/api/devices/${encodeURIComponent(alias)}/history?hours=${hours}`,
+    { signal },
   );
 }
 
@@ -441,49 +472,49 @@ export async function uploadWallpaper(
     ? `/api/wallpapers?name=${encodeURIComponent(trimmedName)}`
     : '/api/wallpapers';
 
-  const timeoutSignal =
-    !signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(65_000)
-      : undefined;
+  const reqSignal = createRequestSignal(65_000, signal);
+  try {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        'Content-Type': contentType,
+      },
+      body: file,
+      signal: reqSignal.signal,
+    });
 
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
-      'Content-Type': contentType,
-    },
-    body: file,
-    signal: signal ?? timeoutSignal,
-  });
-
-  if (response.status === 401) {
-    clearToken();
-    notifyUnauthorized();
-    throw new ApiHttpError(401, '访问令牌无效或已过期', 'unauthorized');
-  }
-
-  const text = await response.text();
-  let parsed: unknown = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
+    if (response.status === 401) {
+      clearToken();
+      notifyUnauthorized();
+      throw new ApiHttpError(401, '访问令牌无效或已过期', 'unauthorized');
     }
-  }
 
-  if (!response.ok) {
-    const extracted = extractErrorMessage(parsed);
-    throw new ApiHttpError(
-      response.status,
-      extracted.message || `上传失败 (${response.status})`,
-      extracted.code,
-      extracted.detail,
-    );
-  }
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
 
-  return parsed as WallpaperItem;
+    if (!response.ok) {
+      const extracted = extractErrorMessage(parsed);
+      throw new ApiHttpError(
+        response.status,
+        extracted.message || `上传失败 (${response.status})`,
+        extracted.code,
+        extracted.detail,
+      );
+    }
+
+    return parsed as WallpaperItem;
+  } finally {
+    reqSignal.cleanup();
+  }
 }
 
 export function getAssistantStatus(): Promise<AssistantStatus> {
@@ -530,49 +561,49 @@ export async function postAssistantVoice(
   params.set('speak', String(options.speak ?? true));
   if (options.target) params.set('target', options.target);
 
-  const timeoutSignal =
-    !options.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(75_000)
-      : undefined;
+  const reqSignal = createRequestSignal(75_000, options.signal);
+  try {
+    const response = await fetch(`/api/assistant/voice?${params.toString()}`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        'Content-Type': contentType,
+      },
+      body: audio,
+      signal: reqSignal.signal,
+    });
 
-  const response = await fetch(`/api/assistant/voice?${params.toString()}`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
-      'Content-Type': contentType,
-    },
-    body: audio,
-    signal: options.signal ?? timeoutSignal,
-  });
-
-  if (response.status === 401) {
-    clearToken();
-    notifyUnauthorized();
-    throw new ApiHttpError(401, '访问令牌无效或已过期', 'unauthorized');
-  }
-
-  const text = await response.text();
-  let parsed: unknown = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
+    if (response.status === 401) {
+      clearToken();
+      notifyUnauthorized();
+      throw new ApiHttpError(401, '访问令牌无效或已过期', 'unauthorized');
     }
-  }
 
-  if (!response.ok) {
-    const extracted = extractErrorMessage(parsed);
-    throw new ApiHttpError(
-      response.status,
-      extracted.message || `语音发送失败 (${response.status})`,
-      extracted.code,
-      extracted.detail,
-    );
-  }
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
 
-  return parsed as AssistantVoiceResponse;
+    if (!response.ok) {
+      const extracted = extractErrorMessage(parsed);
+      throw new ApiHttpError(
+        response.status,
+        extracted.message || `语音发送失败 (${response.status})`,
+        extracted.code,
+        extracted.detail,
+      );
+    }
+
+    return parsed as AssistantVoiceResponse;
+  } finally {
+    reqSignal.cleanup();
+  }
 }
 
 export function deleteAssistantConversation(conversationId: string): Promise<void> {

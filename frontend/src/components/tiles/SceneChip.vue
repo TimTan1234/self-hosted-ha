@@ -66,14 +66,23 @@ onBeforeUnmount(cancel);
 }
 .glass {
   display: grid; place-items: center; position: relative; width: 64px; height: 64px;
-  border-radius: 50%; transition: scale var(--duration-fast) var(--ease-out);
+  border-radius: 50%; transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out);
 }
 .scene-chip-run[aria-disabled="true"]:not([data-loading]) { color: var(--color-ink-muted); opacity: .5; }
-.scene-chip-run:active .glass { scale: .97; }
+@media (prefers-reduced-motion: no-preference) {
+  .scene-chip-run:not([aria-disabled="true"]):active .glass {
+    scale: .92;
+    transition-duration: var(--duration-press), var(--duration-base);
+    transition-timing-function: var(--ease-out);
+  }
+}
 .scene-name { max-width: 100%; overflow-wrap: anywhere; text-wrap: balance; }
 [data-loading] .glass::after {
   content: ''; position: absolute; inset: -3px; border-radius: inherit;
   border: 2px solid currentColor; animation: pulse 1.1s ease-in-out infinite alternate;
 }
 @keyframes pulse { from { opacity: .15; } to { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-loading] .glass::after { animation: none; opacity: .65; }
+}
 </style>

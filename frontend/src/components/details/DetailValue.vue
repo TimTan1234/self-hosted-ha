@@ -14,7 +14,7 @@ defineProps<{ offline?: boolean; value: string | number; unit?: string; word?: b
 </template>
 
 <style scoped>
-.detail-value { margin: var(--detail-value-gap, 26px) 0 0; font: 300 88px/1 var(--font-digits); letter-spacing: -.035em; font-variant-numeric: normal; }
+.detail-value { margin: var(--detail-value-gap, 26px) 0 0; font: 300 88px/1 var(--font-digits); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .detail-value.compact { font-size: clamp(42px, 14vw, 58px); line-height: 88px; }
 .detail-value.compact sup { font-size: 28px; vertical-align: 24px; }
 .detail-value sup { font-size: 36px; line-height: 1; vertical-align: 42px; letter-spacing: 0; margin-left: 4px; }

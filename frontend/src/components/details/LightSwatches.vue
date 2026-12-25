@@ -20,7 +20,18 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
 </template>
 <style scoped>
 .swatches { width: 100%; margin-top: 32px; padding: 0 8px; display: flex; justify-content: space-between; }
-.swatches > * { position: relative; width: min(var(--touch-min), 14%); aspect-ratio: 1; min-height: 0; border: 0; padding: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 16%, transparent); }
+.swatches > * {
+  position: relative; width: min(var(--touch-min), 14%); aspect-ratio: 1; min-height: 0; border: 0; padding: 0; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 16%, transparent);
+  transition: box-shadow var(--duration-base) var(--ease-out), background-color var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .swatches > :is(button:enabled, .custom):active {
+    scale: .9;
+    transition-duration: var(--duration-base), var(--duration-base), var(--duration-press);
+    transition-timing-function: var(--ease-out);
+  }
+}
 .swatches button[aria-pressed='true'] { box-shadow: 0 0 0 3px var(--color-bg), 0 0 0 5px var(--color-ink); }
 /* 色环表示可选色相，不随主题变色。 */
 .custom { background: conic-gradient(#ff6a5a, #ffd257, #63d38f, #62b8ff, #b08cff, #ff6a5a); }
