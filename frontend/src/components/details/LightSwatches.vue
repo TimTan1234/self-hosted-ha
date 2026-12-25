@@ -22,7 +22,7 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
 .swatches { width: 100%; margin-top: 32px; padding: 0 8px; display: flex; justify-content: space-between; }
 .swatches > * {
   position: relative; width: min(var(--touch-min), 14%); aspect-ratio: 1; min-height: 0; border: 0; padding: 0; border-radius: 50%;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 16%, transparent);
+  box-shadow: inset 0 1.5px 2px rgb(255 255 255 / 42%), inset 0 -1px 2px rgb(0 0 0 / 18%), 0 2px 8px rgb(0 0 0 / 18%);
   transition: box-shadow var(--duration-base) var(--ease-out), background-color var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -32,7 +32,7 @@ function sameRgb(a: [number, number, number] | null, b: [number, number, number]
     transition-timing-function: var(--ease-out);
   }
 }
-.swatches button[aria-pressed='true'] { box-shadow: 0 0 0 3px var(--color-bg), 0 0 0 5px var(--color-ink); }
+.swatches button[aria-pressed='true'] { box-shadow: inset 0 1.5px 2px rgb(255 255 255 / 50%), 0 0 0 3px var(--color-bg), 0 0 0 5px var(--color-ink), 0 4px 14px rgb(0 0 0 / 26%); }
 /* 色环表示可选色相，不随主题变色。 */
 .custom { background: conic-gradient(#ff6a5a, #ffd257, #63d38f, #62b8ff, #b08cff, #ff6a5a); }
 .custom :slotted(input) { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

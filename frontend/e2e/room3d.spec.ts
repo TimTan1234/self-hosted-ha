@@ -356,3 +356,36 @@ test('墙屏自测拦截触摸，完成两段并恢复设备，不发送指令',
   expect(calls).toEqual([]);
   expect(writes).toEqual([]);
 });
+
+test('自由拖拽旋转驻留并可复位，放大态点另一设备不误开灯且可点空白退出', async ({page}) => {
+  const {calls, update} = await setup(page);
+  update(lamp, {on:false});
+  await ready(page);
+
+  // Drag blank canvas area horizontally: model rotates and persists, showing reset button.
+  await page.mouse.move(640, 420);
+  await page.mouse.down();
+  await page.mouse.move(500, 400, {steps: 8});
+  await page.mouse.up();
+  const resetBtn = page.getByRole('button', {name:'复位视角'});
+  await expect(resetBtn).toBeVisible();
+  await resetBtn.click();
+  await expect(resetBtn).toHaveCount(0);
+
+  // Focus curtain first, then click ceiling_light -> switches focus ONLY, does NOT turn on lamp!
+  await marker(page, 'curtain').click();
+  await expect(marker(page, 'curtain')).toHaveAttribute('aria-current', 'true');
+  await marker(page, 'ceiling_light').click();
+  await expect(marker(page, 'ceiling_light')).toHaveAttribute('aria-current', 'true');
+  expect(calls).toEqual([]);
+
+  // Click canvas blank area -> exits focus smoothly.
+  await page.mouse.click(220, 420);
+  await expect(page.locator('.marker[aria-current="true"]')).toHaveCount(0);
+
+  // Re-focus curtain and click the explicit close button -> exits focus.
+  await marker(page, 'curtain').click();
+  await expect(marker(page, 'curtain')).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('button', {name:'退出聚焦'}).click();
+  await expect(page.locator('.marker[aria-current="true"]')).toHaveCount(0);
+});

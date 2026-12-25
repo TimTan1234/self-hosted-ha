@@ -138,17 +138,25 @@ function send(value: number | [number, number]) {
 .cool, .warm { --side-ink: var(--lamp-ink); --big-ink: var(--lamp-ink); }
 .cool { --side-on: var(--cool-on); --big-fill: var(--cool-fill); }
 .warm { --side-on: var(--warm-on); --big-fill: var(--warm-fill); }
-.side { width: 76px; height: 100%; padding: 8px; border-radius: 38px; display: flex; flex-direction: column; justify-content: space-between; background: var(--glass-chip); box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring); }
+.side {
+  width: 76px; height: 100%; padding: 8px; border-radius: 38px; display: flex; flex-direction: column; justify-content: space-between;
+  background: var(--groove-bg);
+  box-shadow: var(--groove-shadow), var(--shadow-tile);
+}
 .side button {
   flex: 0 1 60px; width: 60px; min-height: 44px; border: 0; padding: 0; border-radius: 30px; display: grid; place-items: center; background: none; color: var(--color-ink-muted);
-  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
 }
 @media (prefers-reduced-motion: no-preference) {
   .side button:enabled:active {
     scale: .92;
-    transition-duration: var(--duration-base), var(--duration-base), var(--duration-press);
+    transition-duration: var(--duration-base), var(--duration-base), var(--duration-base), var(--duration-press);
     transition-timing-function: var(--ease-out);
   }
 }
-.side button[aria-pressed='true'] { background: var(--side-on, var(--color-ink)); color: var(--side-ink, var(--color-accent-ink)); }
+.side button[aria-pressed='true'] {
+  background: var(--side-on, var(--color-ink));
+  color: var(--side-ink, var(--color-accent-ink));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 4px 14px rgb(0 0 0 / 26%);
+}
 </style>

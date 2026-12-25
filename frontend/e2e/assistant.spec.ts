@@ -459,6 +459,7 @@ test.describe('§13.13 AI Assistant (Gemini)', () => {
         const confirmDialog = phonePage.getByRole('alertdialog');
         await expect(confirmDialog).toBeVisible();
         await expect(confirmDialog).toContainText('退出登录？');
+        await confirmDialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
         const confirmBox = await confirmDialog.boundingBox();
         expect(confirmBox).not.toBeNull();
         expect(Math.abs(confirmBox!.x + confirmBox!.width / 2 - 195)).toBeLessThanOrEqual(1);

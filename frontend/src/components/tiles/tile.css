@@ -27,8 +27,15 @@
 .tile .tile-open-btn:focus-visible { outline: none; }
 .tile .tile-text { grid-template-columns: minmax(0, 1fr); }
 .tile {
-  position: relative; display: grid; min-height: var(--tile-h); border-radius: 22px; overflow: hidden; isolation: isolate; color: var(--color-ink); background: var(--color-surface); box-shadow: var(--glass-shadow);
-  transition: background-color var(--duration-base) var(--ease-out), --c var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+  position: relative; display: grid; min-height: var(--tile-h); border-radius: var(--radius-md); overflow: hidden; isolation: isolate; color: var(--color-ink);
+  background: var(--surface-sheen), linear-gradient(var(--color-surface), var(--color-surface));
+  box-shadow: var(--glass-shadow);
+  transition: background-color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), --c var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tile:not([data-offline="true"]):hover {
+    box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px color-mix(in oklab, var(--glass-hi) 45%, transparent), var(--shadow-tile-on);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .tile:not([data-dragging]):has(.tile-open-btn:active) {
@@ -42,13 +49,16 @@
     transition-timing-function: var(--ease-out);
   }
 }
-.tile-text { position: relative; grid-area: 1 / 1; padding: var(--tile-pad); display: grid; grid-template: var(--tile-icon) minmax(0, 1fr) / 1fr; pointer-events: none; }
+.tile-text, .tile-readout { position: relative; grid-area: 1 / 1; padding: var(--tile-pad); display: grid; grid-template: var(--tile-icon) minmax(0, 1fr) / 1fr; pointer-events: none; }
+.tile-readout { z-index: 2; }
 .tile-name, .fill-name { align-self: end; padding-left: var(--name-inset); font-size: var(--tile-name); line-height: 1.2; font-weight: 500;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
   margin-top: 5px; overflow: clip; overflow-clip-margin: 1px; }
 .tile-open-btn { position: absolute; inset: 0; border: 0; background: none; border-radius: inherit; touch-action: pan-y; }
 .tile-icon {
-  position: absolute; left: calc(var(--icon-x)); top: calc(var(--icon-x)); width: var(--tile-icon); height: var(--tile-icon); border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; background: none; color: var(--color-ink-muted); box-shadow: inset 0 0 0 1.5px var(--ring-off);
+  position: absolute; left: calc(var(--icon-x)); top: calc(var(--icon-x)); width: var(--tile-icon); height: var(--tile-icon); border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--glass-chip); color: var(--color-ink-muted);
+  box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring);
   transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
 }
 .tile-icon svg { width: var(--glyph); height: var(--glyph); fill: currentColor; display: block; }

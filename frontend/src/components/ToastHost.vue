@@ -130,12 +130,15 @@ body:has(.sheet[data-side="right"][data-open]) .toast-region { right: min(508px,
 [data-kiosk="true"] .bottom { bottom: 140px; }
 .toast-card {
   width: fit-content; max-width: 100%; pointer-events: auto; padding: 4px 4px 4px 16px;
-  border-radius: 26px; font-size: var(--text-sm);
+  border-radius: var(--radius-xl); font-size: var(--text-sm);
 }
 .toast-main, button { display: flex; align-items: center; gap: 8px; }
 button {
   background: none; border: 0; border-radius: var(--radius-pill); flex: none; min-width: var(--touch-min); justify-content: center;
   transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-fast) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  button:enabled:hover { background: var(--color-bg-subtle); }
 }
 @media (prefers-reduced-motion: no-preference) {
   button:enabled:active {

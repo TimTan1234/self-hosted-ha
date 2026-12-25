@@ -110,13 +110,25 @@ async function handleSubmit(): Promise<void> {
 </template>
 <style scoped>
 .login-page { min-height: 100dvh; display: grid; align-content: center; justify-items: center; padding: 24px 24px 60px; gap: 36px; }
-.mark { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; }
+.mark {
+  width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: var(--liquid-shadow);
+}
 form { width: min(360px,100%); display: grid; gap: 14px; text-align: center; }
 .password-box { position: relative; }
-.password-input.field { padding-right: 54px; border-radius: 28px; background: var(--color-surface); }
+.password-input.field { padding-right: 54px; border-radius: var(--radius-pill); background: var(--groove-bg); box-shadow: var(--groove-shadow); }
 [data-invalid] input { border: 1px solid var(--color-danger); }
 .password-toggle { position: absolute; inset: 0 0 0 auto; width: 52px; background: none; border: none; color: var(--color-ink-muted); display: grid; place-items: center; }
-.submit-btn { height: 56px; display: flex; gap: 8px; align-items: center; justify-content: center; border-radius: 28px; border: none; background: var(--color-ink); color: var(--color-accent-ink); font-size: 17px; }
+.submit-btn {
+  height: 56px; display: flex; gap: 8px; align-items: center; justify-content: center;
+  border-radius: var(--radius-pill); border: none; background: var(--color-ink); color: var(--color-accent-ink);
+  font-size: 17px; font-weight: 600; box-shadow: var(--shadow-tile);
+}
 p { font-size: 15px; color: var(--color-ink-muted); }
 .field-error { text-align: left; margin: 6px 16px 0; color: var(--color-danger); }
 @media (max-height: 480px) { .login-page { gap: 16px; padding-block: 12px; } }

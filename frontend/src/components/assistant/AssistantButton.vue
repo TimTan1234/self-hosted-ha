@@ -25,8 +25,24 @@ function open() {
 
 <style scoped>
 .assistant-button {
-  position: relative; display: grid; place-items: center; border: 0; padding: 0;
-  width: var(--touch-min); height: var(--touch-min); border-radius: 50%; flex: none;
+  position: relative; display: grid; place-items: center; padding: 0;
+  width: var(--touch-min); height: var(--touch-min); border-radius: var(--radius-pill); flex: none;
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-tile);
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), filter var(--duration-fast) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-button:enabled:active { scale: .92; transition-duration: var(--duration-press), var(--duration-fast); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .assistant-button {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-border-control);
+  }
 }
 span {
   position: absolute; right: -5px; top: -5px; background: var(--color-ink); color: var(--color-accent-ink);

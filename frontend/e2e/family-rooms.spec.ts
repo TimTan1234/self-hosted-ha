@@ -154,12 +154,12 @@ test('home light inventory and room filters use confirmed local data without sen
   const list = page.getByRole('dialog', { name: /正在运行|全部设备/ });
   const metrics = page.locator('.room-page');
   await expect(lightToggle).toHaveAccessibleName('10 台设备正在运行，查看全部设备');
-  await expect(page.locator('.tile-grid .tile-icon')).toHaveCount(6);
+  await expect(page.locator('.tile-grid .tile-icon')).toHaveCount(7);
   await capture('home-family-night');
   await lightToggle.click();
   await expect(list.locator('.tile[data-on]')).toHaveCount(10);
   await list.getByRole('button', { name: '全部设备' }).click();
-  await expect(list.locator('.tile')).toHaveCount(35);
+  await expect(list.locator('.tile')).toHaveCount(37);
   await list.getByRole('button', { name: '正在运行' }).click();
   await capture('home-light-list');
   await list.getByRole('button', { name: /^桌沿灯带/ }).click();

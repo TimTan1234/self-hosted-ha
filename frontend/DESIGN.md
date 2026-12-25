@@ -10,12 +10,14 @@ colors:
   ink-muted-light: "#5B616A"
   ink-muted-float: "#B4B9C1"
   ink-muted-float-light: "#50565F"
-  surface: "rgb(255 255 255 / 8%)"
-  surface-light: "rgb(255 255 255 / 42%)"
-  surface-active: "rgb(255 255 255 / 17%)"
-  surface-active-light: "#FFFFFF"
-  glass-float: "rgb(24 26 30 / 86%)"
-  glass-float-light: "rgb(250 251 252 / 90%)"
+  surface: "rgb(255 255 255 / 7.5%)"
+  surface-light: "rgb(255 255 255 / 66%)"
+  surface-active: "rgb(255 255 255 / 15%)"
+  surface-active-light: "rgb(255 255 255 / 96%)"
+  glass-float: "rgb(24 27 34 / 68%)"
+  glass-float-light: "rgb(252 253 255 / 74%)"
+  glass-liquid: "rgb(30 34 44 / 54%)"
+  glass-liquid-light: "rgb(255 255 255 / 62%)"
   cool: "#9FD8FF"
   cool-light: "#0B5F93"
   warm: "#FFB27A"
@@ -50,8 +52,11 @@ typography:
     fontWeight: 500
 rounded:
   sm: "12px"
+  input: "16px"
   md: "22px"
+  lg: "24px"
   xl: "30px"
+  sheet: "34px"
   pill: "9999px"
 spacing:
   xs: "4px"
@@ -145,7 +150,7 @@ components:
 ## Typography
 
 **数字字体：** Home Digits（Inter 的子集，只含数字和单位，字重 200 到 600）
-**文字字体：** 各系统自带的中文字体，顺序见 `--font-sans`：鸿蒙、小米、苹果、思源黑体、微软雅黑
+**文字字体：** Apple SF Pro / PingFang SC 优先，兼顾各系统自带中文字体，顺序见 `--font-sans`
 
 大数字细而大，是页面里唯一的“标题图”；其他文字只有四档。
 
@@ -176,26 +181,29 @@ components:
 
 ## Elevation & Depth
 
-- **方块玻璃**：半透明底色加 `--glass-shadow`（上沿 1 px 高光、1 px 描边，浅色主题另加一层很淡的投影）。不做实时模糊。
-- **浮层玻璃**：`--glass-float` 加 26 px 模糊。只给底栏、弹层、视图切换和 3D 画面上的操控栏。一屏最多三层，模糊不参与动画。
-- **环境光**：页面背景最多两处很淡的光，颜色来自当前亮着的灯。没有灯亮就没有光。上面平铺一层 2% 的灰噪点（`assets/noise.png`），只为消除渐变的色带，放大也看不出颗粒。
-- 系统开启“降低透明度”时，全部换成不透明底色。
+- **环境画布（L0）**：无灯开启时叠加极克制的天光径向梯度（`--sky-backdrop`，夜间关闭），有灯时叠加最多两处来自当前亮灯颜色的柔和环境光（`AmbientLight`）与 2% 灰噪点消色带。
+- **瓷质薄玻璃（L1，方块与列表组）**：`--surface-sheen` 顶面微光泽 + `--color-surface` + `--glass-shadow`（上沿高光、内细环、深浅双层接触影）。不做实时模糊，确保墙屏与长列表零 GPU 负担。
+- **液态玻璃（L2，`.glass-float` / `.glass-liquid`）**：仅用于底栏/侧栏、弹层、确认框、提示条、视图切换、3D 控制坞与墙屏操控栏，严控每屏 ≤ 3 层实时模糊。采用纯 CSS 四层光学结构（100% 兼容 Chromium 114 / Safari 17）：透色基质 + `backdrop-filter: blur(26–32px) saturate(1.9–2.1) brightness(--liquid-bright)` + `--liquid-sheen` 液面穹顶光泽 + `--liquid-rim` 135° 斜向镜面高光环（`border: 1px solid transparent` 配 `padding-box` / `border-box`）+ `--liquid-shadow` 悬浮双层投影。`.glass-float` 偏向文字密集浮层（弹层、菜单、提示条、确认框），`.glass-liquid` 偏向晶莹浮空操控栏（底栏、视图切换、3D 坞与悬浮按钮）。
+- **液态透镜（L3，Liquid Lens）**：底栏激活态、分段控件与视图切换的滑动选中胶囊使用 `--lens-bg` + `--lens-sheen` + `--lens-shadow`。
+- 系统开启“降低透明度”时，全部实时模糊浮层退化为高对比度不透明底色（`--color-surface-elevated`）与 `--color-border-control` 描边。
 
 ## Shapes
 
-12 px（输入框、小块）、22 px（方块、列表组）、30 px（弹层、操控栏）、全圆（按钮、图标、分段控件）。大圆角里面的元素用更小的圆角，不出现尖角。
+同心圆角阶梯：12 px（`--radius-sm`）、16 px（`--radius-input` 输入框/内嵌按钮）、22 px（`--radius-md` 设备方块/菜单项）、24 px（`--radius-lg` 列表组/回顾卡）、30 px（`--radius-xl` 菜单/操控栏/确认框）、34 px（`--radius-sheet` 弹层）、全圆（`--radius-pill` 按钮、底栏、分段、开关、滑轨）。嵌套元素遵循“内圆角 = 外圆角 - 内边距”。
 
 ## Components
 
 | 组件 | 位置 | 规则 |
 |---|---|---|
-| 设备方块 | `tiles/DeviceTile.vue` | 点图标开关，点其他位置开详情，横向拖动调主数值。等待时图标外圈脉动，文字不动。离线变暗加斜线 |
+| 设备方块 | `tiles/DeviceTile.vue` | 点图标开关，点其他位置开详情，横向拖动调主数值。带亮度/进度填充时右侧百分比置于独立未裁切的高对比磨砂胶囊 `.tile-value-pill` 中，避免被填充边缘腰斩。等待时图标外圈脉动，文字不动。离线变暗加斜线 |
 | 场景方块 | `views/ScenesView.vue`、`tiles/tile.css` | 点图标执行，点其他位置看详情。右上角只显示一样：N 项未完成、自动执行失败、自动图标 |
-| 弹层 | `components/Sheet.vue` | 标题、右侧动作、底部按钮三个插槽。同一时间只看得见一张：上面一张打开时下面那张淡出，遮罩始终一层。平板和墙屏从第二层起，左上角是返回箭头。关闭后焦点回到打开它的按钮 |
+| 弹层 | `components/Sheet.vue` | 液态玻璃浮层，标题、右侧动作、底部按钮三个插槽。同一时间只看得见一张：上面一张打开时下面那张淡出，遮罩始终一层。平板和墙屏从第二层起，左上角是返回箭头。关闭后焦点回到打开它的按钮 |
 | 提示条 | `components/ToastHost.vue` | 结果已经在画面上看得到时不提示，只报失败、部分失败和看不到结果的操作。永远在弹层和遮罩上面，点它不会关掉弹层；右侧抽屉打开时在左边剩下的区域居中；屏保盖着时不显示 |
-| 确认框 | `components/ConfirmationDialog.vue` | 只用于会断电、会影响全家、不能恢复的操作。标题是一个问句，正文一句后果。不算弹层，弹出时下面的弹层照常显示 |
-| 滑杆 | `controls/ValueSlider.vue` | 高度就是触控区。拖动时每 250 ms 最多发一次，松手时发最后一次。目标电量用 `commitOnly`：拖动时只预览，松手发一次。拖动被系统打断时，画面回到设备的真实值 |
-| 分段控件 | `.segments` | 两到四个互斥选项，立即生效 |
+| 确认框 | `components/ConfirmationDialog.vue` | 液态玻璃弹窗，只用于会断电、会影响全家、不能恢复的操作。标题是一个问句，正文一句后果。不算弹层，弹出时下面的弹层照常显示 |
+| 滑杆 | `controls/ValueSlider.vue` | 凹槽玻璃滑轨，高度就是触控区。拖动时每 250 ms 最多发一次，松手时发最后一次。目标电量用 `commitOnly`：拖动时只预览，松手发一次。拖动被系统打断时，画面回到设备的真实值 |
+| 开关 | `.sdk-switch` | iOS 风格翡翠绿开启轨道（`--switch-on-track`）配纯白立体投影圆钮，按住时液滴微拉宽 |
+| 分段控件 | `.segments` | 凹槽底配液态透镜滑动指示胶囊，两到四个互斥选项，立即生效 |
+| 列表组 | `.page-group` | 瓷质薄玻璃圆角组；带前导图标的行按 iOS 设置页规范将分割线内缩至文字起始位（40 px） |
 | 预设按钮 | `details/detail.css` | 选中的那个填色。设备关着时只留一圈描边，因为它没有在运行 |
 | 选择行 | `controls/SelectRow.vue` | 整行可点的系统原生选择 |
 | 折叠 | `<details>` 加 `.list-row` | 右侧一个右箭头，展开时转 90°，样式在 `base.css` |

@@ -129,7 +129,25 @@ function openDevice(alias: string) {
 .home-header h1 button, .humidity { border: 0; background: none; padding: 0; letter-spacing: inherit; }
 .humidity { margin-right: auto; min-width: 44px; color: var(--color-ink-muted); font-size: var(--text-lg); align-self: end; }
 .home-header h1:has(+ .humidity) { margin-right: calc(14px - var(--header-gap)); }
-.lights-trigger { display: flex; align-items: center; gap: 5px; border: 0; padding: 0 12px; border-radius: var(--radius-pill); }
+.lights-trigger {
+  display: flex; align-items: center; gap: 5px; padding: 0 14px; border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-tile);
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), filter var(--duration-fast) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lights-trigger:enabled:active { scale: .94; transition-duration: var(--duration-press), var(--duration-fast); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lights-trigger {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-border-control);
+  }
+}
 .choose { border: 0; border-radius: var(--radius-md); min-height: 64px; }
 .skeleton-tile { height: 96px; border-radius: var(--radius-md); }
 @media (min-width: 960px) {
@@ -137,6 +155,14 @@ function openDevice(alias: string) {
 }
 @media (max-width: 360px) { .home-header { --header-gap: 5px; flex-wrap: wrap; } }
 .actions { display: contents; }
+@media (prefers-reduced-motion: no-preference) {
+  .home-page :is(.models, .tile-grid) {
+    animation: view-enter 240ms var(--ease-out) backwards;
+  }
+}
+@keyframes view-enter {
+  from { opacity: 0; translate: 0 6px; scale: .985; }
+}
 @media (max-width: 767px) {
   .switchable { display: grid; grid-template: 44px 44px / 1fr auto; row-gap: 8px; }
   .switchable .actions { display: flex; gap: var(--header-gap); justify-content: end; }

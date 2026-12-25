@@ -224,6 +224,18 @@ test.describe('车库舞台', () => {
     await expect(page.getByRole('radio', { name: '卡片视图' })).toBeChecked();
   });
 
+  test('拖拽车体区域可自由旋转并触发重绘', async ({ page }) => {
+    await open(page);
+    const zIndex = await canvas(page).evaluate(el => getComputedStyle(el).zIndex);
+    expect(zIndex).not.toBe('-1');
+    const before = await frames(page);
+    await page.mouse.move(640, 420);
+    await page.mouse.down();
+    await page.mouse.move(460, 420, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(() => frames(page)).toBeGreaterThan(before);
+  });
+
   test('首页 HTML 只临时回退', async ({ page }) => {
     const errors: Error[] = [];
     page.on('pageerror', e => errors.push(e));

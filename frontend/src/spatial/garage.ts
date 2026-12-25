@@ -356,7 +356,25 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
       }, 'rotate');
       return;
     }
-    const spring = solveSpring(0.36, 0.88, turn, velocityDegPerMs ?? turnVel, 0.03, 0.002);
+    const vel = velocityDegPerMs ?? turnVel;
+    const goal = turn + vel * 160;
+    const spring = solveSpring(0.42, 1, turn - goal, vel, 0.04, 0.002);
+    view.animate(spring.duration, t => {
+      if (t === 1) {
+        turn = goal;
+        turnVel = 0;
+      } else {
+        const ms = t * spring.duration;
+        turn = goal + spring.position(ms);
+        turnVel = spring.velocity(ms);
+      }
+      if (viewW && viewH) placeCamera(viewW, viewH);
+    }, 'rotate');
+  }
+  function resetView() {
+    const wrapped = ((turn + 180) % 360 + 360) % 360 - 180;
+    turn = wrapped;
+    const spring = solveSpring(0.38, 1, wrapped, turnVel, 0.04, 0.002);
     view.animate(spring.duration, t => {
       if (t === 1) {
         turn = 0;
@@ -374,6 +392,8 @@ export function garage(canvas: HTMLCanvasElement, wall: boolean, data: Model, in
     ...view,
     update,
     rotate,
+    resetView,
+    getTurn: () => turn,
     dispose() {
       env.dispose();
       occlusion.dispose();

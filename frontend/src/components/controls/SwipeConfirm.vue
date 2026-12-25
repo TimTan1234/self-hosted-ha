@@ -259,7 +259,8 @@ onUnmounted(() => {
   height: var(--slide-height, 64px);
   padding: 4px;
   border-radius: var(--radius-pill);
-  background: var(--glass-chip);
+  background: var(--groove-bg);
+  box-shadow: var(--groove-shadow);
   user-select: none;
   touch-action: pan-y;
   overflow: hidden;
@@ -322,7 +323,7 @@ onUnmounted(() => {
   border-radius: 50%;
   background: var(--color-ink);
   color: var(--color-accent-ink);
-  box-shadow: var(--shadow-control);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 4px 14px rgb(0 0 0 / 28%);
 }
 
 .swipe-thumb:focus-visible {

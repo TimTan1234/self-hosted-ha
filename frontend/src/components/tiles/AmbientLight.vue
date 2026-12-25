@@ -51,8 +51,8 @@ watch(lights, val => {
 .ambient::before {
   opacity: var(--ambient-opacity);
   background:
-    radial-gradient(90% 62% at 26% 0, color-mix(in oklab, var(--amb1) 17%, transparent), transparent 74%),
-    radial-gradient(70% 60% at 96% 30%, color-mix(in oklab, var(--amb2) 11%, transparent), transparent 72%);
+    radial-gradient(92% 64% at 26% 0, color-mix(in oklab, var(--amb1) 21%, transparent), transparent 74%),
+    radial-gradient(72% 60% at 96% 30%, color-mix(in oklab, var(--amb2) 13%, transparent), transparent 72%);
 }
 @media (min-width: 900px) {
   html:not([data-kiosk="true"]) .ambient {

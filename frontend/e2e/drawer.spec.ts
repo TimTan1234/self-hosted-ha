@@ -142,12 +142,13 @@ test('#0039 phone sheets retain their background, corners and padding', async ({
       ctx.fillRect(0, 0, 1, 1);
       return {
         opacity: ctx.getImageData(0, 0, 1, 1).data[3] / 255,
+        hasLiquidGlass: css.backgroundImage !== 'none' && css.backdropFilter.includes('blur('),
         radius: Math.min(...[css.borderTopLeftRadius, css.borderTopRightRadius,
           css.borderBottomLeftRadius, css.borderBottomRightRadius].map(parseFloat)),
         padding: Math.min(...[css.paddingLeft, css.paddingRight, css.paddingBottom].map(parseFloat)),
       };
     });
-    expect(style.opacity).toBeGreaterThan(.8);
+    expect(style.opacity > .6 || style.hasLiquidGlass).toBe(true);
     expect(style.radius).toBeGreaterThanOrEqual(30);
     expect(style.padding).toBeGreaterThanOrEqual(20);
   }

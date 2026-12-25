@@ -15,10 +15,17 @@ const store = useDevicesStore();
 </template>
 
 <style scoped>
-.big-switch { position: relative; width: 164px; height: 100%; padding: 8px; border: 0; border-radius: 44px; background: var(--glass-chip); box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring); }
+.big-switch {
+  position: relative; width: 164px; height: 100%; padding: 8px; border: 0; border-radius: 44px;
+  background: var(--groove-bg);
+  box-shadow: var(--groove-shadow), var(--shadow-tile);
+}
 .big-switch i {
-  position: absolute; left: 8px; right: 8px; top: 50%; height: calc(50% - 8px); border-radius: 36px; display: grid; place-items: center; background: var(--color-surface-active); color: var(--color-ink-muted);
-  transition: translate var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+  position: absolute; left: 8px; right: 8px; top: 50%; height: calc(50% - 8px); border-radius: 36px; display: grid; place-items: center;
+  background: var(--surface-sheen), linear-gradient(var(--color-surface-active), var(--color-surface-active));
+  color: var(--color-ink-muted);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 6px 18px rgb(0 0 0 / 28%);
+  transition: translate var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
 }
 @media (prefers-reduced-motion: no-preference) {
   .big-switch:enabled:active i {

@@ -520,6 +520,14 @@ onUnmounted(() => {
 .kiosk-v2:has(.room-stage) header { pointer-events: none; }
 .kiosk-v2:has(.room-stage) header :is(button,.actions) { pointer-events: auto; }
 .kiosk-v2:has(.room-stage) .scenes-dock { position: relative; }
+@media (prefers-reduced-motion: no-preference) {
+  .kiosk-v2 > .devices-grid {
+    animation: view-enter 240ms var(--ease-out) backwards;
+  }
+}
+@keyframes view-enter {
+  from { opacity: 0; }
+}
 
 .kiosk-v2.is-garage {
   position: relative; display: flex; flex-direction: column; gap: 16px; padding: 46px 46px 148px; overflow-y: auto;
@@ -573,13 +581,39 @@ button:disabled { color: var(--color-ink-muted); }
 .kiosk-v2:not(.is-edit, .is-garage) .devices-grid:not(.dense) { align-content: end; padding-bottom: calc(24px - var(--dock-gap, 0px)); }
 .dense { --wall-height: 136px; }
 .tile-slot { position: relative; }
-.scenes-dock, .kiosk-editbar { height: 92px; border-radius: var(--radius-xl); padding: 12px; }
-.scenes-dock button, .kiosk-editbar button { flex: 1 1 0; height: 100%; font-weight: 500; }
+.scenes-dock, .kiosk-editbar {
+  height: 92px; border-radius: var(--radius-xl); padding: 12px;
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-float), var(--glass-float)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: var(--liquid-shadow);
+  -webkit-backdrop-filter: blur(28px) saturate(1.9) brightness(var(--liquid-bright));
+  backdrop-filter: blur(28px) saturate(1.9) brightness(var(--liquid-bright));
+}
+@media (prefers-reduced-transparency: reduce) {
+  .scenes-dock, .kiosk-editbar {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-border-control);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.scenes-dock button, .kiosk-editbar button {
+  flex: 1 1 0; height: 100%; font-weight: 500; border-radius: var(--radius-md);
+  transition: background-color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+}
+@media (hover: hover) and (pointer: fine) {
+  .scenes-dock button:enabled:hover, .kiosk-editbar button:enabled:hover {
+    background: var(--color-bg-subtle);
+  }
+}
 button span, .next-schedule span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .edit-header { display: grid; grid-template-columns: minmax(0,1fr); align-content: center; }
 .edit-header :deep(.wake-indicator) { position: absolute; top: 0; right: 0; }
 .edit-header:has(.wake-indicator) { padding-right: 60px; }
-.is-edit :deep(.tile-value) { visibility: hidden; }
+.is-edit :deep(.tile-value), .is-edit :deep(.tile-readout) { visibility: hidden; }
 .edit-row button { padding-inline: 16px; }
 .reading-add, .scene-add, .scene-all-off { white-space: nowrap; }
 .scenes-dock .scene-all-off { min-width: max-content; }

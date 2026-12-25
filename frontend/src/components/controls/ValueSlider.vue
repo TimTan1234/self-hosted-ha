@@ -43,8 +43,8 @@ const format = (value: number) => value + props.unit;
 <style scoped>
 .value-slider {
   position: relative; width: 164px; height: 100%; border-radius: 44px;
-  background: var(--big-track, var(--glass-chip)); color: var(--big-ink, var(--color-ink));
-  --slider-edge: inset 0 1px var(--glass-hi), inset 0 0 0 1px var(--glass-ring);
+  background: var(--big-track, var(--groove-bg)); color: var(--big-ink, var(--color-ink));
+  --slider-edge: var(--groove-shadow), var(--shadow-tile);
   box-shadow: var(--slider-edge);
 }
 .value-slider:not(.temperature, .range) { box-shadow: var(--dark, var(--slider-edge)) var(--light, none); }
@@ -54,7 +54,11 @@ const format = (value: number) => value + props.unit;
 }
 .value-control { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; touch-action: none; }
 .value-track { position: relative; width: 100%; height: 100%; }
-.value-fill { width: 100%; border-radius: 12px 12px 0 0; background: var(--big-fill, var(--color-surface-active)); }
+.value-fill {
+  width: 100%; border-radius: 12px 12px 0 0;
+  background: var(--big-fill, var(--color-surface-active));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%);
+}
 .value-slider:not(.range, [data-orientation="horizontal"]) .value-fill {
   height: 100% !important; bottom: 0 !important;
   translate: 0 calc(100% - var(--slider-indicator-size, 0%));
@@ -91,7 +95,8 @@ const format = (value: number) => value + props.unit;
 .temperature .value-control { padding-block: 38px; }
 /* 白边和阴影区分色温滑块与同色轨道。 */
 .temperature .value-thumb {
-  width: 60px; height: 60px; border-radius: 50%; border: 5px solid #fff; background: var(--c, var(--color-ink-muted)); box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+  width: 60px; height: 60px; border-radius: 50%; border: 5px solid #fff; background: var(--c, var(--color-ink-muted));
+  box-shadow: 0 4px 14px rgb(0 0 0 / 34%), 0 1px 3px rgb(0 0 0 / 22%), inset 0 1px 1px rgb(255 255 255 / 65%);
   transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
 }
 .value-slider.temperature:not([data-dragging]) .value-thumb {

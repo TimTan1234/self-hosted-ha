@@ -66,7 +66,20 @@ onBeforeUnmount(cancel);
 }
 .glass {
   display: grid; place-items: center; position: relative; width: 64px; height: 64px;
-  border-radius: 50%; transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out);
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-tile);
+  transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), filter var(--duration-fast) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .scene-chip-run:not([aria-disabled="true"]):hover .glass {
+    box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-tile-on);
+    filter: brightness(1.06);
+  }
 }
 .scene-chip-run[aria-disabled="true"]:not([data-loading]) { color: var(--color-ink-muted); opacity: .5; }
 @media (prefers-reduced-motion: no-preference) {

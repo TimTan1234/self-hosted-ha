@@ -155,7 +155,15 @@ header:has(.views) { display: grid; gap: 8px 12px; grid-template-columns: minmax
 }
 button.all-off { min-width: max-content; white-space: nowrap; }
 .scene-chip-run { display: grid; justify-items: center; align-content: start; gap: 8px; font-size: var(--text-sm); font-weight: 500; }
-.scene-chip-run .glass { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; }
+.scene-chip-run .glass {
+  display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%;
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-tile);
+}
 
 .room-content { display: contents; }
 button:not(.detail-round) { background: none; padding: 0; border: 0; min-width: var(--touch-min); }
@@ -167,4 +175,12 @@ button:not(.detail-round) { background: none; padding: 0; border: 0; min-width: 
 .readings span:last-child { flex: none; white-space: nowrap; margin-left: auto; text-align: right; }
 .readings button + button { border-top: 1px solid var(--color-border); }
 .muted { color: var(--color-ink-muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .room-page > .room-content :is(.scene-strip, .tile-grid, .readings) {
+    animation: view-enter 240ms var(--ease-out) backwards;
+  }
+}
+@keyframes view-enter {
+  from { opacity: 0; translate: 0 6px; scale: .985; }
+}
 </style>

@@ -156,12 +156,23 @@ function confirm() {
 </template>
 
 <style scoped>
-.hero { position: relative; }
+.hero { position: relative; z-index: 1; pointer-events: none; }
+.hero :is(button, a, .tools, [role="radiogroup"]) { pointer-events: auto; }
 .tools { display: grid; justify-items: end; gap: 12px; }
-.device-drawer .detail canvas { position: absolute; }
-canvas { z-index: -1; }
+.device-drawer .detail canvas { position: absolute; z-index: -1; }
+.garage:not(.detail) canvas { z-index: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .beam { animation: garage-view-in 240ms var(--ease-out) backwards; }
+}
+@keyframes garage-view-in {
+  from { opacity: 0; translate: 0 6px; scale: .985; }
+}
 .other {
-  display: block; margin-bottom: 12px; height: 44px; border: none; border-radius: 26px; padding-inline: 22px; color: var(--color-ink);
+  display: block; margin-bottom: 12px; height: 44px; border-radius: var(--radius-pill); padding-inline: 22px; color: var(--color-ink);
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
+    var(--liquid-rim) border-box;
   transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -188,10 +199,22 @@ canvas { z-index: -1; }
 .garage[data-state='paused'] .beam { --beam: color-mix(in srgb, var(--color-ok) 50%, transparent); }
 .garage[data-state='fault'] .beam { --beam: var(--color-danger); }
 .soc.muted, .garage[data-state='offline'] { color: var(--color-ink-muted); }
-.dock { border-radius: 30px; box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring), var(--shadow-tile); }
+.dock {
+  border-radius: var(--radius-xl);
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
+    var(--liquid-rim) border-box;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .dock, .other {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-border-control);
+  }
+}
 .stats { display: flex; justify-content: space-between; }
 .stats button {
-  min-width: 44px; height: 52px; border: 0; padding: 0 8px; border-radius: 16px; background: none; color: var(--color-ink); font: 500 22px/1 var(--font-digits); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  min-width: 44px; height: 52px; border: 0; padding: 0 8px; border-radius: var(--radius-input); background: none; color: var(--color-ink); font: 500 22px/1 var(--font-digits); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 5px; white-space: nowrap;
   transition: background-color var(--duration-base) var(--ease-out), color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -285,8 +308,19 @@ canvas { z-index: -1; }
     transition: opacity 220ms var(--ease-out), translate 280ms var(--ease-spring), scale 280ms var(--ease-spring), visibility 0s linear 0s;
   }
   .garage:not(.wall, .device-drawer *) .dock .options {
-    overflow: visible; padding: 12px; border-radius: 30px;
-    background: var(--glass-float); box-shadow: var(--glass-shadow);
+    overflow: visible; padding: 12px; border-radius: var(--radius-xl);
+    border: 1px solid transparent;
+    background:
+      var(--liquid-sheen) padding-box,
+      linear-gradient(var(--glass-float), var(--glass-float)) padding-box,
+      var(--liquid-rim) border-box;
+    box-shadow: var(--liquid-shadow);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .garage:not(.wall, .device-drawer *) .dock .options {
+      background: var(--color-surface-elevated);
+      border-color: var(--color-border-control);
+    }
   }
   .garage:not(.wall, .device-drawer *) .controls { position: fixed; inset: auto 24px 24px 112px; max-width: 1072px; margin-inline: auto; }
 }

@@ -26,10 +26,26 @@ function move(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.segments.views { --seg-pad-y: 0px; --seg-pad-x: 2px; padding: var(--seg-pad-y) var(--seg-pad-x); width: 96px; flex: none;
-  background: var(--light, var(--color-surface)) var(--dark, var(--glass-chip));
-  box-shadow: var(--light, var(--glass-shadow)) var(--dark, inset 0 0 0 1px var(--glass-ring)); }
-.segments.views.wide { --seg-pad-y: 2px; width: 116px; }
+.segments.views {
+  --seg-pad-y: 2px; --seg-pad-x: 2px; padding: var(--seg-pad-y) var(--seg-pad-x); width: 98px; flex: none;
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: var(--liquid-shadow);
+  -webkit-backdrop-filter: blur(26px) saturate(2.0) brightness(var(--liquid-bright));
+  backdrop-filter: blur(26px) saturate(2.0) brightness(var(--liquid-bright));
+}
+@media (prefers-reduced-transparency: reduce) {
+  .segments.views {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-border-control);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.segments.views.wide { --seg-pad-y: 2px; width: 118px; }
 .segments.views button { min-width: 0; min-height: 0; height: 44px; display: grid; place-items: center; }
 .segments.views.wide button { height: 52px; }
 </style>

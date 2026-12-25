@@ -104,7 +104,7 @@ function onDetailsToggle() {
 function closeMobileMore(restoreFocus = false) {
   if (!menuOpen.value) return;
   menuOpen.value = false;
-  if (restoreFocus) mobileMoreSummary.value?.focus();
+  if (restoreFocus) mobileMoreSummary.value?.focus({ preventScroll: true });
 }
 function onMenuAfterLeave() {
   if (!menuOpen.value && mobileMore.value) mobileMore.value.open = false;
@@ -216,14 +216,14 @@ watch(
             <button v-if="assistantStore.enabled" @click="closeMobileMore(); assistantStore.openPanel()">
               <MdiIcon :path="mdiMicrophone" />{{ assistantStore.name }}
             </button>
-            <RouterLink v-for="item in moreLinks" :key="item.to" :to="item.to" @click="closeMobileMore()">
+            <RouterLink v-for="item in moreLinks" :key="item.to" :to="item.to" @click="closeMobileMore(true)">
               <MdiIcon :path="item.icon" />{{ item.label }}
             </RouterLink>
             <button @click="closeMobileMore(); ui.favoritesOpen = true"><MdiIcon :path="mdiStarOutline" />常用设备</button>
-            <RouterLink v-if="discoverable" to="/discovery" @click="closeMobileMore()">
+            <RouterLink v-if="discoverable" to="/discovery" @click="closeMobileMore(true)">
               <MdiIcon :path="mdiPlus" />添加设备<span>{{ discovery.count }}</span>
             </RouterLink>
-            <RouterLink to="/settings" @click="closeMobileMore()"><MdiIcon :path="mdiCogOutline" />设置</RouterLink>
+            <RouterLink to="/settings" @click="closeMobileMore(true)"><MdiIcon :path="mdiCogOutline" />设置</RouterLink>
           </div>
         </Transition>
       </details>
@@ -310,43 +310,59 @@ watch(
   .hide-mobile-tabbar .bottom-tabbar { display: none; }
   .has-tabbar:not(.hide-mobile-tabbar) .main-content { padding-bottom: calc(94px + max(20px, env(safe-area-inset-bottom))); }
 }
-.pwa-banner, .pwa-banner button {
-  display: flex; align-items: center; gap: 8px; border: 0; border-radius: 26px; padding: 4px 16px;
+.pwa-banner { display: flex; align-items: center; gap: 8px; border-radius: var(--radius-pill); padding: 4px 16px; }
+.pwa-banner button {
+  display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--radius-pill); padding: 4px 16px;
 }
 .pwa-banner { margin: 8px auto; }
-.pwa-banner button { background: var(--color-surface-active); }
+.pwa-banner button { background: var(--lens-sheen), var(--lens-bg); box-shadow: var(--lens-shadow); }
 .is-kiosk-room .pwa-banner { position: fixed; top: 0; left: 40%; z-index: 20; }
 .bottom-tabbar {
   position: fixed; inset: auto 14px max(20px, env(safe-area-inset-bottom)); height: 66px;
+  padding-inline: 6px;
   display: flex; justify-content: space-around; align-items: center;
-  border-radius: 33px; color: var(--color-ink-muted); z-index: 30;
+  border-radius: var(--radius-pill); color: var(--color-ink-muted); z-index: 30;
 }
 .bottom-tabbar::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
-  background: var(--glass-float); box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5);
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: var(--liquid-shadow);
+  -webkit-backdrop-filter: blur(32px) saturate(2.1) brightness(var(--liquid-bright));
+  backdrop-filter: blur(32px) saturate(2.1) brightness(var(--liquid-bright));
 }
 @media (prefers-reduced-transparency: reduce) {
-  .bottom-tabbar::before { background: var(--color-surface-elevated); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .bottom-tabbar::before {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-border-control);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 .tab-link, summary {
   display: grid; place-items: center; cursor: pointer; list-style: none;
   width: 64px; height: 50px; border-radius: var(--radius-pill); position: relative;
-  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+  transition: background-color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(.tab-link, summary):active {
     scale: .9;
-    transition-duration: var(--duration-base), var(--duration-fast), var(--duration-press);
+    transition-duration: var(--duration-base), var(--duration-base), var(--duration-fast), var(--duration-press);
     transition-timing-function: var(--ease-out);
   }
 }
 .tab-link[data-active], details[data-active] summary, details[open] summary {
-  background: var(--color-surface-active); color: var(--color-ink);
+  background-color: var(--lens-bg);
+  background-image: var(--lens-sheen);
+  box-shadow: var(--lens-shadow);
+  color: var(--color-ink);
 }
 .dot { position: absolute; right: 13px; top: 12px; background: var(--color-danger); border-radius: 50%; width: 6px; height: 6px; }
 .mobile-more-menu {
-  position: absolute; inset: auto 0 calc(100% + 10px); display: grid; padding: 8px;
+  position: absolute; inset: auto 0 calc(100% + 12px); display: grid; padding: 8px;
   border-radius: var(--radius-xl); color: var(--color-ink); max-height: calc(100dvh - 136px); overflow: auto;
   transform-origin: bottom right;
 }
@@ -361,23 +377,26 @@ watch(
 .mobile-more-menu a, .mobile-more-menu button {
   display: flex; align-items: center; gap: 14px; padding: 0 16px; min-height: 52px;
   border: 0; background: none; border-radius: var(--radius-md);
-  transition: background-color var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
+  transition: background-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), scale var(--duration-spring) var(--ease-spring-snappy);
 }
 @media (prefers-reduced-motion: no-preference) {
   .mobile-more-menu :is(a, button):active {
     scale: .97;
-    transition-duration: var(--duration-fast), var(--duration-press);
+    transition-duration: var(--duration-fast), var(--duration-fast), var(--duration-press);
     transition-timing-function: var(--ease-out);
   }
 }
 .mobile-more-menu span { margin-left: auto; }
-.mobile-more-menu a[aria-current], .mobile-more-menu :is(a,button):hover { background: var(--color-surface-active); }
+.mobile-more-menu a[aria-current], .mobile-more-menu :is(a,button):hover {
+  background-color: var(--lens-bg);
+  background-image: var(--lens-sheen);
+}
 @media (min-width: 960px) {
   .has-tabbar { padding-left: 88px; }
   .has-tabbar .main-content { padding: 24px; }
   .bottom-tabbar {
     inset: 50% auto auto 12px; transform: translateY(-50%); width: 64px; height: auto;
-    flex-direction: column; gap: 6px; padding-block: 6px; border-radius: 32px;
+    flex-direction: column; gap: 6px; padding: 6px; border-radius: var(--radius-pill);
   }
   .tab-link, summary { width: 52px; height: 52px; }
   .mobile-more-menu { inset: 50% auto auto calc(100% + 12px); transform: translateY(-50%); width: 260px; transform-origin: left center; }

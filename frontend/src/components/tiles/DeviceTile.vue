@@ -112,8 +112,11 @@ function toggle() {
     @pointerdown="down" @touchend="touchEnd" @contextmenu.prevent>
     <button class="tile-open-btn" :aria-label="label" @click="!consumeClick() && emit('open', device.alias)" />
     <div v-for="layer in 2" :key="layer" aria-hidden="true" class="tile-text" :class="{ 'tile-fill': layer === 2 }">
-      <span class="tile-value">{{ value }}</span>
+      <span class="tile-value-ghost">{{ value }}</span>
       <span :class="layer === 1 ? 'tile-name' : 'fill-name'">{{ device.name }}<span v-if="showRoom" class="tile-room">{{ ' ' + room }}</span></span>
+    </div>
+    <div v-if="value" aria-hidden="true" class="tile-readout">
+      <span class="tile-value-pill"><span class="tile-value">{{ value }}</span></span>
     </div>
     <button v-if="command" class="tile-icon tile-power-btn" :aria-pressed="!!active"
       :aria-label="command.label + device.name + (room ? '，' + room : '')"
@@ -145,22 +148,66 @@ function toggle() {
 .tile[data-tone="warm"] { --icon-bg: var(--color-warm); }
 .tile[data-tone="ok"] { --icon-bg: var(--color-ok); }
 .tile-icon[data-plain] { pointer-events: none; }
-.tile .tile-value { max-width: calc(100% - var(--tile-icon) - 3px); overflow: hidden; text-overflow: ellipsis; }
+.tile .tile-value-pill,
+.tile .tile-value-ghost {
+  justify-self: end; align-self: center;
+  max-width: calc(100% - var(--tile-icon) - 3px);
+  font: 500 var(--tile-value)/1 var(--font-digits); letter-spacing: -.015em; white-space: nowrap;
+}
+.tile-value-ghost { visibility: hidden; overflow: hidden; text-overflow: ellipsis; }
+.tile-value-pill { display: inline-flex; align-items: center; }
+.tile-value { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tile[data-level] .tile-value-pill {
+  padding: 5px 9px; border-radius: var(--radius-pill);
+  background: var(--tile-pill-bg); color: var(--tile-pill-ink);
+  box-shadow: var(--tile-pill-shadow);
+  font-size: calc(var(--tile-value) * 0.86);
+}
+.tile[data-level] .tile-value-ghost { padding-inline: 9px; font-size: calc(var(--tile-value) * 0.86); }
 .tile .tile-icon { touch-action: pan-y; }
-.tile-value { justify-self: end; align-self: center; font: 500 var(--tile-value)/1 var(--font-digits); letter-spacing: -.01em; white-space: nowrap; }
 .tile-room { font-size: 15px; opacity: .7; }
 .tile-text:not(.tile-fill) { clip-path: inset(0 0 0 var(--v)); transition: clip-path var(--duration-base) var(--ease-out); }
 .tile-fill { clip-path: inset(0 calc(100% - var(--v)) 0 0 round 0 10px 10px 0); transition: clip-path var(--duration-base) var(--ease-out); }
 .tile[data-dragging] .tile-text { transition: none; }
-.tile[data-on] { background: var(--color-surface-active); }
-.tile[data-on] .tile-icon { background: var(--icon-bg, var(--color-ink)); color: var(--icon-ink, var(--color-accent-ink)); box-shadow: none; }
-.tile[data-on][data-level] { background: var(--color-surface); }
-.tile[data-level] .tile-fill { background: var(--color-surface-active); }
-.tile[data-lamp] { background: color-mix(in oklab, var(--c) var(--lamp-mix), var(--lamp-ground)); }
-.tile[data-lamp] .tile-fill { color: var(--on-lamp); background: linear-gradient(color-mix(in oklab, var(--c) 84%, var(--lamp-highlight)), var(--c)); }
-.tile[data-lamp] .tile-icon { background: color-mix(in oklab, var(--c) 48%, var(--lamp-highlight)); color: var(--lamp-ink); box-shadow: none; }
+.tile[data-on] {
+  background: var(--surface-sheen), linear-gradient(var(--color-surface-active), var(--color-surface-active));
+  box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring), var(--shadow-tile-on);
+}
+.tile[data-on]:is([data-tone="cool"], [data-tone="warm"], [data-tone="ok"]) {
+  background:
+    radial-gradient(110% 95% at 14% 12%, color-mix(in oklab, var(--icon-bg) 17%, transparent), transparent 68%),
+    var(--surface-sheen),
+    linear-gradient(var(--color-surface-active), var(--color-surface-active));
+}
+.tile[data-on] .tile-icon {
+  background: var(--icon-bg, var(--color-ink));
+  color: var(--icon-ink, var(--color-accent-ink));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 38%), 0 3px 10px rgb(0 0 0 / 20%);
+}
+.tile[data-on][data-level] {
+  background: var(--surface-sheen), linear-gradient(var(--color-surface), var(--color-surface));
+  box-shadow: var(--glass-shadow);
+}
+.tile[data-level] .tile-fill {
+  background: var(--surface-sheen), linear-gradient(var(--color-surface-active), var(--color-surface-active));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 26%), inset -1px 0 0 rgb(255 255 255 / 18%);
+}
+.tile[data-lamp] {
+  background: var(--surface-sheen), color-mix(in oklab, var(--c) var(--lamp-mix), var(--lamp-ground));
+  box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring), var(--shadow-tile-on);
+}
+.tile[data-lamp] .tile-fill {
+  color: var(--on-lamp);
+  background: linear-gradient(color-mix(in oklab, var(--c) 84%, var(--lamp-highlight)), var(--c));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), inset -1px 0 0 rgb(255 255 255 / 22%);
+}
+.tile[data-lamp] .tile-icon {
+  background: color-mix(in oklab, var(--c) 48%, var(--lamp-highlight));
+  color: var(--lamp-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 55%), 0 3px 10px rgb(0 0 0 / 16%);
+}
 .tile[data-lamp='pale'] .tile-icon { background: color-mix(in oklab, var(--c) 88%, var(--lamp-ink)); }
-.tile-icon[data-plain] { background: var(--glass-chip); color: var(--color-ink); box-shadow: none; }
+.tile-icon[data-plain] { background: var(--glass-chip); color: var(--color-ink); box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring); }
 .tile[data-reading] .tile-icon { background: none; color: var(--color-ink-muted); box-shadow: none; justify-items: start; padding-left: 4px; }
 .tile[data-pending]:not([data-lamp]):not([data-on]) .tile-icon::after { border-color: var(--color-ink); }
 .tile[data-pending][data-lamp] .tile-icon::after { border-color: color-mix(in oklab, var(--c) 30%, var(--lamp-ink)); }
@@ -168,17 +215,18 @@ function toggle() {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   border: 2px solid var(--color-danger);
 }
-.tile[data-offline="true"] { background: color-mix(in srgb, var(--color-surface) 60%, transparent); color: var(--color-ink-muted); box-shadow: inset 0 0 0 1px var(--glass-ring); }
+.tile[data-offline="true"] { background: color-mix(in oklab, var(--color-surface) 60%, transparent); color: var(--color-ink-muted); box-shadow: inset 0 0 0 1px var(--glass-ring); }
 .tile[data-offline="true"] .tile-icon { background: none; color: var(--color-ink-muted); box-shadow: none; }
 .tile[data-offline="true"] .tile-icon::before { content: ''; position: absolute; width: calc(var(--glyph) * 1.35); height: 2px; border-radius: 1px; background: currentColor; rotate: 45deg; box-shadow: 0 2.5px 0 var(--offline-cut, var(--color-bg)); }
 .tile[data-fault] .tile-icon { background: var(--color-danger); color: var(--color-accent-ink); }
 .tile[data-fault] .tile-value { color: var(--color-danger); font-family: inherit; font-size: var(--text-sm); white-space: normal; line-height: 1.1; text-align: right; }
+.tile[data-fault] .tile-value-ghost { font-family: inherit; font-size: var(--text-sm); white-space: normal; line-height: 1.1; }
 .tile.wide { --tile-h: 72px; --tile-icon: 48px; --icon-x: 12px; height: var(--tile-h); }
 [data-kiosk="true"] .tile.wide { --tile-h: 92px; --tile-icon: 68px; --glyph: 34px; }
-.tile.wide .tile-text {
+.tile.wide :is(.tile-text, .tile-readout) {
   padding: 0 16px 0 calc(var(--tile-icon) + 26px); align-items: center; gap: 6px;
   grid-template: 1fr / minmax(0,1fr) auto;
 }
-.wide .tile-value { grid-area: 1 / 2; max-width: none; }
+.wide :is(.tile-value-pill, .tile-value-ghost) { grid-area: 1 / 2; max-width: none; }
 .wide :is(.tile-name,.fill-name) { padding: 0; margin: 0; align-self: center; }
 </style>

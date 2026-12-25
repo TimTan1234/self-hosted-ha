@@ -67,8 +67,8 @@ watch(open, (value, _, cleanup) => {
   position: relative; display: flex; flex-direction: column; overflow: hidden; color: var(--color-ink); outline: none;
   height: fit-content; width: calc(100% - 16px); margin: 0 8px var(--gap-bottom); padding: 0 20px 20px;
   max-height: calc(var(--visual-viewport-height, 100dvh) - 60px - var(--gap-bottom));
-  border: 0; border-radius: 36px;
-  box-shadow: inset 0 1px var(--glass-hi), inset 0 0 0 1px var(--glass-ring), var(--shadow-sheet);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--liquid-shadow), var(--shadow-sheet);
 }
 .sheet[data-side="right"] {
   width: min(480px, 100% - 32px); height: calc(100% - 32px); max-height: none;
@@ -100,17 +100,17 @@ watch(open, (value, _, cleanup) => {
 }
 .sheet.device-drawer { display: block; overflow-y: auto; overscroll-behavior: contain; padding: 0; }
 .sheet-grip { flex: none; height: 44px; margin-bottom: -15px; align-self: center; width: 96px; position: relative; background: none; padding: 12px 0 27px; border: 0; }
-.sheet-grip::before { content: ''; display: block; width: 38px; height: 5px; margin: auto; border-radius: 3px; background: var(--color-ink-muted); opacity: .5; }
+.sheet-grip::before { content: ''; display: block; width: 40px; height: 5px; margin: auto; border-radius: var(--radius-pill); background: var(--color-ink-muted); opacity: .45; }
 .sheet-head { flex: none; display: flex; align-items: center; gap: 12px; min-height: 48px; margin-bottom: 6px; }
 .sheet-head .detail-round { flex: none; }
 .sheet-head h2.long { font-size: 22px; -webkit-line-clamp: 4; }
-.sheet-head h2 { padding-bottom: 3px; margin-bottom: -3px; flex: 1; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 28px; font-weight: 600; line-height: 1.25; }
-.sheet .detail-round { background: var(--glass-chip); box-shadow: none; }
+.sheet-head h2 { padding-bottom: 3px; margin-bottom: -3px; flex: 1; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+.sheet .detail-round { border: 1px solid var(--glass-ring); background: var(--glass-chip); box-shadow: inset 0 1px 0 var(--glass-hi); }
 .sheet-body { overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 16px; }
 .sheet-body:has(.tile-grid, .fav) { margin-inline: -12px; padding-inline: 12px; }
 .sheet-body > * { flex-shrink: 0; }
 .sheet-footer { padding-top: 16px; }
-.sheet-footer > button { width: 100%; height: 56px; border: 0; border-radius: 28px; background: var(--color-ink); color: var(--color-accent-ink); }
+.sheet-footer > button { width: 100%; height: 56px; border: 0; border-radius: var(--radius-pill); background: var(--color-ink); color: var(--color-accent-ink); font-weight: 600; box-shadow: var(--shadow-tile); }
 .sheet-backdrop.stacked { background: none; }
 html:has(.sheet-backdrop[data-open]) {
   /* 根背景需要不透明色，兼容浏览器无法从透明遮罩提取色道。 */

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { watch } from 'vue';
 import { useSpatialCanvas } from '@/composables/useSpatialCanvas';
-import { rubberBand } from '@/spatial/motion';
 import type { garageScene } from '@/utils/garage';
 import { useUiStore } from '@/stores/ui';
 
@@ -20,26 +19,42 @@ watch([() => props.scene, () => ui.displayDark, () => ui.isNight], ([scene, dark
   current()?.update(scene, !dark);
 }, { flush: 'post' });
 
-let drag: { id: number; x: number; y: number; turned?: boolean; lastTurn: number; lastTime: number; vel: number } | undefined;
+let lastTap = 0;
+let drag: { id: number; x: number; y: number; startTurn: number; turned?: boolean; lastTurn: number; lastTime: number; vel: number; pointerType: string } | undefined;
 function begin(e: PointerEvent) {
   if (!props.interactive || e.button !== 0 || !e.isPrimary) return;
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastTurn: 0, lastTime: e.timeStamp || performance.now(), vel: 0 };
+  const startTurn = current()?.getTurn() ?? 0;
+  drag = {
+    id: e.pointerId,
+    x: e.clientX,
+    y: e.clientY,
+    startTurn,
+    lastTurn: startTurn,
+    lastTime: e.timeStamp || performance.now(),
+    vel: 0,
+    pointerType: e.pointerType || 'mouse',
+  };
+  try {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  } catch {
+    // Ignore unsupported capture targets
+  }
 }
 function move(e: PointerEvent) {
   if (!drag || drag.id !== e.pointerId) return;
   const dx = e.clientX - drag.x;
   const dy = e.clientY - drag.y;
+  const threshold = drag.pointerType === 'touch' ? 10 : 6;
   if (!drag.turned) {
-    if (Math.hypot(dx, dy) < 6) return;
-    if (Math.abs(dx) <= Math.abs(dy)) { drag = undefined; return; }
+    if (Math.hypot(dx, dy) < threshold) return;
+    if (Math.abs(dx) <= Math.abs(dy) * 0.7) { drag = undefined; return; }
     drag.turned = true;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
-  const turn = rubberBand(-dx * 34 / innerWidth, 14);
+  const turn = drag.startTurn - dx * (220 / Math.min(innerWidth, 640));
   const now = e.timeStamp || performance.now();
   const dt = now - drag.lastTime;
   if (dt > 0 && dt < 200) {
-    const inst = Math.max(-0.2, Math.min(0.2, (turn - drag.lastTurn) / dt));
+    const inst = Math.max(-0.55, Math.min(0.55, (turn - drag.lastTurn) / dt));
     drag.vel = drag.vel * 0.45 + inst * 0.55;
   }
   drag.lastTurn = turn;
@@ -47,12 +62,24 @@ function move(e: PointerEvent) {
   current()?.rotate(turn);
 }
 function finish(e?: Event) {
-  if (drag?.turned) {
-    const now = e?.timeStamp || performance.now();
-    const vel = now - drag.lastTime > 80 ? 0 : drag.vel;
-    current()?.rotate(undefined, vel);
-  }
+  const active = drag;
   drag = undefined;
+  if (!active) return;
+  if (active.turned) {
+    const now = e?.timeStamp || performance.now();
+    const vel = now - active.lastTime > 80 ? 0 : active.vel;
+    current()?.rotate(undefined, vel);
+    return;
+  }
+  if (e?.type === 'pointerup') {
+    const now = e.timeStamp || performance.now();
+    if (now - lastTap < 320) {
+      lastTap = 0;
+      current()?.resetView();
+    } else {
+      lastTap = now;
+    }
+  }
 }
 </script>
 
@@ -63,7 +90,7 @@ function finish(e?: Event) {
 
 <style scoped>
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
-canvas.interactive { pointer-events: auto; touch-action: pan-y; cursor: grab; }
+canvas.interactive { pointer-events: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 canvas.interactive:active { cursor: grabbing; }
 canvas[data-frames] { opacity: 1; }
 canvas[data-frames].dim { opacity: .38; filter: grayscale(1); }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createView, release } from './view';
 import { loadModel } from './load';
-import { easeOutQuart, easeOutQuint, solveSpring } from './motion';
+import { easeOutQuart, easeOutQuint, rubberBand, solveSpring } from './motion';
 import type { Layout, lighting, Point, ProjectedMarker } from '@/utils/room3d';
 import { readRoom, type RoomData, type Header } from './roomFile';
 
@@ -249,14 +249,14 @@ function build(scene: THREE.Scene, { S, mesh, ghost, maps }: RoomData) {
 }
 
 function fit(cam: THREE.PerspectiveCamera, S: Header, W: number, H: number, free: DOMRect,
-  angle: Layout['phone'], turn: number, zoom: number, target: THREE.Vector3) {
+  angle: Layout['phone'], turn: number, tilt: number, zoom: number, target: THREE.Vector3) {
   cam.clearViewOffset();
   cam.aspect = W/H;
   const [w,h,d] = S.size;
   const mid = new THREE.Vector3(w/2,h*.42,d/2);
   const corners = [-S.wall,w].flatMap(x => [-S.wall,h].flatMap(y =>
     [-S.wall,d].map(z => new THREE.Vector3(x,y,z)))).filter(v => v.x <= 0 || v.y <= 0 || v.z <= 0);
-  const az = (angle.azimuth+turn)*Math.PI/180, el = angle.elevation*Math.PI/180;
+  const az = (angle.azimuth+turn)*Math.PI/180, el = (angle.elevation+tilt)*Math.PI/180;
   const dir = new THREE.Vector3(Math.sin(az)*Math.cos(el), Math.sin(el), Math.cos(az)*Math.cos(el));
   const box = new THREE.Box3(), v = new THREE.Vector3();
   function place(distance: number) {
@@ -292,9 +292,23 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
   view.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   let model: ReturnType<typeof build>, header: Header, layout: Layout, light: Light;
   const flows = new Map<string, ReturnType<typeof airSheet>>();
-  let turn = 0, turnVel = 0, zoom = 1, zoomVel = 0;
+  let turn = 0, turnVel = 0, tilt = 0, tiltVel = 0, zoom = 1, zoomVel = 0;
   let origin: DOMRect | undefined;
   let progress = 0;
+  function angleBounds() {
+    const base = layout ? (wall ? layout.wall : layout.phone) : { azimuth: 35, elevation: 36 };
+    return {
+      minTurn: 6 - base.azimuth,
+      maxTurn: 84 - base.azimuth,
+      minTilt: 16 - base.elevation,
+      maxTilt: 68 - base.elevation,
+    };
+  }
+  function applyBound(value: number, min: number, max: number) {
+    if (value < min) return min - rubberBand(min - value, 14);
+    if (value > max) return max + rubberBand(value - max, 14);
+    return value;
+  }
   function area() {
     const dest = bounds();
     if (!origin) return dest;
@@ -307,7 +321,7 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
   function position() {
     const W = canvas.clientWidth, H = canvas.clientHeight;
     if (!model || !W || !H) return;
-    fit(cam,header,W,H,area(),wall ? layout.wall : layout.phone,turn,zoom,target);
+    fit(cam,header,W,H,area(),wall ? layout.wall : layout.phone,turn,tilt,zoom,target);
     if (!project) return;
     const screen = (at: number[]) => {
       const v = new THREE.Vector3(...at).project(cam);
@@ -342,6 +356,8 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
       layout = next;
       turn = 0;
       turnVel = 0;
+      tilt = 0;
+      tiltVel = 0;
       zoom = 1;
       zoomVel = 0;
       targetVel.set(0, 0, 0);
@@ -407,7 +423,62 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
         position();
       }, 'zoom');
     },
-    rotate(degrees?: number, velocityDegPerMs?: number) {
+    angles() {
+      const b = angleBounds();
+      return { turn, tilt, ...b };
+    },
+    orbit(nextTurn: number, nextTilt = tilt) {
+      const b = angleBounds();
+      turn = applyBound(nextTurn, b.minTurn, b.maxTurn);
+      tilt = applyBound(nextTilt, b.minTilt, b.maxTilt);
+      turnVel = 0;
+      tiltVel = 0;
+      view.animate(1, () => { position(); }, 'rotate');
+    },
+    releaseOrbit(velTurn = 0, velTilt = 0) {
+      const b = angleBounds();
+      const goalTurn = THREE.MathUtils.clamp(turn + velTurn * 140, b.minTurn, b.maxTurn);
+      const goalTilt = THREE.MathUtils.clamp(tilt + velTilt * 140, b.minTilt, b.maxTilt);
+      const sTurn = solveSpring(0.34, 0.92, turn - goalTurn, velTurn, 0.03, 0.002);
+      const sTilt = solveSpring(0.34, 0.92, tilt - goalTilt, velTilt, 0.03, 0.002);
+      const duration = Math.max(1, sTurn.duration, sTilt.duration);
+      view.animate(duration, t => {
+        if (t === 1) {
+          turn = goalTurn;
+          turnVel = 0;
+          tilt = goalTilt;
+          tiltVel = 0;
+        } else {
+          const ms = t * duration;
+          turn = goalTurn + sTurn.position(ms);
+          turnVel = sTurn.velocity(ms);
+          tilt = goalTilt + sTilt.position(ms);
+          tiltVel = sTilt.velocity(ms);
+        }
+        position();
+      }, 'rotate');
+    },
+    resetView() {
+      const sTurn = solveSpring(0.36, 1, turn, turnVel, 0.03, 0.002);
+      const sTilt = solveSpring(0.36, 1, tilt, tiltVel, 0.03, 0.002);
+      const duration = Math.max(1, sTurn.duration, sTilt.duration);
+      view.animate(duration, t => {
+        if (t === 1) {
+          turn = 0;
+          turnVel = 0;
+          tilt = 0;
+          tiltVel = 0;
+        } else {
+          const ms = t * duration;
+          turn = sTurn.position(ms);
+          turnVel = sTurn.velocity(ms);
+          tilt = sTilt.position(ms);
+          tiltVel = sTilt.velocity(ms);
+        }
+        position();
+      }, 'rotate');
+    },
+    rotate(degrees?: number, _velocityDegPerMs?: number) {
       if (degrees != null) {
         turn = degrees;
         turnVel = 0;
@@ -417,18 +488,49 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
         }, 'rotate');
         return;
       }
-      const spring = solveSpring(0.34, 0.88, turn, velocityDegPerMs ?? turnVel, 0.03, 0.002);
-      view.animate(spring.duration, t => {
+      const sTurn = solveSpring(0.36, 1, turn, turnVel, 0.03, 0.002);
+      const sTilt = solveSpring(0.36, 1, tilt, tiltVel, 0.03, 0.002);
+      const duration = Math.max(1, sTurn.duration, sTilt.duration);
+      view.animate(duration, t => {
         if (t === 1) {
           turn = 0;
           turnVel = 0;
+          tilt = 0;
+          tiltVel = 0;
         } else {
-          const ms = t * spring.duration;
-          turn = spring.position(ms);
-          turnVel = spring.velocity(ms);
+          const ms = t * duration;
+          turn = sTurn.position(ms);
+          turnVel = sTurn.velocity(ms);
+          tilt = sTilt.position(ms);
+          tiltVel = sTilt.velocity(ms);
         }
         position();
       }, 'rotate');
+    },
+    transitionIn() {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const startZoom = 0.93, startTurn = 6;
+      const sZoom = solveSpring(0.34, 1, startZoom - 1, 0, 0.001, 0.0005);
+      const sTurn = solveSpring(0.34, 1, startTurn, 0, 0.03, 0.002);
+      const duration = Math.max(1, sZoom.duration, sTurn.duration);
+      zoom = startZoom;
+      turn = startTurn;
+      position();
+      view.animate(duration, t => {
+        if (t === 1) {
+          zoom = 1;
+          zoomVel = 0;
+          turn = 0;
+          turnVel = 0;
+        } else {
+          const ms = t * duration;
+          zoom = 1 + sZoom.position(ms);
+          zoomVel = sZoom.velocity(ms);
+          turn = sTurn.position(ms);
+          turnVel = sTurn.velocity(ms);
+        }
+        position();
+      }, 'enter');
     },
     enter(rect: DOMRect, done: () => void, onReveal?: () => void) {
       origin = rect;
