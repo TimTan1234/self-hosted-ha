@@ -62,7 +62,7 @@ devices:
     protect_power: true
   gaming_room.fan:
     entity: fan.dmaker_sg_468426778_1c_s_2_fan
-    room: gaming_room
+    room: bedroom_pooyee  # the fans changed rooms; aliases keep their old prefix
     type: fan
     favorite: true
   gaming_room.purifier:
@@ -125,7 +125,7 @@ devices:
     favorite: true
   bedroom_yinuo.fan:
     entity: fan.dmaker_cn_732701871_p45_s_2_fan
-    room: bedroom_yinuo
+    room: gaming_room
     type: fan
 
   # ---------------------------------------------------------------- Poo Yee 卧室
@@ -135,7 +135,7 @@ devices:
     type: light
   bedroom_pooyee.fan:
     entity: fan.xiaomi_cn_740364524_p51_s_2_fan
-    room: bedroom_pooyee
+    room: bedroom_yinuo
     type: fan
 
   # ---------------------------------------------------------------- 其他（HA 中未分配区域，确认后可改 room）

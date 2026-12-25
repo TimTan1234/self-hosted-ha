@@ -15,7 +15,7 @@
 
 ![卡片视图，墙屏](FRONTEND_V2_PLAN.assets/target-cards-kiosk.webp)
 
-还有两件事没有完成：墙上平板的真实帧率（这台电脑的两块显卡都是每秒 60 帧，见 M4 验收结果）、BYD M6 的车模（没有找到免费可用的，见第 6.2 节）。
+还有一件事没有完成：墙上平板的真实帧率（这台电脑的两块显卡都是每秒 60 帧，见 M4 验收结果）。BYD M6 的车模已在 2026-12-25 换好（文件由你提供，见第 6.2 节）。
 
 ## 2. 现状痛点
 
@@ -168,6 +168,8 @@
 | 触控 | 手机至少 44×44 px，墙屏至少 52×52 px |
 
 中文继续用系统字体。大数字随包带一份只含数字和单位的 Inter 子集（开源许可，不超过 12 KB），保证每台设备的细体数字一致。目标图里的数字用的是思源黑体，字形会略有不同。图标统一用已安装的 `@mdi/js`。
+
+App 图标是夜里亮着一盏灯的 3D 房间，用 `node scripts/icon.mjs` 生成，不手工改 PNG。
 
 ### 3.4 动效
 
@@ -353,7 +355,7 @@
 | 绿植与摆件 | Poly Haven，522 个模型 | CC0 |
 | 默认车型 | Sketchfab 上 ziedarchi 的七座 MPV 模型，按 M6 的长度拉长，去掉车标和车牌，深蓝色 | CC BY 4.0，已署名 |
 | 备用车型 | Khronos CarConcept，长 4.36 m，只用来验证换车不改代码 | CC BY 4.0，商标需移除，材质全部重做 |
-| 你的车型 BYD M6 | 只找到一个：RenderHub 上 impulse99 的“2024 BYD M6 EV”，85 美元，含内饰 | 付费的扩展使用许可，带知识产权限制，不能放进公开仓库 |
+| 你的车型 BYD M6 | 你在 2026-12-25 提供的 Sketchfab 模型“2024 BYD M6”，作者 Ddiaz Design。转换后 146,562 个三角面、1.71 MB，充电口在车上圆盖的中心 | CC BY-NC-SA 4.0，只在自家使用，不放进公开仓库。原件和步骤在 `.dev-ha/garage/m6/` |
 | 空调、窗帘、电视、灯带、电脑 | 公开库里没有合适的，用脚本建模，带 8–15 mm 倒角和布料褶皱 | 自有 |
 | 3D 引擎 | three.js 0.188.0 | MIT |
 
@@ -626,9 +628,10 @@ M2 只有一辆车，画面最集中，同时用来检验执行代理的 3D 水�
 
 | 事项 | 决定 | 还需要什么 |
 |---|---|---|
-| 真实房间 | 先做游戏室，你提供照片。灯带绕在电脑桌上，壁灯接在 MOES 1 上（2026-12-24） | 四个房间都已做好，尺寸已核对。还需要第二间卧室在 Home Assistant 里的设备（没有设备的房间不显示），客厅净化器的真实位置（现在是占位），要不要把饭厅也做进去 |
-| 重复的灯泡 | 留 `bedroom_yinuo.light`（2026-12-24） | 已从 `config.home/devices.yaml` 和 `scenes.yaml` 删掉 `bedroom_yinuo.colour_light`。中枢只在第一次启动时读取 `scenes.yaml`，所以已保存的“全部关闭”和“睡觉”要在场景页手工删掉这盏灯 |
-| 车型 | BYD M6，右后方充电 | 先用外形接近的深蓝色 MPV。以后买第 6.2 节的付费车模或提供 `.glb`，换文件即可 |
+| 真实房间 | 先做游戏室，你提供照片。灯带绕在电脑桌上，不接 MOES 1；壁灯接在 MOES 1 上（2026-12-25） | 四个房间都已做好，尺寸已核对。第二间卧室还没有设备，所以先不显示。还需要客厅净化器的真实位置（现在是占位），要不要把饭厅也做进去 |
+| 重复的灯泡 | 留 `bedroom_yinuo.light`（2026-12-24） | 已从 `config.home/devices.yaml` 和 `scenes.yaml` 删掉 `bedroom_yinuo.colour_light`。中枢只在第一次启动时读取 `scenes.yaml`，所以已保存的“全部关闭”和“睡觉”要另外改，见下一行 |
+| 场景里的风扇 | 由我判断（2026-12-25） | “全部关闭”“游戏模式”“离开游戏室”改用现在放在游戏室的塔扇 `bedroom_yinuo.fan`。卧室的风扇不放进“全部关闭”，免得夜里停掉别人的风扇。`config.home/` 已改；中枢里已保存的场景用本机的 `.dev-ha/scenes/fix-scenes` 改，灯泡也一起处理 |
+| 车型 | BYD M6，右后方充电，车模由你提供（2026-12-25） | 本机的 `frontend/src/assets/models/local/car.bin` 已是 M6，部署时要另外复制。公开仓库里仍是外形接近的深蓝色 MPV |
 | 墙上平板 | HUAWEI MatePad 11.5 | “设置 › 关于平板电脑”里的型号代码和系统版本，以及用哪个浏览器打开面板 |
 | 房间名 | 换成中文（2026-12-24） | 已改 `config.home/devices.yaml`：客厅、游戏室、两间卧室、阳台。部署并重启中枢后生效。两间卧室的中文名字等你补充 |
 | 房间尺寸 | 在四个房间各放一张 A4 纸拍照（2026-12-24） | 测量误差约 2%。游戏室的模型大 3% 到 4%，客厅在误差之内，画面上看不出来，所以没有重做。两间卧室按测量值重做，误差在 3% 以内。具体数字是你家的私人数据，放在本机的 `.dev-ha/rooms/SIZES.md` |
@@ -665,4 +668,4 @@ M2 只有一辆车，画面最集中，同时用来检验执行代理的 3D 水�
 - 华为浏览器内核版本：<https://developer.huawei.com/consumer/en/doc/harmonyos-guides/web-default-useragent>
 - HUAWEI MatePad 11.5 屏幕：<https://m.gsmarena.com/_matepad_11_5-12420.php>、<https://consumer.huawei.com/en/tablets/matepad-11-5-2025>
 - BYD M6 尺寸：<https://www.auto-data.net/en/byd-m6-2024-55.4-kwh-163hp-electric-52580>
-- BYD M6 车模：<https://www.renderhub.com/impulse99/byd-m6-ev>
+- BYD M6 车模：<https://sketchfab.com/3d-models/2024-byd-m6-f388872a6cf744c4a75607b003fd7fcb>

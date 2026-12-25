@@ -569,7 +569,7 @@ auto_status: null | {last_fired, last_result: "ok"|"error", last_error}   // 仅
 
 ### 13.12 壁挂终端 v2：模块化布局 + 壁纸屏保（2026-12-03 新增，用户已确认方向）
 > 版式已由 `FRONTEND_V2_PLAN.md` 第 3、4 节替换（2026-12-23）。本节的功能、接口和数据规则继续有效。
-设计预览（已确认）：`frontend/wireframes/kiosk-v2-preview.html`（`#edit` / `#wall` / `#night`）与同目录 `kiosk-v2-{day,edit,wallpaper,night}.png`。实现按 DESIGN.md 的 token，不照抄预览里的内联值；预览中的山景只是壁纸占位。完整接口见 `backend/README.md` 的 kiosk 段落。
+设计预览（已确认）：`frontend/wireframes/kiosk-v2-preview.html`（`#edit` / `#wall` / `#night`）。实现按 DESIGN.md 的 token，不照抄预览里的内联值；预览中的山景只是壁纸占位。完整接口见 `backend/README.md` 的 kiosk 段落。
 
 **布局（横屏平板，`?kiosk=1&room=<id>`）**
 - 左 40%：房间名 + “编辑”按钮；日期；大号时钟；读数（`readings`，最多 6 个，数值 + 单位 + 标签；PM2.5 按等级着色；二元传感器显示“有人/无人”“开/关”等）；下一个相关定时（从 `GET /api/schedules` 取：目标是本布局场景或本布局设备、已启用、`next_run` 最早的一条，显示“HH:MM 自动运行「名称」”）；底部场景大按钮（`scenes`）+ 固定的“本房间全关”（关闭本布局 `tiles` 里所有开着的设备）。

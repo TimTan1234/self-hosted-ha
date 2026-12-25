@@ -1,8 +1,10 @@
 # 家庭大屏 UI 审查与升级计划
 
+> 本文记录 2026-12-22 以前的旧界面。旧截图和桌面验收图册已从仓库删除，下面的链接指向当时的提交 f583f75。新界面见 `FRONTEND_V2_PLAN.md`，新截图在 `screenshots/`。
+
 建议先修正批量控制反馈，再用游戏室试点。保留 Vue 3、Pinia、ui-sdk、现有路由和设备通信层。大屏以 1280×800 为基准，兼顾 1920×1080。窄屏保留独立详情页。
 
-[互动样稿](wireframes/room-review.html) · [截图](wireframes/room-review.png) · [旧版首页参考](screenshots/home-1280-dark.png) · [旧版墙屏参考](screenshots/kiosk-v2-control-1280-light.png)
+[互动样稿](wireframes/room-review.html) · [截图](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/wireframes/room-review.png) · [旧版首页参考](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/home-1280-dark.png) · [旧版墙屏参考](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/kiosk-v2-control-1280-light.png)
 
 依据为仓库截图、当前源码与 config.home 的静态配置。旧截图中的空调、窗帘等是演示内容，不能代表当前部署。样稿用断网 Chromium 渲染，读数与设备状态均为模拟，导航仅示意。初审后已在模拟环境运行升级版应用。未连接真实 HA 或验证实机延迟。
 
@@ -10,8 +12,8 @@
 
 | 375 × 812 | 首页 | 房间 | 环境与能源 |
 | --- | --- | --- | --- |
-| 浅色 | [首页](screenshots/mobile/home-light.png) | [房间](screenshots/mobile/gaming_room-light.png) | [环境](screenshots/mobile/insights-light.png) |
-| 深色 | [首页](screenshots/mobile/home-dark.png) | [房间](screenshots/mobile/gaming_room-dark.png) | [环境](screenshots/mobile/insights-dark.png) |
+| 浅色 | [首页](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/mobile/home-light.png) | [房间](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/mobile/gaming_room-light.png) | [环境](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/mobile/insights-light.png) |
+| 深色 | [首页](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/mobile/home-dark.png) | [房间](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/mobile/gaming_room-dark.png) | [环境](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/mobile/insights-dark.png) |
 
 首页将温湿度来源与指标分行，房间页自动滚动到当前标签，离线提示换行。环境页使用双列读数和独立的时间范围控件。底栏保留七个入口，助手缩成图标。
 
@@ -19,7 +21,7 @@
 
 ## 第十二轮实现记录
 
-[桌面验收图册](wireframes/release.html) · [夜间登录预览](screenshots/release/login-dark-1280.png) · [发布与回退](release/README.md)
+[桌面验收图册](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/wireframes/release.html) · [夜间登录预览](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/release/login-dark-1280.png) · [发布与回退](release/README.md)
 
 **桌面设计框架**　以家庭成员每天反复使用的固定屏幕为主。侧栏宽 220px，常规内容最大宽度 1120px，洞察页放宽到 1440px。页面标题 28px，首页问候语按屏幕使用 32px 或 38px。读数用等宽数字减少跳动，墙屏主要触控目标至少 52px。
 
@@ -33,7 +35,7 @@
 
 ## 第十一轮实现记录
 
-[交互式验收报告](wireframes/stability.html) · [报告截图](screenshots/stability.png) · [复测方法](soak/README.md)
+[交互式验收报告](wireframes/stability.html) · [报告截图](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/stability.png) · [复测方法](soak/README.md)
 
 在本地 Chromium 运行前端生产构建，连接内存数据库与模拟中枢。每轮访问七个侧栏页面，再打开并关闭一次设备抽屉，同时保留一个空闲的墙屏窗口。两次运行各自启动，均未使用实际家庭设备。
 
@@ -55,7 +57,7 @@
 
 ## 第十轮实现记录
 
-[桌面导航与家庭动态](screenshots/shell-activity.png) · [慢请求加载状态](screenshots/shell-loading.png)
+[桌面导航与家庭动态](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/shell-activity.png) · [慢请求加载状态](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/shell-loading.png)
 
 - 侧栏分为家庭与管理两组，当前页面有色条和底色。低高度窗口可单独滚动导航。打开设备抽屉时收起悬浮助手入口，返回时保留原页面。
 - 超过 180 毫秒的页面切换显示顶部进度条。新页面打开时淡入，键盘从导航进入时焦点转到主内容。开启减少动态效果后省略淡入和加载动画。被取消的切换不会改写当前标题或终止语音会话。
@@ -66,7 +68,7 @@
 
 ## 第九轮实现记录
 
-[环境与能源 · 夜间 1280×800](screenshots/insights-night.png) · [环境与能源 · 日间 1920×1080](screenshots/insights-day.png)
+[环境与能源 · 夜间 1280×800](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/insights-night.png) · [环境与能源 · 日间 1920×1080](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/insights-day.png)
 
 从侧栏进入「环境与能源」，路由为 `/insights`。页面分为房间环境、单个传感器的历史趋势、设备用电、车辆与充电四个区域。日夜插画跟随系统已有的昼夜设置，山景仅作装饰。
 
@@ -79,7 +81,7 @@
 
 ## 第八轮实现记录
 
-[灯带调色](screenshots/detail-palette.png) · [风扇控制](screenshots/detail-breeze.png) · [空气与滤芯](screenshots/detail-air.png) · [照明功率](screenshots/detail-power.png)
+[灯带调色](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/detail-palette.png) · [风扇控制](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/detail-breeze.png) · [空气与滤芯](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/detail-air.png) · [照明功率](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/detail-power.png)
 
 - 灯光、风扇和净化器共用深蓝主控区。标题栏播报同步状态。自定义颜色在本地预览，预览期间切换色板也不会触发设备。确认才发送一次，取消、离线或换灯清除草稿。平时点预设色仍会直接应用。
 - 六档以内保留逐档按钮，更多档位提供四个按设备步长取整的快捷值。风速未上报时显示横线并隐藏微调。净化器按同房间的 PM2.5 和 purifier_filter 传感器显示读数，离线隐藏旧值。若将来同房间有多台净化器，需为滤芯增加明确的设备关联。
@@ -89,7 +91,7 @@
 
 ## 第七轮实现记录
 
-[全屋夜间 1280×800](screenshots/home-family-night.png) · [全屋日间 1920×1080](screenshots/home-family-day.png) · [客厅筛选](screenshots/home-living-focus.png) · [全屋灯光清单](screenshots/home-light-list.png)
+[全屋夜间 1280×800](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/home-family-night.png) · [全屋日间 1920×1080](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/home-family-day.png) · [客厅筛选](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/home-living-focus.png) · [全屋灯光清单](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/home-light-list.png)
 
 - 首页保留左侧常用设备、右侧房间概览和收藏顺序。桌面设备卡在图标和电源键之间显示灯具、风扇与净化器模型。模型不接收点击。客厅、游戏室和两间卧室的卡片与详情页共用插画，灯光、气流和扇叶以已确认状态为准。其他房间使用文字摘要。
 - 在“全部”下，首页标出温湿度数据的来源房间。点击读数可打开对应设备。切换房间后，概览、设备列表和本地场景同步切换，无本地传感器时不借用其他房间的读数。通过“进入房间”可以打开完整的房间页。
@@ -99,7 +101,7 @@
 
 ## 第六轮实现记录
 
-[游戏室](screenshots/family-studio.png) · [客厅](screenshots/family-living.png) · [带彩灯的卧室](screenshots/family-bedroom.png) · [另一间卧室](screenshots/family-second-bedroom.png)
+[游戏室](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/family-studio.png) · [客厅](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/family-living.png) · [带彩灯的卧室](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/family-bedroom.png) · [另一间卧室](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/family-second-bedroom.png)
 
 - 空间视图按房间用途安排主画面。游戏室采用深蓝色工作台，客厅采用青绿色客厅窗景，两间卧室使用暖紫色背景和不同的床品配色。窗景根据页面夜间设置变化，属于示意插画，房间内物品的位置和室外景色不代表真实住宅。可切回简洁视图。
 - 游戏室把常用设备、房间照明、其他设备和读数分组。温度、湿度与 PM2.5 可点击查看详情。桌沿灯带与屏幕灯分别响应设备回报，灯带颜色同时体现在机箱装饰和卡片亮度条。机箱灯效不表示电脑电源状态。
@@ -111,7 +113,7 @@
 
 ## 第五轮实现记录
 
-[游戏室墙屏同步中](screenshots/wall-sync.png) · [同一布局恢复后](screenshots/wall-restored.png)
+[游戏室墙屏同步中](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/wall-sync.png) · [同一布局恢复后](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/wall-restored.png)
 
 - 桌面和墙屏分别提示中枢离线、重连和同步。显示上次接收状态的本机时间，断开时可立即重连。状态未确认时隐藏墙屏旧读数，设备显示“待确认”。同步提示放在墙屏左侧插画位置，减少设备按钮移动。
 - 从建立连接开始，12 秒内没有完整快照会自动重试。网页隐藏至少 30 秒后返回会重新获取快照，短暂切换只做心跳检查。以上为本轮选取的默认值。网络中断时取消未完成的本地请求跟踪，不自动重发。中枢仍有可能已经执行，应以重新同步后的读数为准。
@@ -122,7 +124,7 @@
 
 ## 第四轮实现记录
 
-[自动化中心](screenshots/automation-center.png) · [异常规则 1920×1080](screenshots/rule-issues.png) · [设置中心](screenshots/settings-center.png) · [AI 管家](screenshots/assistant-start.png)
+[自动化中心](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/automation-center.png) · [异常规则 1920×1080](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/rule-issues.png) · [设置中心](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/settings-center.png) · [AI 管家](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/assistant-start.png)
 
 - 自动化保留独立导航，方便家人直接调整每周定时。概览从已启用定时中选出最近的未来执行时间，按浏览器时区显示。时间来自中枢，页面每 15 秒排除已过期的值，切回页面时重新获取。没有有效时间时显示等待更新或无启用定时。
 - 自动规则可以按名称、标识和触发条件搜索。加载失败的规则单独计入“需关注”，最近一次执行失败的规则也会出现在这里。启用状态与执行结果可以同时成立。筛选仅作用于列表，保留手动运行确认。
@@ -134,7 +136,7 @@
 
 ## 第三轮实现记录
 
-[白天首页](screenshots/overview-day.png) · [夜间首页](screenshots/overview-night.png) · [场景范围与结果](screenshots/scene-scope.png) · [夜间墙屏](screenshots/wall-night.png) · [设备模型](screenshots/device-models.png)
+[白天首页](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/overview-day.png) · [夜间首页](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/overview-night.png) · [场景范围与结果](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/scene-scope.png) · [夜间墙屏](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/wall-night.png) · [设备模型](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/device-models.png)
 
 - 首页顶部将日期、时间、读数来源和全屋灯光放在一起。建筑插画随柔光时段变化，有已知开灯状态时窗户发亮。插画仅作整体提示，具体房间和灯数以文字为准。离线列表可以打开对应设备，管理员的设备发现入口移到页面下方。
 - 场景页展开动作可按房间查看设备名称、动作和不可用数量。设备数量按别名去重，操作数量按场景动作计算。手动执行结果只保留在当前会话，重试时清除该场景的上次提示。结果来自服务端的指令回执，实际开关状态仍以设备回报为准。
@@ -145,7 +147,7 @@
 
 ## 第二轮实现记录
 
-[客厅墙屏](screenshots/wall-control.png) · [灯光详情抽屉](screenshots/light-drawer.png)
+[客厅墙屏](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/wall-control.png) · [灯光详情抽屉](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/light-drawer.png)
 
 - 视口宽度达到 960px 时，从首页、房间或墙屏打开设备，原页面留在抽屉下方。可点击返回、遮罩或按 Esc 退出。直接打开或刷新设备链接显示独立详情页。布局按打开时的宽度决定。
 - 墙屏左侧展示房间、时间、设备摘要和场景，右侧保留设备控制。调节图标可直接打开详情，原长按操作仍可用。自定义布局可继续包含其他房间的场景，会标出影响范围并要求确认。
@@ -155,7 +157,7 @@
 
 ## 第一轮实现记录
 
-[游戏室深色界面](screenshots/gaming-night.png) · [客厅浅色界面](screenshots/living-day.png) · [首页](screenshots/overview-day.png) · [跨房间确认](screenshots/scene-confirm.png)
+[游戏室深色界面](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/gaming-night.png) · [客厅浅色界面](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/living-day.png) · [首页](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/overview-day.png) · [跨房间确认](https://github.com/TimTan1234/self-hosted-ha/blob/f583f75/frontend/screenshots/scene-confirm.png)
 
 以上四张来自 Vue 应用的 Chromium 截图。游戏室使用精简的 WebSocket 模拟数据，其余使用项目 FakeHA。图中设备数量、读数和名称仅用于验证。
 
