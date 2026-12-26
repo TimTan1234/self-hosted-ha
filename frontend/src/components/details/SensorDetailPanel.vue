@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue';
-import { readingNumber } from '@/utils/insights';
+import { readingKind } from '@/utils/insights';
+import { isPm25Device, readingNumber, sensorPrecision, sensorValue } from '@/utils/sensorValues';
 import DetailValue from './DetailValue.vue';
 import type { BinarySensorDevice, SensorDevice } from '@/api/types';
 import { useRelativeTime } from '@/composables/useRelativeTime';
@@ -17,25 +18,26 @@ const props = defineProps<{
 
 const relTime = useRelativeTime(() => props.device.last_changed);
 
-const precision = computed(() => {
-  const p = props.device.options?.precision;
-  return typeof p === 'number' && Number.isInteger(p) && p >= 0 ? p : undefined;
-});
+const precision = computed(() => sensorPrecision(props.device));
+const current = computed(() => props.device.type === 'sensor' ? sensorValue(props.device) : null);
 
 const sample = ref<{ value: string; time: string } | null>(null);
 const reading = computed(() => {
   const d = props.device;
   if (d.type === 'binary_sensor') return formatBinarySensorState(d);
   if (sample.value) return sample.value.value;
-  return d.value != null && String(d.value).trim() && Number.isFinite(Number(d.value))
-    ? readingNumber(Number(d.value), precision.value, d.unit)
+  const value = current.value;
+  if (value == null) return '—';
+  return typeof value === 'number'
+    ? readingNumber(value, precision.value, d.unit?.trim())
     : formatSensorValue({ ...d, unit: null });
 });
 const numeric = computed(() => Number.isFinite(Number(reading.value)));
 const hasHistory = computed(() => {
   const d = props.device;
-  return d.type === 'sensor' && (d.options?.history ?? (numeric.value ||
-    ['power', 'energy'].includes(d.device_class ?? '') || ['W', 'kW', 'Wh', 'kWh'].includes(d.unit ?? '')));
+  if (d.type !== 'sensor') return false;
+  const kind = readingKind(d);
+  return d.options?.history ?? (numeric.value || (kind != null && kind !== 'status'));
 });
 const unit = computed(() => {
   if (!numeric.value || props.device.type !== 'sensor') return '';
@@ -49,6 +51,7 @@ const unit = computed(() => {
       {{ device.type === 'binary_sensor' ? relTime : sample?.time }}
     </DetailValue>
     <SensorHistoryChart v-if="device.type === 'sensor' && hasHistory"
-      detail :disabled="offline" :alias="device.alias" :unit="device.unit" :precision="precision" @sample="sample = $event" />
+      detail :disabled="offline" :offline="current == null" :alias="device.alias" :unit="device.unit?.trim()" :precision="precision"
+      :min-valid-value="isPm25Device(device) ? 0 : undefined" @sample="sample = $event" />
   </div>
 </template>

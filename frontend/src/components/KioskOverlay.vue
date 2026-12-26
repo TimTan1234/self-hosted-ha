@@ -5,7 +5,7 @@ export const KIOSK_IDLE_MS = 60_000;
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { clockPosition } from "@/utils/preferences";
-import type { ClimateDevice, Device, SensorDevice, WallpaperItem } from '@/api/types';
+import type { WallpaperItem } from '@/api/types';
 import WakeIndicator from './assistant/WakeIndicator.vue';
 import { useWakeLock } from '@/composables/useWakeLock';
 import { useAssistantStore } from '@/stores/assistant';
@@ -14,7 +14,7 @@ import { useDevicesStore } from '@/stores/devices';
 import { useKioskStore } from '@/stores/kiosk';
 import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
-import { formatSensorValue } from '@/utils/deviceMeta';
+import { environmentSummary } from '@/utils/roomMetrics';
 
 const props = defineProps<{
   idleMs?: number;
@@ -122,8 +122,6 @@ const dateText = computed(() => {
   return `${md} ${wd}`;
 });
 
-const allDevices = computed(() => Object.values(devicesStore.byAlias));
-
 const targetRoom = computed(() => {
   if (ui.kioskRoom) {
     const found = roomsStore.roomById(ui.kioskRoom);
@@ -132,42 +130,11 @@ const targetRoom = computed(() => {
   return roomsStore.rooms.find((r) => !r.name.includes('室外')) ?? roomsStore.rooms[0] ?? null;
 });
 
-function pickSensor(
-  devices: Device[],
-  cls: 'temperature' | 'humidity',
-): SensorDevice | null {
-  return (
-    (devices.find(
-      (d) =>
-        d.type === 'sensor' &&
-        (d as SensorDevice).device_class === cls &&
-        (d as SensorDevice).value !== null,
-    ) as SensorDevice | undefined) ?? null
-  );
-}
-
 const indoorEnv = computed(() => {
   const room = targetRoom.value;
-  const roomDevices = allDevices.value.filter(d => d.room === room?.id);
-  const tempSensor = pickSensor(roomDevices, "temperature");
-  const humiditySensor = pickSensor(roomDevices, "humidity");
-  const climate = roomDevices.find((d) => d.type === 'climate') as ClimateDevice | undefined;
-
-  const tempValue =
-    tempSensor && tempSensor.value !== null
-      ? formatSensorValue(tempSensor)
-      : climate && typeof climate.current_temp === 'number' && Number.isFinite(climate.current_temp)
-        ? `${climate.current_temp}°C`
-        : null;
-
-  const humidityValue =
-    humiditySensor && humiditySensor.value !== null ? formatSensorValue(humiditySensor) : null;
-
-  return {
-    label: room ? room.name : '室内',
-    tempText: tempValue,
-    humidityText: humidityValue,
-  };
+  const roomDevices = Object.values(devicesStore.byAlias).filter(d =>
+    d.room === room?.id && !devicesStore.isDeviceOffline(d.alias) && !d.pending && !devicesStore.isDevicePending(d.alias));
+  return { label: room?.name ?? '室内', ...environmentSummary(roomDevices) };
 });
 
 function clearIdleTimer(): void {

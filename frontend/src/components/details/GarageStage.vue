@@ -40,7 +40,7 @@ const roomDevices = computed(() => Object.values(devices.byAlias).filter(d => d.
 const roomSource = computed(() => supported.value ? roomLayout(roomId.value, roomDevices.value) : undefined);
 const showRoom = computed(() => spatial.value && !!roomSource.value && !roomFailed.value && ui.garage3dMode === 'room');
 const sceneModes: { value: Garage3dMode; label: string; short: string; icon: string }[] = [
-  { value: 'car', label: '车辆模型', short: '车模', icon: mdiCarElectricOutline },
+  { value: 'car', label: '车模，仅显示车辆模型', short: '车模', icon: mdiCarElectricOutline },
   { value: 'room', label: '车库建筑', short: '车库', icon: mdiGarage },
 ];
 defineExpose({ spatial });

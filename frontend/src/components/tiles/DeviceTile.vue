@@ -46,6 +46,12 @@ const { draft, adjustable, down, touchEnd, consumeClick } = useTileDrag(device, 
 defineExpose({ draft });
 const level = computed(() => offline.value ? null : draft.value ?? tileLevel(device.value));
 const value = computed(() => offline.value ? '' : tileValue(device.value, level.value));
+const readingUnit = computed(() => {
+  const d = device.value;
+  if (!('value' in d) || !d.unit) return '';
+  const unit = d.unit.trim().replace('°C', '°');
+  return value.value.endsWith(unit) ? unit : '';
+});
 const fault = computed(() => !offline.value && 'faults' in device.value &&
   (device.value.faults.length > 0 || device.value.status?.includes('fault')));
 const active = computed(() => !offline.value && (draft.value != null ? draft.value > 0 :
@@ -94,7 +100,7 @@ const command = computed(() => {
 });
 const room = computed(() => props.context === 'home' ? rooms.roomById(device.value.room)?.name ?? '未分配' : '');
 const status = computed(() => offline.value ? (unknown.value ? '状态未知' : '设备离线') :
-  tileStatus(device.value, active.value, value.value));
+  tileStatus(device.value, active.value, value.value) || (device.value.type === 'sensor' ? '没有读数' : ''));
 const label = computed(() => [
   !props.showRoom && room.value, props.showRoom ? device.value.name + ' ' + room.value : device.value.name,
   status.value, !command.value && '只读',
@@ -123,8 +129,11 @@ function toggle() {
       <span class="tile-value-ghost">{{ value }}</span>
       <span :class="layer === 1 ? 'tile-name' : 'fill-name'">{{ device.name }}<span v-if="showRoom" class="tile-room">{{ ' ' + room }}</span></span>
     </div>
-    <div v-if="value" aria-hidden="true" class="tile-readout">
-      <span class="tile-value-pill"><span class="tile-value">{{ value }}</span></span>
+    <div v-if="value || (device.type === 'sensor' && !offline)" aria-hidden="true" class="tile-readout">
+      <span class="tile-value-pill">
+        <span v-if="readingUnit" class="tile-value measurement">{{ value.slice(0, -readingUnit.length).trimEnd() }}<small>{{ readingUnit }}</small></span>
+        <span v-else class="tile-value">{{ value || '—' }}</span>
+      </span>
     </div>
     <button v-if="command" class="tile-icon tile-power-btn" :aria-pressed="!!active"
       :aria-label="command.label + device.name + (room ? '，' + room : '')"
@@ -165,6 +174,16 @@ function toggle() {
 .tile-value-ghost { visibility: hidden; overflow: hidden; text-overflow: ellipsis; }
 .tile-value-pill { display: inline-flex; align-items: center; }
 .tile-value { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tile[data-type="sensor"]:not(.wide) .tile-readout {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
+.tile[data-type="sensor"]:not(.wide) .tile-value-pill {
+  max-width: calc(100% - var(--glyph) - 8px);
+  font-size: clamp(1rem, 15cqi, var(--tile-value));
+}
+.measurement { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px; }
+.measurement small { font-size: max(.875rem, .8em); }
 .tile[data-level] .tile-value-pill {
   padding: 5px 9px; border-radius: var(--radius-pill);
   background: var(--tile-pill-bg); color: var(--tile-pill-ink);

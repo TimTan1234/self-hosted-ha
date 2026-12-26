@@ -40,18 +40,21 @@ if (location.pathname !== '/login') void import('@/components/AppShell.vue').cat
 app.mount('#app');
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  const schedulePwa = () => {
-    setTimeout(() => {
-      void import('virtual:pwa-register').then(({ registerSW }) => {
-        const updateSW = registerSW({
-          immediate: true,
-          onNeedRefresh() {
-            ui.setPwaUpdate(true, () => updateSW(true));
-          },
-        });
+  const retryWhenOnline = () => window.addEventListener('online', registerPwa, { once: true });
+  function registerPwa() {
+    // The connection can drop during the startup delay or while either script loads.
+    if (!navigator.onLine) return retryWhenOnline();
+    void import('virtual:pwa-register').then(({ registerSW }) => {
+      const updateSW = registerSW({
+        immediate: true,
+        onRegisterError: retryWhenOnline,
+        onNeedRefresh() {
+          ui.setPwaUpdate(true, () => updateSW(true));
+        },
       });
-    }, 2500);
-  };
+    }, retryWhenOnline);
+  }
+  const schedulePwa = () => setTimeout(registerPwa, 2500);
   if (document.readyState === 'complete') {
     schedulePwa();
   } else {

@@ -37,7 +37,10 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/insights',
     name: 'insights',
-    props: route => ({ sensor: typeof route.query.sensor === 'string' ? route.query.sensor : undefined }),
+    props: route => ({
+      sensor: typeof route.query.sensor === 'string' ? route.query.sensor : undefined,
+      hours: route.query.hours === '1' || route.query.hours === '6' ? Number(route.query.hours) : 24,
+    }),
     component: () => import('@/views/InsightsView.vue'),
     meta: { nav: 'insights', title: '环境与能源 · 家' },
   },
@@ -93,6 +96,7 @@ export const router = createRouter({
     if (savedPosition) {
       return savedPosition;
     }
+    if (to.name === 'insights' && from.name === 'insights' && !to.hash) return false;
     if (to.hash) {
       return { el: to.hash };
     }

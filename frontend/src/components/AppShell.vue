@@ -148,8 +148,8 @@ onUnmounted(() => {
   offError();
 });
 
-// Observe the visible page, so opening a drawer leaves focus and scroll restoration to Dialog.
-watch(() => route.value.fullPath, () => {
+// Drawers handle their own focus. Choosing another reading updates the current chart in place.
+watch(() => route.value.name === 'insights' ? route.value.path : route.value.fullPath, () => {
   closeMobileMore();
   entrance?.cancel();
   const el = main.value;
@@ -339,6 +339,7 @@ watch(
     var(--liquid-sheen) padding-box,
     linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
     var(--liquid-rim) border-box;
+  background-color: var(--glass-underlay);
   box-shadow: var(--liquid-shadow);
   -webkit-backdrop-filter: blur(32px) saturate(2.1) brightness(var(--liquid-bright));
   backdrop-filter: blur(32px) saturate(2.1) brightness(var(--liquid-bright));

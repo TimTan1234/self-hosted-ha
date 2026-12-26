@@ -147,7 +147,9 @@ function openDevice(alias: string) {
           <section v-if="readings.length" class="readings glass" aria-label="其他读数">
             <button v-for="{ device, value, offline } in readings" :key="device.alias" :class="{ muted: !value }" @click="openDevice(device.alias)">
               <MdiIcon :path="resolveDeviceIcon(device)" :size="22" />
-              <span>{{ device.name }}</span><span>{{ offline ? '离线' : value || '—' }}</span>
+              <span>{{ device.name }}</span>
+              <span v-if="offline || value">{{ offline ? '离线' : value }}</span>
+              <span v-else role="img" aria-label="没有读数">—</span>
             </button>
           </section>
         </template>
@@ -161,14 +163,20 @@ function openDevice(alias: string) {
 <style scoped>
 header { position: relative; z-index: 1; }
 .views { margin-left: auto; }
-header:has(.views) .room-metrics { flex-wrap: wrap; row-gap: 8px; }
+.room-metrics {
+  flex-wrap: wrap;
+  gap: 0 clamp(10px, 15vw - 38px, 20px);
+  font-size: var(--text-lg);
+}
+.room-metrics:has(> :nth-child(4)) { font-size: clamp(var(--text-base), 5.2vw, var(--text-lg)); }
+.room-metrics button { flex: none; }
 header:has(.views) { display: grid; gap: 8px 12px; grid-template-columns: minmax(0,1fr) auto; align-items: center; }
 .control-header { grid-column: 1 / -1; }
 .views { grid-column: 2; }
 @media (max-width:959px) {
   header.spatial .control-header { grid-column: 1; min-width: 0; }
   header.spatial .views { grid-row: 1; }
-  header.spatial .room-metrics { grid-column: 1 / -1; flex-wrap: nowrap; }
+  header.spatial .room-metrics { grid-column: 1 / -1; }
 }
 button.all-off { min-width: max-content; white-space: nowrap; }
 .scene-chip-run { display: grid; justify-items: center; align-content: start; gap: 8px; font-size: var(--text-sm); font-weight: 500; }
@@ -186,7 +194,6 @@ button.all-off { min-width: max-content; white-space: nowrap; }
 button:not(.detail-round) { background: none; padding: 0; border: 0; min-width: var(--touch-min); }
 .room-metrics button, .readings span:last-child { font-family: var(--font-digits); }
 .room-metrics span { color: var(--color-ink); }
-.room-metrics { font-size: var(--text-lg); gap: clamp(10px, 15vw - 38px, 20px); }
 .readings { border-radius: var(--radius-md); padding-inline: 16px; }
 .readings button { display: flex; gap: 12px; width: 100%; min-height: 52px; align-items: center; text-align: left; overflow-wrap: anywhere; }
 .readings span:last-child { flex: none; white-space: nowrap; margin-left: auto; text-align: right; }

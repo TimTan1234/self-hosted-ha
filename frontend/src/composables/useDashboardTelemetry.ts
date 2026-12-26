@@ -27,6 +27,7 @@ import {
 } from '@/utils/deviceMeta';
 import { garageLabels, garagePair, garageState } from '@/utils/garage';
 import { readingKind, readingNumber, readingRooms } from '@/utils/insights';
+import { numericSensorValue, sensorPrecision } from '@/utils/sensorValues';
 import { matchLayout } from '@/utils/roomLayouts';
 import { householdTime, upcoming } from '@/utils/upcoming';
 
@@ -280,18 +281,6 @@ export function roomFocusMetrics(
     );
   });
   return { occupied, activeCount };
-}
-
-function numericSensorValue(d: Device): number | null {
-  if (d.type !== 'sensor' || !('value' in d) || d.value == null) return null;
-  const raw = String(d.value).trim();
-  if (!raw || !Number.isFinite(Number(raw))) return null;
-  return Number(raw);
-}
-
-function sensorPrecision(d: SensorDevice): number | undefined {
-  const p = d.options?.precision;
-  return typeof p === 'number' && Number.isInteger(p) && p >= 0 ? Math.min(6, p) : undefined;
 }
 
 export interface TelemetryInput {

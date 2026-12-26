@@ -5,6 +5,7 @@ import { defineComponent, ref } from 'vue';
 import type { Device, Room } from '@/api/types';
 import KioskOverlay, { KIOSK_IDLE_MS } from '@/components/KioskOverlay.vue';
 import { useWakeLock } from '@/composables/useWakeLock';
+import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useUiStore } from '@/stores/ui';
@@ -296,6 +297,26 @@ describe('KioskOverlay', () => {
     expect(overlay?.textContent).not.toContain('16.2°C');
     expect(overlay?.textContent).toContain('58%');
 
+    wrapper.unmount();
+  });
+
+  it('removes stale readings while the wall display has no live snapshot', async () => {
+    seedStores();
+    const connection = useConnectionStore();
+    const wrapper = mount(KioskOverlay);
+    await vi.advanceTimersByTimeAsync(KIOSK_IDLE_MS);
+    const overlay = document.body.querySelector('.kiosk-screensaver')!;
+    expect(overlay.textContent).toContain('23.4°C');
+    connection.setWsStatus('disconnected');
+    await flushAsync();
+    expect(overlay.textContent).not.toContain('23.4°C');
+    expect(overlay.textContent).not.toContain('58%');
+    connection.setWsStatus('connected');
+    await flushAsync();
+    expect(overlay.textContent).not.toContain('23.4°C');
+    connection.markLiveSnapshot();
+    await flushAsync();
+    expect(overlay.textContent).toContain('23.4°C');
     wrapper.unmount();
   });
 

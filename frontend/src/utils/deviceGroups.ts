@@ -10,9 +10,8 @@ import type {
   SwitchDevice,
 } from '@/api/types';
 import { formatBinarySensorState, formatEventType, formatSensorValue } from './deviceMeta';
+import { isMissingReading, isPm25Device, sensorValue } from './sensorValues';
 
-
-const UNAVAILABLE_STATES = new Set(['unavailable', 'unknown', 'none', '']);
 const SWITCH_LIKE_DOMAINS = new Set(['switch', 'binary_sensor', 'input_boolean']);
 
 export function isGroupedChild(device: Device, byAlias: Record<string, Device>): boolean {
@@ -34,10 +33,9 @@ function childSummaryPriority(dev: Device): number | null {
   if (!dev.available) return null;
   if (dev.type === 'sensor') {
     const s = dev as SensorDevice;
-    if (s.value === null) return null;
+    if (sensorValue(s) == null) return null;
     const dc = (s.device_class ?? '').toLowerCase();
-    const nameLower = s.name.toLowerCase();
-    if (dc === 'pm25' || nameLower.includes('pm2.5') || nameLower.includes('pm25')) return 0;
+    if (isPm25Device(s)) return 0;
     if (dc === 'temperature') return 1;
     if (dc === 'humidity') return 2;
     return null;
@@ -54,13 +52,7 @@ function childSummaryPriority(dev: Device): number | null {
 function formatChildSummaryChip(dev: Device): string | null {
   if (dev.type === 'sensor') {
     const s = dev as SensorDevice;
-    if (s.value === null) return null;
-    const dc = (s.device_class ?? '').toLowerCase();
-    const nameLower = s.name.toLowerCase();
-    if (dc === 'pm25' || nameLower.includes('pm2.5') || nameLower.includes('pm25')) {
-      const num = typeof s.value === 'number' ? Math.round(s.value) : s.value;
-      return `PM2.5 ${num}`;
-    }
+    if (isPm25Device(s)) return `PM2.5 ${Math.round(Number(s.value))}`;
     return formatSensorValue(s);
   }
   if (dev.type === 'binary_sensor') {
@@ -101,9 +93,10 @@ export function stripDeviceNamePrefix(entityName: string, parentName: string): s
   return rest || trimmedEntity;
 }
 
-export function isUnavailableEntity(entity: Pick<AttachedEntity, 'state'>): boolean {
-  const normalized = (entity.state ?? '').trim().toLowerCase();
-  return UNAVAILABLE_STATES.has(normalized);
+type EntityReading = Pick<AttachedEntity, 'state'> & Partial<Pick<AttachedEntity, 'alias' | 'device_class' | 'name'>>;
+
+export function isUnavailableEntity(entity: EntityReading): boolean {
+  return isMissingReading(entity.state, isPm25Device(entity));
 }
 
 export function isClearFault(name: string, value: unknown) {
@@ -157,7 +150,7 @@ export function formatReadingTime(iso: string) {
 }
 
 export function formatAttachedEntityValue(
-  entity: Pick<AttachedEntity, 'domain' | 'state' | 'unit'>,
+  entity: EntityReading & Pick<AttachedEntity, 'domain' | 'unit'>,
 ): string {
   if (isUnavailableEntity(entity)) return '—';
   const state = entity.state.trim();
@@ -182,8 +175,10 @@ export function formatHubChildValue(device: Device): string {
   if (!device.available) return '—';
   if (device.type === 'sensor') {
     const sensor = device as SensorDevice;
-    if (sensor.value != null && String(sensor.value).trim() && Number.isFinite(Number(sensor.value))) {
-      return formatAttachedEntityValue({ domain: 'sensor', state: String(sensor.value), unit: sensor.unit });
+    const value = sensorValue(sensor);
+    if (value == null) return '—';
+    if (typeof value === 'number') {
+      return formatAttachedEntityValue({ domain: 'sensor', state: String(value), unit: sensor.unit });
     }
     return formatSensorValue(sensor);
   }

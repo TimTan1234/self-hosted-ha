@@ -333,6 +333,10 @@ test.describe('车库舞台', () => {
     await open(page);
     const group = page.getByRole('radiogroup', { name: '车库模型' });
     test.skip((await group.count()) === 0, '本地未安装 garage.bin');
+    for (const option of await group.getByRole('radio').all()) {
+      const text = await option.innerText();
+      expect(await option.getAttribute('aria-label')).toContain(text.trim());
+    }
 
     await page.getByRole('radio', { name: '车库建筑' }).click();
     await expect(page.getByRole('radio', { name: '车库建筑' })).toHaveAttribute('aria-checked', 'true');

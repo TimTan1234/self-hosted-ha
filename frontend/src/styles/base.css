@@ -279,6 +279,10 @@
   -webkit-backdrop-filter: blur(30px) saturate(1.9) brightness(var(--liquid-bright));
   backdrop-filter: blur(30px) saturate(1.9) brightness(var(--liquid-bright));
 }
+/* Some compositors report backdrop-filter support but leave the text behind a panel sharp. */
+.glass-float:where(.sheet, .review-dialog, .mobile-more-menu) {
+  background-color: var(--glass-underlay);
+}
 .glass-liquid {
   border: 1px solid transparent;
   background:

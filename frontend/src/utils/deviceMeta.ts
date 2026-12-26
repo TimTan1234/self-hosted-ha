@@ -1,3 +1,4 @@
+import { readingNumber, sensorPrecision, sensorValue } from './sensorValues';
 import {
   mdiAirPurifier,
   mdiAirPurifierOff,
@@ -383,23 +384,17 @@ export function fanPctToStepIndex(pct: number, speedCount: number): number {
 }
 
 export function formatSensorValue(device: SensorDevice): string {
-  if (device.value === null || device.value === undefined || device.value === '') {
-    return '--';
-  }
+  const value = sensorValue(device);
+  if (value == null) return '--';
   const unit = device.unit ?? '';
-  if (typeof device.value === 'number' && Number.isFinite(device.value)) {
-    const rawPrecision = device.options?.precision;
-    const text =
-      typeof rawPrecision === 'number' && Number.isInteger(rawPrecision) && rawPrecision >= 0
-        ? device.value.toFixed(Math.min(6, rawPrecision))
-        : String(device.value);
+  if (typeof value === 'number') {
+    const text = readingNumber(value, sensorPrecision(device), unit.trim());
     return unit ? `${text}${unit}` : text;
   }
-  const str = String(device.value);
-  if (str.startsWith('charger_') && Object.hasOwn(CHARGER_STATUS_LABELS, str)) {
-    return CHARGER_STATUS_LABELS[str]!;
+  if (value.startsWith('charger_') && Object.hasOwn(CHARGER_STATUS_LABELS, value)) {
+    return CHARGER_STATUS_LABELS[value]!;
   }
-  return unit ? `${str}${unit}` : str;
+  return unit ? `${value}${unit}` : value;
 }
 
 export function formatBinarySensorState(device: BinarySensorDevice): string {

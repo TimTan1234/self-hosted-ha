@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { SensorDevice } from '@/api/types';
 import { defaultReading, readingRooms, readingKind, readValue } from '@/utils/insights';
+import { formatAttachedEntityValue, formatChildSummaryBadges, formatHubChildValue } from '@/utils/deviceGroups';
+import { formatSensorValue } from '@/utils/deviceMeta';
+import { formatKioskReading } from '@/utils/kiosk';
+import { environmentSummary, roomMetrics } from '@/utils/roomMetrics';
 
 function sensor(patch: Partial<SensorDevice>): SensorDevice {
   return {
@@ -11,6 +15,57 @@ function sensor(patch: Partial<SensorDevice>): SensorDevice {
 }
 
 describe('environment and energy sources', () => {
+  it('skips equipment and missing values when picking the ambient reading', () => {
+    const sensors = [
+      sensor({ alias: 'study.cpu_temperature', device_class: 'temperature', value: 67, unit: '°C' }),
+      sensor({ alias: 'study.temperature', device_class: 'temperature', value: 'unavailable', unit: '°C' }),
+      sensor({ alias: 'study.desk', device_class: 'temperature', value: -3.7, unit: '°C' }),
+      sensor({ alias: 'study.humidity', value: '0', unit: '%' }),
+      sensor({ alias: 'study.pm25', value: -1, unit: 'μg/m³' }),
+    ];
+    expect(environmentSummary(sensors)).toMatchObject({ tempText: '-3.7°C', humidityText: '0%' });
+    expect(roomMetrics(sensors, () => true)).toEqual([
+      { alias: 'study.desk', label: '温度', value: '-3.7°C' },
+      { alias: 'study.humidity', label: '湿度', value: '0%' },
+    ]);
+    const rooms = readingRooms(Object.fromEntries(sensors.map(d => [d.alias, d])), () => false);
+    expect(defaultReading(rooms.get('study')!)?.alias).toBe('study.desk');
+    const outdoor = sensor({ alias: 'outdoor.temp', room: 'outdoor', device_class: 'temperature', value: 0, unit: '°C' });
+    expect(environmentSummary([...sensors, outdoor], d => d.room === 'outdoor'))
+      .toMatchObject({ tempText: '0°C', humidityText: undefined });
+  });
+
+  it('omits invalid PM2.5 in device groups, sensors, history and wall readings', () => {
+    const pm = sensor({ alias: 'study.pm25', device_class: 'pm25', parent: 'study.purifier', unit: 'μg/m³' });
+    for (const value of [-1, '-0.1', null, NaN, Infinity, '  Unavailable ', 'unknown', 'None', 'null', '  ']) {
+      const d = { ...pm, value };
+      expect(formatSensorValue(d)).toBe('--');
+      expect(formatHubChildValue(d)).toBe('—');
+      expect(formatAttachedEntityValue({ domain: 'sensor', device_class: 'pm25', state: String(value), unit: pm.unit })).toBe('—');
+      expect(formatChildSummaryBadges('study.purifier', { [d.alias]: d })).toEqual([]);
+      expect(readValue(d, 'pm25', false)).toBe('—');
+      expect(formatKioskReading({ device: d.alias }, d)).toMatchObject({ valueText: '--' });
+    }
+    expect(formatKioskReading({ device: pm.alias }, { ...pm, value: '0' }))
+      .toMatchObject({ valueText: '0', pm25Level: '优' });
+  });
+
+  it('uses consistent energy precision without adding a unit to missing readings', () => {
+    const meter = sensor({ alias: 'study.energy', value: 12345.62, unit: 'kWh' });
+    expect(formatSensorValue(meter)).toBe('12345.6kWh');
+    expect(formatKioskReading({ device: meter.alias }, meter).valueText).toBe('12345.6');
+    expect(readValue(meter, 'energy', false)).toBe('12345.6');
+    expect(formatSensorValue({ ...meter, value: 'unavailable' })).toBe('--');
+  });
+
+  it('formats numeric strings with units while preserving unitless text codes', () => {
+    const code = sensor({ value: '00123' });
+    expect(formatSensorValue(code)).toBe('00123');
+    expect(formatHubChildValue(code)).toBe('00123');
+    expect(formatKioskReading({ device: code.alias }, code).valueText).toBe('00123');
+    expect(formatSensorValue({ ...code, value: '123.456', unit: 'kWh' })).toBe('123.5kWh');
+  });
+
   it('groups meters with sensors, ignores raw attributes and defaults to temperature then history', () => {
     const list = [
       sensor({ alias: 'raw', name: 'Seq-Safe' }),

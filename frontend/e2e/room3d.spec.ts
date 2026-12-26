@@ -117,7 +117,7 @@ test('默认墙屏的其他设备包含第 13 台，定制墙屏只列出已选�
   await expect(marker(page)).toBeVisible();
 });
 
-test('320×480 的读数只占一行，其他设备与场景并排，音箱仍可打开', async ({page}) => {
+test('320×480 默认读数只占一行，放大字体后无截断，其他设备和场景仍可操作', async ({page}) => {
   await setup(page,url,true);
   await page.setViewportSize({width:320,height:480});
   await ready(page);
@@ -133,6 +133,11 @@ test('320×480 的读数只占一行，其他设备与场景并排，音箱仍�
   expect(b.height).toBeGreaterThanOrEqual(44);
   expect(a.y).toBeCloseTo(b.y,0);
   expect(a.x+a.width).toBeLessThan(b.x);
+  await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
+  const strip = page.locator('.room-metrics');
+  expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await expect(readings.last()).toBeInViewport({ratio:1});
+  await expect(action).toBeInViewport({ratio:1});
   await other.click();
   await expect(page.locator('.sheet .tile[data-alias="living_room.speaker"]')).toBeVisible();
 });

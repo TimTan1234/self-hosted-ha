@@ -13,6 +13,7 @@ import {
   formatBinarySensorState,
   isControllableActive,
 } from './deviceMeta';
+import { isPm25Device, readingNumber, sensorPrecision, sensorValue } from './sensorValues';
 
 export const MAX_KIOSK_TILES = 12;
 export const MAX_KIOSK_READINGS = 6;
@@ -350,12 +351,6 @@ export function selectNextKioskSchedule(
   };
 }
 
-function isPm25Device(device: SensorDevice): boolean {
-  if (device.device_class === 'pm25') return true;
-  if (/pm2\.?5/i.test(`${device.alias} ${device.name}`)) return true;
-  return false;
-}
-
 function stripRoomPrefix(deviceName: string, roomName: string | undefined): string {
   const trimmed = deviceName.trim();
   if (roomName && trimmed.startsWith(roomName) && trimmed.length > roomName.length) {
@@ -396,8 +391,8 @@ export function formatKioskReading(
   if (device.type === 'sensor' && !reading.attr) {
     const s = device as SensorDevice;
     const specsPm25 = isPm25Device(s);
-    const val = s.available ? s.value : null;
-    if (val === null || val === undefined || val === '') {
+    const value = s.available ? sensorValue(s) : null;
+    if (value == null) {
       return {
         key,
         valueText: '--',
@@ -407,28 +402,23 @@ export function formatKioskReading(
       };
     }
 
-    if (typeof val === 'number' && Number.isFinite(val)) {
-      const precision = s.options?.precision;
-      const numText =
-        typeof precision === 'number' && Number.isInteger(precision) && precision >= 0
-          ? val.toFixed(Math.min(6, precision))
-          : String(val);
+    if (typeof value === 'number') {
       if (specsPm25) {
         let level = '优';
         let tone: FormattedKioskReading['tone'] = 'good';
-        if (val > 115) {
+        if (value > 115) {
           level = '污染';
           tone = 'danger';
-        } else if (val > 75) {
+        } else if (value > 75) {
           level = '轻度';
           tone = 'warn';
-        } else if (val > 35) {
+        } else if (value > 35) {
           level = '良';
           tone = 'good';
         }
         return {
           key,
-          valueText: String(Math.round(val)),
+          valueText: String(Math.round(value)),
           unitText: '',
           label: `PM2.5 · ${level}`,
           pm25Level: level,
@@ -437,7 +427,7 @@ export function formatKioskReading(
       }
       return {
         key,
-        valueText: numText,
+        valueText: readingNumber(value, sensorPrecision(s), s.unit?.trim()),
         unitText: s.unit ?? '',
         label: shortName,
         tone: 'default',
@@ -446,7 +436,7 @@ export function formatKioskReading(
 
     return {
       key,
-      valueText: String(val),
+      valueText: value,
       unitText: s.unit ?? '',
       label: shortName,
       tone: 'default',

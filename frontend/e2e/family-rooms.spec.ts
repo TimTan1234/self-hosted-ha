@@ -257,6 +257,10 @@ test('detail studio previews RGB, respects speed steps and displays sampled read
   await page.goto('/device/living_room.purifier?token=dev-token');
   await expect(page.locator('.detail-note')).toContainText('76%');
   await capture('air');
+  update('living_room.pm25', { value: -1 });
+  await expect(page.locator('.detail-note')).toContainText('PM2.5 —');
+  update('living_room.pm25', { value: '0' });
+  await expect(page.locator('.detail-note')).toContainText('PM2.5 0');
   update('living_room.purifier_filter', { available: false });
   await expect(page.locator('.detail-note')).not.toContainText('76%');
   await page.route('**/api/devices/*/history**', route => {

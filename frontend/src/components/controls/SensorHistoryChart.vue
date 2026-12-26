@@ -10,6 +10,7 @@ const props = withDefaults(
     alias: string;
     unit?: string | null;
     precision?: number;
+    minValidValue?: number;
     revision?: number;
     spacious?: boolean;
     detail?: boolean;
@@ -23,7 +24,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ sample: [point: { value: string; time: string } | null] }>();
 const ui = useUiStore();
-const hours = ref(24);
+const hours = defineModel<number>('hours', { default: 24 });
 const selected = ref<number | null>(null);
 const numberText = (n: number) => readingNumber(n, props.precision, props.unit);
 const format = (n: number) => numberText(n) + (props.unit ?? '');
@@ -65,6 +66,7 @@ watch(() => props.disabled, disabled => {
   else void renderChart();
 });
 let resizeObserver: ResizeObserver | null = null;
+let resizeFrame: number | null = null;
 let loadToken = 0;
 let mediaQuery: MediaQueryList | null = null;
 let cachedPoints: Array<{ t: number; v: number }> = [];
@@ -88,6 +90,10 @@ function readCssColor(name: string): string {
 
 function destroyChart(): void {
   release();
+  if (resizeFrame !== null) {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = null;
+  }
   if (resizeObserver) {
     resizeObserver.disconnect();
     resizeObserver = null;
@@ -177,13 +183,19 @@ async function mountUplot(numeric: Array<{ t: number; v: number }>, token: numbe
   );
 
   if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver((entries) => {
-      const nextWidth = Math.floor(entries[0]?.contentRect.width ?? 0);
-      if (nextWidth > 120 && plotInstance) {
+    const host = hostEl.value;
+    resizeObserver = new ResizeObserver(() => {
+      // Crossing the wide layout breakpoint also changes the observed host's height.
+      // Wait for layout to finish and coalesce resizes before updating the canvas.
+      if (resizeFrame !== null) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = null;
+        const nextWidth = host.clientWidth;
+        if (!plotInstance || nextWidth <= 120 || nextWidth === plotInstance.width) return;
         plotInstance.setSize({ width: nextWidth, height: chartHeight(nextWidth) });
-      }
+      });
     });
-    resizeObserver.observe(hostEl.value);
+    resizeObserver.observe(host);
   }
 }
 
@@ -205,7 +217,8 @@ async function renderChart(): Promise<void> {
     const rawPoints = Array.isArray(history?.points) ? history.points : [];
     const points = new Map<number, number>();
     for (const point of rawPoints) {
-      if (point && Number.isFinite(point.t) && 'v' in point && Number.isFinite(point.v)) {
+      if (point && Number.isFinite(point.t) && 'v' in point && Number.isFinite(point.v) &&
+        (props.minValidValue == null || point.v >= props.minValidValue)) {
         points.set(point.t, point.v);
       }
     }
@@ -241,7 +254,7 @@ function redrawWithTheme(): void {
 }
 
 watch(
-  [() => props.alias, hours, () => props.offline, () => props.revision],
+  [() => props.alias, hours, () => props.offline, () => props.minValidValue, () => props.revision],
   () => {
     void renderChart();
   },

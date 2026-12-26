@@ -1,5 +1,7 @@
 import type { Device, SensorDevice, VehicleDevice, EVChargerDevice } from '@/api/types';
 import { formatChargerStatus } from './deviceMeta';
+import { readingNumber, sensorPrecision, sensorValue } from './sensorValues';
+export { readingNumber } from './sensorValues';
 
 export const labels = {
   battery: '电池', temperature: '温度', humidity: '湿度', pm25: 'PM2.5', illuminance: '照度',
@@ -19,11 +21,6 @@ export function readingKind(d: SensorDevice): ReadingKind | undefined {
   return ambientKinds.find(k => k === d.device_class || k === key);
 }
 
-export function readingNumber(n: number, precision?: number, unit?: string | null) {
-  const cap = (unit === 'kWh' || unit === 'Wh') && n >= 100 ? 1 : 6;
-  return precision == null ? String(Number(n.toFixed(Math.min(cap, 2)))) : n.toFixed(Math.min(cap, precision));
-}
-
 type Point = { t: number; v: number };
 export function holdHistory(points: Point[], unit: string | null | undefined, duration: number) {
   if (!unit || !['lx', 'W', 'kW', 'Wh', 'kWh'].includes(unit)) return points;
@@ -38,17 +35,14 @@ export function holdHistory(points: Point[], unit: string | null | undefined, du
   return held;
 }
 
-function precision(p: unknown) {
-  return typeof p === 'number' && Number.isInteger(p) && p >= 0 ? Math.min(6, p) : undefined;
-}
-
 export function readValue(d: SensorDevice, kind: ReadingKind, offline: boolean) {
   if (offline) return '—';
-  const raw = String(d.value ?? '').trim();
-  if (!raw || /^(unavailable|unknown|nan|null|none)$/i.test(raw)) return '—';
+  const value = sensorValue(d);
+  if (value == null) return '—';
+  const raw = String(value).trim();
   if (kind === 'status') return formatChargerStatus(raw.toLowerCase());
   if (!Number.isFinite(Number(raw))) return '—';
-  return readingNumber(Number(raw), precision(d.options?.precision), d.unit);
+  return readingNumber(Number(raw), sensorPrecision(d), d.unit?.trim());
 }
 
 export function extendHistory(points: { t: number; v: number }[], online: boolean, now = Math.floor(Date.now() / 1000)) {
@@ -76,10 +70,10 @@ export function readingRooms(devices: Record<string, Device>, offline: (alias: s
     const down = offline(d.alias);
     const add = (kind: string, name: string, raw: number | string | null | undefined, unit = '', history = false) => {
       const value = down || raw == null ? '—' : String(raw);
-      const p = d.options?.precision;
       const list = rooms.get(d.room) ?? [];
-      list.push({ alias: d.alias, key: d.alias + ':' + kind, kind, name, value, unit: value === '—' ? '' : unit,
-        history, offline: down, precision: precision(p) });
+      // The last live reading may be missing while earlier samples still have a unit.
+      list.push({ alias: d.alias, key: d.alias + ':' + kind, kind, name, value, unit,
+        history, offline: down, precision: sensorPrecision(d) });
       rooms.set(d.room, list);
     };
     if (d.type === 'vehicle') add('soc', '车辆电量', d.soc, '%');
@@ -107,5 +101,6 @@ export function readingRooms(devices: Record<string, Device>, offline: (alias: s
 }
 
 export function defaultReading(list: Reading[]) {
-  return list.find(r => r.history && r.kind === 'temperature') ?? list.find(r => r.history);
+  const available = list.filter(r => r.history && r.value !== '—');
+  return available.find(r => r.kind === 'temperature') ?? available[0] ?? list.find(r => r.history);
 }

@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, inject, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { mdiPower } from '@mdi/js';
-import type { Device, SensorDevice } from '@/api/types';
+import type { Device } from '@/api/types';
 import { useHomeFavorites } from '@/composables/useHomeFavorites';
 import { homeDeviceRows } from '@/utils/homeDevices';
 import HouseholdReview from '@/components/HouseholdReview.vue';
@@ -16,7 +16,7 @@ import { useConnectionStore } from '@/stores/connection';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
-import { formatSensorValue } from '@/utils/deviceMeta';
+import { environmentSummary } from '@/utils/roomMetrics';
 import ViewSwitch from '@/components/ViewSwitch.vue';
 import { useSpatialSupport } from '@/composables/useSpatialSupport';
 import { useDashboardTelemetry } from '@/composables/useDashboardTelemetry';
@@ -121,16 +121,9 @@ onDeactivated(() => {
 onUnmounted(() => clearInterval(timer));
 
 const readings = computed(() => {
-  const available = all.value.filter(d => confirmed(d) && d.room !== 'other' && !/nas[_ .-]/i.test(d.alias));
-  const sensors = available.filter((d): d is SensorDevice => 'value' in d && d.value != null &&
-    String(d.value).trim() !== '' && Number.isFinite(Number(d.value)));
-  const outside = sensors.filter(d => d.room === 'outdoor' || rooms.roomById(d.room)?.name.includes('室外'));
-  const source = outside.some(d => d.device_class === 'temperature') ? outside : sensors;
-  const temp = source.find(d => d.device_class === 'temperature') ?? available.find(d => 'current_temp' in d && d.current_temp != null);
-  const humidity = source.find(d => d.device_class === 'humidity');
-  const temperature = temp && ('value' in temp ? formatSensorValue(temp as SensorDevice).replace('°C', '°') :
-    'current_temp' in temp ? temp.current_temp + '°' : '');
-  return { temp, humidity, temperature };
+  const available = all.value.filter(d => confirmed(d) && d.room !== 'other');
+  const summary = environmentSummary(available, d => d.room === 'outdoor' || !!rooms.roomById(d.room)?.name.includes('室外'));
+  return { ...summary, temperature: summary.tempText?.replace('°C', '°') };
 });
 
 function openDevice(alias: string) {
@@ -148,8 +141,8 @@ function openDevice(alias: string) {
         </button>
         <time v-else>{{ now.toTimeString().slice(0, 5) }}</time>
       </h1>
-      <button v-if="readings.humidity" class="humidity" :aria-label="readings.humidity.name + ' ' + formatSensorValue(readings.humidity) + '，打开详情'"
-        @click="openDevice(readings.humidity.alias)">{{ formatSensorValue(readings.humidity) }}</button>
+      <button v-if="readings.humidity" class="humidity" :aria-label="readings.humidity.name + ' ' + readings.humidityText + '，打开详情'"
+        @click="openDevice(readings.humidity.alias)">{{ readings.humidityText }}</button>
       <nav v-if="!loading && telemetry.commandPills.length" class="command-pills" aria-label="关键状态">
         <RouterLink
           v-for="pill in telemetry.commandPills"
@@ -214,7 +207,8 @@ function openDevice(alias: string) {
   order: 10; flex: 1 0 calc(100% + 32px); min-width: 0;
   display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
   scroll-padding-inline: 16px;
-  margin: 0 -16px -6px; padding: 2px 16px 6px;
+  /* Leave space inside the scrollport for the keyboard ring and shadow. */
+  margin: -6px -16px -12px; padding: 8px 16px 12px;
 }
 .command-pills::-webkit-scrollbar { display: none; }
 .cmd-pill {
@@ -302,6 +296,7 @@ function openDevice(alias: string) {
   .command-pills { flex: 1 0 100%; margin: 6px 0 0; padding: 0; flex-wrap: wrap; overflow: visible; }
   .cmd-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .bento-main .tile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .bento-main .tile-grid:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bento-side { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 }
 @media (min-width: 960px) {
@@ -327,9 +322,6 @@ function openDevice(alias: string) {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
-  .bento-workspace.has-side .bento-main .tile-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .bento-workspace.has-side .bento-main :deep(.tile-grid .tile) {
     --tile-h: 112px;
   }
@@ -337,9 +329,9 @@ function openDevice(alias: string) {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-@media (min-width: 1200px) {
+@media (1024px <= width < 1200px) {
   .bento-workspace.has-side .bento-main .tile-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 360px) { .home-header { --header-gap: 5px; flex-wrap: wrap; } }
@@ -354,13 +346,14 @@ function openDevice(alias: string) {
 }
 @media (max-width: 767px) {
   .home-page { gap: 12px; }
+  .scene-strip { margin-top: -10px; padding-top: 10px; }
   .home-header { margin-inline: -16px; padding-inline: 16px; }
   .switchable { display: grid; grid-template: 44px 44px auto / 1fr auto; row-gap: 8px; }
   .switchable .actions { display: flex; gap: var(--header-gap); justify-content: end; }
   .switchable h1 { grid-area: 1 / 1; margin: 0; }
   .switchable .humidity { grid-area: 2 / 1; justify-self: start; align-self: center; }
   .switchable .views { grid-area: 2 / 2 / 3 / -1; justify-self: end; }
-  .switchable .command-pills { grid-area: 3 / 1 / 4 / -1; flex: none; margin: 0 -16px -6px; padding: 2px 16px 6px; }
+  .switchable .command-pills { grid-area: 3 / 1 / 4 / -1; }
   .switchable .lights-trigger { height: 44px; }
 }
 </style>

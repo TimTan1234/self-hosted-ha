@@ -78,6 +78,7 @@
     /* Liquid Glass浮层体系（高对比文字层 + 高透晶莹浮层） */
     --glass-float: var(--dark, rgb(24 27 34 / 68%)) var(--light, rgb(252 253 255 / 74%));
     --glass-liquid: var(--dark, rgb(30 34 44 / 54%)) var(--light, rgb(255 255 255 / 62%));
+    --glass-underlay: var(--dark, rgb(24 26 30 / 96%)) var(--light, rgb(250 251 252 / 97%));
     --ink-muted-float: var(--dark, #BDC2CC) var(--light, #474D57);
     --liquid-bright: var(--dark, 1.08) var(--light, 1.03);
     --liquid-sheen:

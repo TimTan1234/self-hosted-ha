@@ -102,6 +102,40 @@ test('手机键盘离开更多时收起菜单，常用设备关闭后将焦点�
   await expect(summary).toBeFocused();
 });
 
+test('背景模糊失效时，导航、更多菜单和设备面板仍有底色遮挡后方文字', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?token=dev-token');
+  await page.addStyleTag({ content: `
+    .bottom-tabbar::before, .mobile-more-menu, .sheet {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+  ` });
+  async function checkSurface(node: Locator, pseudo = '') {
+    await expect(node).toBeVisible();
+    const alpha = await node.evaluate((el, pseudo) => {
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.fillStyle = getComputedStyle(el, pseudo || null).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3] / 255;
+    }, pseudo);
+    expect(alpha).toBeGreaterThanOrEqual(.95);
+  }
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await checkSurface(page.locator('.bottom-tabbar'), '::before');
+    await page.locator('.mobile-more summary').click();
+    await checkSurface(page.locator('.mobile-more-menu'));
+    await page.keyboard.press('Escape');
+    await page.locator('.lights-trigger').click();
+    const panel = page.getByRole('dialog', { name: '正在运行' });
+    await checkSurface(panel);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+  }
+});
+
 test('手机上 Tab 遍历设置时焦点保持在底栏上方', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 683 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
