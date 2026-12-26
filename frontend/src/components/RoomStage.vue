@@ -335,7 +335,7 @@ let drag: {
 } | undefined;
 function syncRotated() {
   const a = current()?.angles();
-  rotated.value = !!a && (Math.abs(a.turn) > 1.5 || Math.abs(a.tilt) > 1.5);
+  rotated.value = !!a && (Math.abs(a.goal) > 1.5 || Math.abs(a.tilt) > 1.5);
 }
 function resetCamera() {
   current()?.resetView();

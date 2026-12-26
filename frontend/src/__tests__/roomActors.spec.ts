@@ -154,7 +154,7 @@ it('releases a pre-tick outgoing room when another switch or unmount interrupts 
   const second = await make('pan-b');
   const third = await make('pan-c');
   for (const actor of [first, second, third]) {
-    actor.stage.angles = vi.fn(() => ({ turn: 0, tilt: 0, minTurn: -28, maxTurn: 50, minTilt: -24, maxTilt: 28 }));
+    actor.stage.angles = vi.fn(() => ({ turn: 0, goal: 0, tilt: 0, minTurn: -28, maxTurn: 50, minTilt: -24, maxTilt: 28 }));
     actor.stage.swing = vi.fn();
     actor.canvas.animate = vi.fn(() => ({ currentTime: 0, cancel: vi.fn(), onfinish: null } as unknown as Animation));
     lend(actor, host, () => new DOMRect(0, 0, 390, 844), vi.fn(), { light, failed: vi.fn() });

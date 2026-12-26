@@ -22,6 +22,21 @@ describe('3D room free orbit & spring API', () => {
     vi.restoreAllMocks();
   });
 
+  it('reports the swing goal separately until the user orbits', () => {
+    vi.spyOn(view, 'createView').mockReturnValue({
+      renderer: {}, animate: vi.fn(), stop: vi.fn(), dispose: vi.fn(),
+    } as unknown as ReturnType<typeof view.createView>);
+    const stage = room(document.createElement('canvas'), false, () => new DOMRect());
+    try {
+      stage.swing(6);
+      expect(stage.angles()).toMatchObject({ turn: 6, goal: 0 });
+      stage.orbit(20);
+      expect(stage.angles()).toMatchObject({ turn: 20, goal: 20 });
+    } finally {
+      stage.dispose();
+    }
+  });
+
   it('orbit persists angle on release, applies rubber-band overshoot, and resets cleanly', async () => {
     const create = vi.spyOn(view, 'createView').mockReturnValue({
       scene: new Scene(),
@@ -102,7 +117,7 @@ describe('RoomStage focus, unfocus & accidental tap guard', () => {
     update: vi.fn(),
     air: vi.fn(),
     focus: vi.fn(),
-    angles: vi.fn(() => ({ turn: 0, tilt: 0, minTurn: -28, maxTurn: 50, minTilt: -24, maxTilt: 28 })),
+    angles: vi.fn(() => ({ turn: 0, goal: 0, tilt: 0, minTurn: -28, maxTurn: 50, minTilt: -24, maxTilt: 28 })),
     orbit: vi.fn(),
     releaseOrbit: vi.fn(),
     resetView: vi.fn(),

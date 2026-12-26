@@ -452,7 +452,7 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
     },
     angles() {
       const b = angleBounds();
-      return { turn, tilt, ...b };
+      return { turn, goal: swung.turn === turn ? swung.to : turn, tilt, ...b };
     },
     orbit(nextTurn: number, nextTilt = tilt) {
       const b = angleBounds();
