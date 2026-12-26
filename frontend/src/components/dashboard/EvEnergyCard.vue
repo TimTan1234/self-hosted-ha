@@ -78,14 +78,14 @@ const tone = computed(() => {
         <div class="ev-center">
           <strong class="ev-soc tabular-nums">
             <template v-if="ev.soc != null">{{ ev.soc }}<small>%</small></template>
-            <template v-else-if="ev.charging && ev.powerKw != null">{{ ev.powerKw.toFixed(1) }}<small>kW</small></template>
             <template v-else>--</template>
           </strong>
-          <span v-if="ev.rangeKm != null" class="ev-range tabular-nums">{{ ev.rangeKm }} km</span>
+          <span v-if="ev.vehicleOffline && !ev.offline" class="ev-range">车辆离线</span>
+          <span v-else-if="ev.rangeKm != null" class="ev-range tabular-nums">{{ ev.rangeKm }} km</span>
         </div>
       </div>
 
-      <dl class="ev-stats">
+      <dl v-if="ev.powerKw != null || ev.targetSoc != null || ev.sessionKwh != null" class="ev-stats">
         <div v-if="ev.powerKw != null">
           <dt><MdiIcon :path="mdiLightningBolt" :size="16" />功率</dt>
           <dd class="tabular-nums">{{ ev.powerKw.toFixed(1) }} kW</dd>
@@ -98,16 +98,12 @@ const tone = computed(() => {
           <dt>本次</dt>
           <dd class="tabular-nums">{{ ev.sessionKwh.toFixed(1).replace(/\.0$/, '') }} kWh</dd>
         </div>
-        <div v-if="ev.powerKw == null && ev.targetSoc == null && ev.sessionKwh == null">
-          <dt>状态</dt>
-          <dd>{{ ev.offline ? '暂未在线' : ev.statusLabel }}</dd>
-        </div>
       </dl>
     </div>
   </RouterLink>
 </template>
 
-<style scoped src="./bento.css"></style>
+<style src="./bento.css"></style>
 <style scoped>
 .bento-ev {
   --ev-accent: var(--color-cool);
@@ -129,19 +125,21 @@ const tone = computed(() => {
 
 .ev-body {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: min(40%, 112px) minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
+.ev-body:not(:has(.ev-stats)) { display: flex; justify-content: center; }
 
 .ev-gauge {
   position: relative;
-  width: 112px;
-  height: 112px;
+  width: min(100%, 112px);
+  aspect-ratio: 1;
   flex: none;
 }
 
 .arc-svg {
+  display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
@@ -214,9 +212,10 @@ const tone = computed(() => {
 
 .ev-stats > div {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 6px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--color-border);
 }
@@ -236,7 +235,7 @@ const tone = computed(() => {
 }
 
 .ev-stats dd {
-  margin: 0;
+  margin: 0 0 0 auto;
   font: 500 17px/1.1 var(--font-digits);
   color: var(--color-ink);
   white-space: nowrap;

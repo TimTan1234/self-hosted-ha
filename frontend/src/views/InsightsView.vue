@@ -11,6 +11,7 @@ import { useRoomsStore } from '@/stores/rooms';
 import { useConnectionStore } from '@/stores/connection';
 import { defaultReading, readingRooms } from '@/utils/insights';
 
+const props = defineProps<{ sensor?: string }>();
 const devices = useDevicesStore();
 const rooms = useRoomsStore();
 const connection = useConnectionStore();
@@ -18,15 +19,23 @@ const router = useRouter();
 const groups = computed(() => readingRooms(devices.byAlias, devices.isDeviceOffline));
 const ids = computed(() => [...new Set([...rooms.rooms.map(r => r.id), ...groups.value.keys()])].filter(id => groups.value.has(id)));
 const selected = ref<string>();
+const requestedRoom = computed(() => props.sensor ? ids.value.find(id =>
+  groups.value.get(id)?.some(r => r.alias === props.sensor && r.history)) : undefined);
 const active = computed(() => ids.value.find(id => id === selected.value) ??
+  requestedRoom.value ??
   ids.value.find(id => groups.value.get(id)?.some(r => r.history && !r.offline && r.kind === 'temperature')) ?? ids.value[0]);
 const tabs = computed(() => ids.value.slice().sort((a,b) => Number(b === active.value) - Number(a === active.value)));
 const nav = ref<HTMLElement>();
 const chosen = ref('');
 const sample = ref<{ value: string; time: string } | null>(null);
 const metrics = computed(() => groups.value.get(active.value) ?? []);
-const source = computed(() => metrics.value.find(r => r.key === chosen.value && r.history) ?? defaultReading(metrics.value));
+const source = computed(() => metrics.value.find(r => r.history &&
+  (chosen.value ? r.key === chosen.value : r.alias === props.sensor)) ?? defaultReading(metrics.value));
 const reading = computed(() => sample.value?.value ?? source.value?.value ?? '—');
+watch(() => props.sensor, () => {
+  selected.value = undefined;
+  chosen.value = '';
+});
 watch(active, () => {
   chosen.value = '';
   if (nav.value) nav.value.scrollLeft = 0;

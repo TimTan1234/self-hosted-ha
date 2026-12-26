@@ -37,6 +37,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/insights',
     name: 'insights',
+    props: route => ({ sensor: typeof route.query.sensor === 'string' ? route.query.sensor : undefined }),
     component: () => import('@/views/InsightsView.vue'),
     meta: { nav: 'insights', title: '环境与能源 · 家' },
   },

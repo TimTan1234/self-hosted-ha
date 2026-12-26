@@ -176,4 +176,12 @@ const lightStyle = computed(() => {
 }
 .lit::before { opacity: var(--ambient-opacity); }
 [data-offline] { --ct-track: var(--glass-chip); }
+@media (width < 960px) and (height < 824px) {
+  .detail-controls:has(.swatches) { flex: 1; }
+  .detail-controls:has(.swatches) :deep(.detail-note:empty) { display: none; }
+  .detail-controls:has(.swatches) :is(.detail-main, .swatches, .detail-pills) {
+    margin-top: clamp(18px, 6dvh - 15px, 32px);
+  }
+  .detail-controls:has(.swatches) .detail-main { flex: 1; height: auto; min-height: 180px; max-height: 352px; }
+}
 </style>

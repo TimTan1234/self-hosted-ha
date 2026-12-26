@@ -111,9 +111,24 @@ export function makeActor(id: string, source: { url: string; layout: Layout }, h
   }
 }
 
+export function moveSlot(actor: Actor, slot: HTMLElement, home: Owner) {
+  actor.home = home;
+  actor.slot = slot;
+  if (actor.lent || actor.discarded) return;
+  const { canvas, stage } = actor;
+  canvas.getAnimations?.().forEach(animation => animation.cancel());
+  canvas.style.cssText = '';
+  stage.bind(actor.bounds = () => new DOMRect(0, 0, canvas.clientWidth, canvas.clientHeight));
+  stage.neutral();
+  stage.coarse(false);
+  if (canvas.parentElement !== slot) slot.append(canvas);
+  actor.cover();
+}
+
 export function lend(actor: Actor, host: HTMLElement, bounds: () => DOMRect, project: (m: ProjectedMarker[]) => void, guest: Owner) {
   actor.lent = true;
   actor.guest = guest;
+  actor.stage.hold(false);
   // A room that turns back half way is still here. It keeps moving until the pan takes it over.
   if (actor.canvas.parentElement !== host) {
     actor.canvas.getAnimations?.().forEach(animation => animation.cancel());
@@ -131,6 +146,7 @@ export function rest(actor: Actor) {
   actor.project = undefined;
   if (actor.discarded) return;
   const { canvas, stage, slot } = actor;
+  stage.hold(false);
   canvas.getAnimations?.().forEach(animation => animation.cancel());
   canvas.style.cssText = '';
   stage.bind(actor.bounds = () => new DOMRect(0, 0, canvas.clientWidth, canvas.clientHeight));
@@ -166,8 +182,11 @@ flight.lift = id => {
   const actor = getActor(id);
   if (moving && actor !== moving) flight.cancel?.();
   if (!actor || moving === actor || !actor.canvas.dataset.frames || !actor.canvas.isConnected) return;
+  actor.stage.hold(false);
   track(actor);
   const c = departure = actor.canvas.getBoundingClientRect();
+  actor.slot?.closest('.pic')?.getAnimations?.().forEach(animation => animation.cancel());
+  actor.slot?.closest<HTMLElement>('.cell')?.style.removeProperty('z-index');
   actor.canvas.style.cssText = `inset:auto;left:${c.left}px;top:${c.top}px;width:${c.width}px;height:${c.height}px`;
   overlay.append(actor.canvas);
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivityItem, BinarySensorDevice, Device, EVChargerDevice, LightDevice, SensorDevice, VehicleDevice, WeeklySchedule } from '@/api/types';
-import { aqiGrade, buildSparklinePath, computeDashboardTelemetry } from '@/composables/useDashboardTelemetry';
+import { aqiGrade, buildSparklinePath, computeDashboardTelemetry, type TelemetryInput } from '@/composables/useDashboardTelemetry';
 
 function base(alias: string, room: string, name: string, type: Device['type']) {
   return {
@@ -16,6 +16,22 @@ function base(alias: string, room: string, name: string, type: Device['type']) {
     last_changed: null,
     pending: false,
   };
+}
+
+function dashboard(devices: Device[], overrides: Partial<TelemetryInput> = {}) {
+  return computeDashboardTelemetry({
+    devicesByAlias: Object.fromEntries(devices.map(d => [d.alias, d])),
+    rooms: [{ id: 'living', name: '客厅', icon: null }],
+    schedules: [], countdowns: [], activityItems: [], scenesById: {},
+    confirmed: d => d.available && !d.pending,
+    isOffline: () => false,
+    nowMs: Date.parse('2026-12-26T10:00:00+08:00'),
+    ...overrides,
+  });
+}
+
+function sensor(key: string, value: SensorDevice['value'], unit: string, room = 'living'): SensorDevice {
+  return { ...base(room + '.' + key, room, key, 'sensor'), type: 'sensor', value, unit, device_class: key };
 }
 
 describe('dashboard telemetry helpers', () => {
@@ -291,5 +307,158 @@ describe('dashboard telemetry helpers', () => {
     expect(result.pulse.hasData).toBe(false);
     expect(result.rooms).toEqual([]);
     expect(result.commandPills).toEqual([]);
+  });
+
+  it('keeps room temperature and air readings out of the energy graph', () => {
+    const temperature = sensor('temperature', 20, '°C');
+    const climate = dashboard([temperature]);
+    expect(climate.energy).toMatchObject({ hasData: false, sparklineTarget: null });
+    expect(climate.climate).toMatchObject({ hasData: true, temperature: '20°', to: '/insights?sensor=living.temperature' });
+    const withNas = dashboard([temperature, sensor('nas_temperature', 55, '°C', 'other')]);
+    expect(withNas.energy).toMatchObject({ hasData: true, sparklineTarget: null, to: '/device/other.nas_temperature' });
+    const withPower = dashboard([temperature, sensor('pm25', 92, 'μg/m³'), sensor('power', 0, 'W')]);
+    expect(withPower.energy).toMatchObject({
+      powerText: '0 W', to: '/insights?sensor=living.power', sparklineTarget: { alias: 'living.power' },
+    });
+    expect(withPower.commandPills).toMatchObject([
+      { label: '轻度污染 · PM2.5 92', to: '/insights?sensor=living.pm25' },
+      { label: '客厅 功率 0 W', to: '/insights?sensor=living.power' },
+    ]);
+  });
+
+  it('links a live-only reading directly to the device without drawing an unrelated history', () => {
+    const energy = sensor('energy', 7.5, 'kWh');
+    const power = sensor('power', 12, 'W');
+    power.options.history = false;
+    expect(dashboard([power, energy]).energy).toMatchObject({
+      powerText: '12 W', energyText: '7.5 kWh', to: '/device/living.power', sparklineTarget: null,
+    });
+    expect(dashboard([energy]).energy).toMatchObject({
+      to: '/insights?sensor=living.energy', sparklineTarget: { alias: 'living.energy', unit: 'kWh' },
+    });
+  });
+
+  it('omits invalid room readings, equipment temperatures and negative PM2.5', () => {
+    const result = dashboard([
+      sensor('temperature', 'unavailable', '°C'), sensor('pm25', -1, 'μg/m³'),
+      { ...sensor('cpu_temperature', 63, '°C'), device_class: 'temperature' },
+    ]);
+    expect(result.rooms[0]).toMatchObject({ temp: null, pm25: null });
+    expect(result.climate.hasData).toBe(false);
+    expect(result.commandPills).toEqual([]);
+  });
+
+  it('never presents cached offline readings as current charging data', () => {
+    const car: VehicleDevice = {
+      ...base('garage.car', 'garage', '车', 'vehicle'), type: 'vehicle',
+      soc: 65, range_km: 300, target_soc: 80, charging: true,
+    };
+    const charger: EVChargerDevice = {
+      ...base('garage.charger', 'garage', '充电桩', 'ev_charger'), type: 'ev_charger',
+      status: 'charging', power_kw: 7.2, session_energy_kwh: 10, faults: [],
+      current_a: 32, current_limit_a: 32, charge_duration_s: 3600, duration_limit_hours: null, schedule: null,
+    };
+    const alone = dashboard([{ ...car, available: false }]);
+    expect(alone.ev).toMatchObject({ statusLabel: '离线', soc: null, rangeKm: null, targetSoc: null, charging: false });
+    expect(alone.commandPills).toEqual([]);
+    const carDown = dashboard([car, charger], { isOffline: alias => alias === car.alias });
+    expect(carDown.ev).toMatchObject({ vehicleOffline: true, statusLabel: '充电中', powerKw: 7.2, soc: null });
+    expect(carDown.commandPills).toEqual([]);
+    expect(dashboard([car, { ...charger, available: false }]).ev).toMatchObject({
+      statusLabel: '充电桩离线', powerKw: null, sessionKwh: null, charging: false, soc: 65,
+    });
+  });
+
+  it('describes timers, failed commands, scenes and rules without source IDs or driver codes', () => {
+    const timer = { id: 't', device: 'living.light', source: 'user:phone', due: '2026-12-26T10:10:00+08:00',
+      status: 'active' as const, reason: null };
+    const item: ActivityItem = {
+      id: 1, ts: '2026-12-26T09:59:00+08:00', kind: 'action', alias: timer.device, action: 'turn_off',
+      source: timer.source, ok: false, error: 'timeout', message: 'failed call', params: {}, context_id: null, latency_ms: null,
+    };
+    const result = dashboard([{ ...base(timer.device, 'living', '主灯', 'switch'), type: 'switch', on: true }], {
+      countdowns: [timer], scenesById: { movie: { name: '观影' } }, ruleName: () => '夜间照明',
+      activityItems: [item, { ...item, id: 2, kind: 'scene', action: 'movie', alias: null, ok: true },
+        { ...item, id: 3, kind: 'automation', action: 'run', source: 'rule:night', alias: null, ok: true }],
+    });
+    expect(result.pulse.nextEvent).toMatchObject({ name: '主灯', phase: '倒计时' });
+    expect(result.pulse.recentItems).toMatchObject([
+      { title: '主灯', detail: '关闭 · 等待响应超时，请核对设备状态' },
+      { title: '观影', detail: '执行场景' },
+      { title: '自动化 夜间照明', detail: '已执行' },
+    ]);
+  });
+
+  it('computes 3D stage HUD status and color rules without temperature or PM2.5', () => {
+    const rooms = [
+      { id: 'lit', name: '灯房', icon: null },
+      { id: 'nonlight', name: '风扇房', icon: null },
+      { id: 'occupied', name: '有人房', icon: null },
+      { id: 'idle', name: '空房', icon: null },
+      { id: 'garage', name: '车库', icon: null },
+    ];
+    const devices: Device[] = [
+      {
+        ...base('lit.strip', 'lit', '灯带', 'light'),
+        type: 'light', on: true, brightness: 100, rgb: [80, 180, 255],
+        color_temp_k: null, min_color_temp_k: null, max_color_temp_k: null, color_modes: ['rgb'],
+      } as LightDevice,
+      sensor('temperature', 24.5, '°C', 'lit'),
+      sensor('pm25', 12, 'μg/m³', 'lit'),
+      { ...base('nonlight.fan', 'nonlight', '风扇', 'switch'), type: 'switch', on: true } as Device,
+      { ...base('occupied.presence', 'occupied', '雷达', 'binary_sensor'), type: 'binary_sensor', active: true, device_class: 'presence' } as BinarySensorDevice,
+      sensor('temperature', 22, '°C', 'occupied'),
+      { ...base('idle.lamp', 'idle', '台灯', 'switch'), type: 'switch', on: false } as Device,
+      {
+        ...base('garage.charger', 'garage', '充电桩', 'ev_charger'), type: 'ev_charger',
+        status: 'charging', power_kw: 7, current_a: 32, current_limit_a: 32,
+        session_energy_kwh: 10, charge_duration_s: 1200, duration_limit_hours: null, schedule: null, faults: [],
+      } as EVChargerDevice,
+      {
+        ...base('garage.car', 'garage', '汽车', 'vehicle'), type: 'vehicle',
+        soc: 62, range_km: 310, target_soc: 80, charging: true,
+      } as VehicleDevice,
+    ];
+
+    const res = dashboard(devices, { rooms });
+    const byId = new Map(res.rooms.map((r) => [r.id, r]));
+
+    expect(byId.get('lit')).toMatchObject({
+      activeCount: 1, occupied: false, hudStatus: '1 开启',
+      hudDot: 'rgb(80, 180, 255)', hudTint: 'rgba(80, 180, 255, 0.300)',
+    });
+    expect(byId.get('nonlight')).toMatchObject({
+      activeCount: 1, hudStatus: '1 开启', hudDot: 'var(--color-ink)', hudTint: null,
+    });
+    expect(byId.get('occupied')).toMatchObject({
+      activeCount: 0, occupied: true, hudStatus: '有人', hudDot: 'var(--color-ink)', hudTint: null,
+    });
+    expect(byId.get('idle')).toMatchObject({
+      activeCount: 0, occupied: false, hudStatus: null, hudDot: null, hudTint: null,
+    });
+    expect(byId.get('garage')).toMatchObject({
+      hudStatus: '充电中 62%', hudDot: 'var(--color-ok)', hudTone: 'ok',
+    });
+
+    const faultGarage = dashboard([
+      {
+        ...base('garage.charger', 'garage', '充电桩', 'ev_charger'), type: 'ev_charger',
+        status: 'fault', power_kw: 0, current_a: 0, current_limit_a: 32,
+        session_energy_kwh: 0, charge_duration_s: 0, duration_limit_hours: null, schedule: null, faults: ['err'],
+      } as EVChargerDevice,
+    ], { rooms: [{ id: 'garage', name: '车库', icon: null }] });
+    expect(faultGarage.rooms[0]).toMatchObject({
+      hudStatus: '故障', hudDot: 'var(--color-danger)', hudTone: 'danger',
+    });
+
+    const unpluggedGarage = dashboard([
+      {
+        ...base('garage.car', 'garage', '汽车', 'vehicle'), type: 'vehicle',
+        soc: 78, range_km: 390, target_soc: 80, charging: false,
+      } as VehicleDevice,
+    ], { rooms: [{ id: 'garage', name: '车库', icon: null }] });
+    expect(unpluggedGarage.rooms[0]).toMatchObject({
+      hudStatus: '78%', hudDot: null, hudTint: null, hudTone: undefined,
+    });
   });
 });

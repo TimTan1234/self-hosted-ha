@@ -28,7 +28,7 @@ const emit = defineEmits<{ enter3d: [] }>();
           <span class="portal-icon">
             <MdiIcon :path="room.icon || mdiHomeOutline" :size="20" />
           </span>
-          <span v-if="room.has3d" class="portal-cube" aria-hidden="true">
+          <span v-if="switchable && room.has3d" class="portal-cube" aria-hidden="true">
             <MdiIcon :path="mdiCubeOutline" :size="16" />
           </span>
         </div>
@@ -96,9 +96,8 @@ const emit = defineEmits<{ enter3d: [] }>();
   scrollbar-width: none;
   scroll-snap-type: x proximity;
   scroll-padding-inline: 16px;
-  margin-inline: -16px;
-  padding-inline: 16px;
-  padding-bottom: 4px;
+  margin: -8px -16px -16px;
+  padding: 8px 16px 20px;
 }
 .rooms-strip::-webkit-scrollbar { display: none; }
 
@@ -109,9 +108,8 @@ const emit = defineEmits<{ enter3d: [] }>();
     gap: 12px;
     overflow: visible;
     scroll-padding-inline: 0;
-    margin-inline: 0;
-    padding-inline: 0;
-    padding-bottom: 0;
+    margin: 0;
+    padding: 0;
   }
 }
 

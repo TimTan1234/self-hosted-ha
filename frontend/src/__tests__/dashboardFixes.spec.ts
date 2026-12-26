@@ -300,8 +300,8 @@ describe('DASH-R1 regressions', () => {
 
   it('RoomsMatrixCard omits 静默 and stray separator when no device is active', () => {
     const rooms: RoomPortal[] = [
-      { id: 'r1', name: '次卧', icon: null, activeCount: 0, totalControls: 2, temp: '24°', pm25: null, tint: null, has3d: false, isGarage: false },
-      { id: 'r2', name: '储物间', icon: null, activeCount: 0, totalControls: 1, temp: null, pm25: null, tint: null, has3d: false, isGarage: false },
+      { id: 'r1', name: '次卧', icon: null, activeCount: 0, occupied: false, totalControls: 2, temp: '24°', pm25: null, tint: null, hudDot: null, hudTint: null, hudStatus: null, has3d: false, isGarage: false },
+      { id: 'r2', name: '储物间', icon: null, activeCount: 0, occupied: false, totalControls: 1, temp: null, pm25: null, tint: null, hudDot: null, hudTint: null, hudStatus: null, has3d: false, isGarage: false },
     ];
     const wrapper = mount(RoomsMatrixCard, {
       props: { rooms },

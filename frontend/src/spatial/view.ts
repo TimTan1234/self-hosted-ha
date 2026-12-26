@@ -20,7 +20,7 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
   renderer.toneMapping = NeutralToneMapping;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let disposed = false, ready = false, visible = false, covered = false, resized = true;
-  let redraws = 0, coarse = false;
+  let redraws = 0, coarse = false, holdSize = false;
   let settle: number | undefined;
   let request = 0, last = 0, slow = 0, interval = 0;
   let frames = Number(canvas.dataset.frames ?? 0);
@@ -80,7 +80,12 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
     schedule();
   }
   function invalidate() { redraws = Math.max(1, redraws); schedule(); }
-  const size = new ResizeObserver(() => { resized = true; invalidate(); });
+  const size = new ResizeObserver(() => {
+    if (!holdSize) {
+      resized = true;
+      invalidate();
+    }
+  });
   const intersection = new IntersectionObserver(entries => {
     visible = entries[entries.length - 1].isIntersecting;
     schedule();
@@ -113,6 +118,15 @@ export function createView(canvas: HTMLCanvasElement, camera: Camera, wall: bool
       resized = true;
       if (!value) invalidate();
     },
+    hold(value: boolean) {
+      if (holdSize === value) return;
+      holdSize = value;
+      if (!value) {
+        resized = true;
+        invalidate();
+      }
+    },
+    isHeld: () => holdSize,
     refit() {
       resized = true;
       if (!ready || covered || !canvas.isConnected || document.hidden) return invalidate();

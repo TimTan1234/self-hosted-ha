@@ -108,11 +108,17 @@ function closeMobileMore(restoreFocus = false) {
 function onMenuAfterLeave() {
   if (!menuOpen.value && mobileMore.value) mobileMore.value.open = false;
 }
-function dismissMobileMoreOutside(event: PointerEvent) {
-  if (event.target instanceof Node && !mobileMore.value?.contains(event.target)) closeMobileMore();
+function dismissMobileMoreOutside(event: Event) {
+  if (menuOpen.value && event.target instanceof Node && !mobileMore.value?.contains(event.target)) closeMobileMore();
 }
-onMounted(() => document.addEventListener('pointerdown', dismissMobileMoreOutside));
-onUnmounted(() => document.removeEventListener('pointerdown', dismissMobileMoreOutside));
+onMounted(() => {
+  document.addEventListener('pointerdown', dismissMobileMoreOutside);
+  document.addEventListener('focusin', dismissMobileMoreOutside);
+});
+onUnmounted(() => {
+  document.removeEventListener('pointerdown', dismissMobileMoreOutside);
+  document.removeEventListener('focusin', dismissMobileMoreOutside);
+});
 const navigating = ref(false);
 let pending: RouteLocationNormalized | undefined;
 let delay: ReturnType<typeof setTimeout>;
@@ -213,13 +219,13 @@ watch(
         </summary>
         <Transition name="more-menu" @after-leave="onMenuAfterLeave">
           <div v-if="menuOpen" class="mobile-more-menu glass-float">
-            <button v-if="assistantStore.enabled" @click="closeMobileMore(); assistantStore.openPanel()">
+            <button v-if="assistantStore.enabled" aria-haspopup="dialog" @click="closeMobileMore(true); assistantStore.openPanel()">
               <MdiIcon :path="mdiMicrophone" />{{ assistantStore.name }}
             </button>
             <RouterLink v-for="item in moreLinks" :key="item.to" :to="item.to" @click="closeMobileMore(true)">
               <MdiIcon :path="item.icon" />{{ item.label }}
             </RouterLink>
-            <button @click="closeMobileMore(); ui.favoritesOpen = true"><MdiIcon :path="mdiStarOutline" />常用设备</button>
+            <button aria-haspopup="dialog" @click="closeMobileMore(true); ui.favoritesOpen = true"><MdiIcon :path="mdiStarOutline" />常用设备</button>
             <RouterLink v-if="discoverable" to="/discovery" @click="closeMobileMore(true)">
               <MdiIcon :path="mdiPlus" />添加设备<span>{{ discovery.count }}</span>
             </RouterLink>
@@ -302,6 +308,9 @@ watch(
 }
 
 @media (width < 960px) {
+  :global(html:has(.has-tabbar:not(.hide-mobile-tabbar))) {
+    scroll-padding-bottom: calc(82px + max(20px, env(safe-area-inset-bottom)));
+  }
   .has-tabbar:not(.hide-mobile-tabbar)::after {
     content: ''; position: fixed; inset: auto 0 0; height: calc(82px + max(20px, env(safe-area-inset-bottom)));
     pointer-events: none; z-index: 29;

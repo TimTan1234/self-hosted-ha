@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref } from 'vue';
 import type {
   ActivityItem,
   BinarySensorDevice,
@@ -12,20 +12,21 @@ import type {
 import { lampColor } from '@/components/tiles/tileState';
 import { formatRelativeTime } from '@/composables/useRelativeTime';
 import { useActivityStore } from '@/stores/activity';
+import { useAutomationsStore } from '@/stores/automations';
 import { useDevicesStore } from '@/stores/devices';
 import { useRoomsStore } from '@/stores/rooms';
 import { useScenesStore } from '@/stores/scenes';
 import { useSchedulesStore } from '@/stores/schedules';
-import { mergeAdjustments, sceneSuffix } from '@/utils/activity';
+import { activityError, activityTitle, mergeAdjustments } from '@/utils/activity';
 import { rgbStr } from '@/utils/colorTemp';
 import {
-  formatActionChinese,
   formatSensorValue,
+  formatVehicleCharging,
   isControllableActive,
   resolveMdiName,
 } from '@/utils/deviceMeta';
 import { garageLabels, garagePair, garageState } from '@/utils/garage';
-import { readingNumber, readingRooms } from '@/utils/insights';
+import { readingKind, readingNumber, readingRooms } from '@/utils/insights';
 import { matchLayout } from '@/utils/roomLayouts';
 import { householdTime, upcoming } from '@/utils/upcoming';
 
@@ -49,6 +50,10 @@ export function aqiGrade(pm25: number): AqiGrade {
   if (value <= 115) return { label: '轻度', tone: 'warm', pct };
   if (value <= 150) return { label: '中度', tone: 'danger', pct };
   return { label: '重度', tone: 'danger', pct };
+}
+
+export function airQualityLabel(grade: AqiGrade): string {
+  return ['优', '良'].includes(grade.label) ? '空气' + grade.label : grade.label + '污染';
 }
 
 export interface SparklinePath {
@@ -132,6 +137,7 @@ export interface EvTelemetry {
   statusLabel: string;
   charging: boolean;
   offline: boolean;
+  vehicleOffline?: boolean;
   soc: number | null;
   targetSoc: number | null;
   rangeKm: number | null;
@@ -153,6 +159,7 @@ export interface ClimateFilter {
 }
 
 export interface ClimateTelemetry {
+  to?: string;
   hasData: boolean;
   primaryPm25: ClimatePm25 | null;
   pm25List: ClimatePm25[];
@@ -178,6 +185,7 @@ export interface NasTelemetry {
 }
 
 export interface EnergyTelemetry {
+  to?: string;
   hasData: boolean;
   powerAlias: string | null;
   powerWatts: number | null;
@@ -194,10 +202,15 @@ export interface RoomPortal {
   name: string;
   icon: string | null;
   activeCount: number;
+  occupied: boolean;
   totalControls: number;
   temp: string | null;
   pm25: number | null;
   tint: string | null;
+  hudDot: string | null;
+  hudTint: string | null;
+  hudTone?: 'ok' | 'cool' | 'danger';
+  hudStatus: string | null;
   has3d: boolean;
   isGarage: boolean;
 }
@@ -250,6 +263,25 @@ const CONTROLLABLE_TYPES = new Set([
   'ev_charger',
 ]);
 
+export function roomFocusMetrics(
+  devices: readonly Device[],
+  include: (d: Device) => boolean,
+): { occupied: boolean; activeCount: number } {
+  const activeCount = devices.filter(
+    (d) => CONTROLLABLE_TYPES.has(d.type) && include(d) && isControllableActive(d),
+  ).length;
+  const occupied = devices.some((d) => {
+    if (d.type !== 'binary_sensor' || !include(d)) return false;
+    const bin = d as BinarySensorDevice;
+    if (!bin.active) return false;
+    return (
+      ['presence', 'occupancy', 'motion'].includes(bin.device_class ?? '') ||
+      /(?:^|[._-])(presence|occupancy|motion)$/.test(bin.alias)
+    );
+  });
+  return { occupied, activeCount };
+}
+
 function numericSensorValue(d: Device): number | null {
   if (d.type !== 'sensor' || !('value' in d) || d.value == null) return null;
   const raw = String(d.value).trim();
@@ -269,6 +301,7 @@ export interface TelemetryInput {
   countdowns: Countdown[];
   activityItems: ActivityItem[];
   scenesById: Record<string, { name: string }>;
+  ruleName?: (id: string) => string | undefined;
   confirmed: (d: Device) => boolean;
   isOffline: (alias: string) => boolean;
   nowMs: number;
@@ -277,7 +310,14 @@ export interface TelemetryInput {
 export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelemetry {
   const all = Object.values(input.devicesByAlias);
   const roomNameMap = new Map(input.rooms.map((r) => [r.id, r.name]));
-  const roomNameOf = (roomId: string) => roomNameMap.get(roomId) ?? roomId;
+  const roomNameOf = (roomId: string) => roomNameMap.get(roomId) ?? '未分配';
+  const insightRooms = readingRooms(input.devicesByAlias, input.isOffline);
+  function readingLink(alias?: string) {
+    if (!alias) return;
+    const device = input.devicesByAlias[alias];
+    const history = insightRooms.get(device.room)?.some(r => r.alias === alias && r.history);
+    return (history ? '/insights?sensor=' : '/device/') + encodeURIComponent(alias);
+  }
 
   // --- EV & Charger ---
   const pair = garagePair(all);
@@ -285,27 +325,25 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
   if (pair?.charger || pair?.vehicle) {
     const charger = pair.charger;
     const vehicle = pair.vehicle;
-    const chargerOffline = charger ? input.isOffline(charger.alias) : true;
-    const vehicleOffline = vehicle ? input.isOffline(vehicle.alias) : true;
+    const chargerOffline = !charger?.available || input.isOffline(charger.alias);
+    const vehicleOffline = !vehicle?.available || input.isOffline(vehicle.alias);
     const state = charger
       ? garageState({ ...charger, faults: Array.isArray(charger.faults) ? charger.faults : [] }, chargerOffline)
-      : vehicle?.charging
-        ? 'charging'
-        : vehicleOffline
-          ? 'offline'
-          : 'unplugged';
+      : vehicleOffline ? 'offline' : vehicle?.charging ? 'charging' : 'unplugged';
     const sessionSensor = input.devicesByAlias['other.charger_session_energy'];
     const sessionSensorVal = sessionSensor && input.confirmed(sessionSensor) ? numericSensorValue(sessionSensor) : null;
     ev = {
-      roomId: charger?.room || vehicle?.room || 'garage',
+      roomId: (charger ?? vehicle)?.room || '__unassigned__',
       state,
-      statusLabel: garageLabels[state],
+      statusLabel: chargerOffline && charger && !vehicleOffline ? '充电桩离线'
+        : !charger && !vehicleOffline ? formatVehicleCharging(vehicle?.charging) : garageLabels[state],
       charging: state === 'charging',
       offline: chargerOffline && vehicleOffline,
-      soc: vehicle && vehicle.soc != null && Number.isFinite(vehicle.soc)
+      vehicleOffline: !!vehicle && vehicleOffline,
+      soc: vehicle && !vehicleOffline && vehicle.soc != null && Number.isFinite(vehicle.soc)
         ? Math.max(0, Math.min(100, Math.round(vehicle.soc)))
         : null,
-      targetSoc: vehicle && !vehicleOffline && vehicle.target_soc != null
+      targetSoc: vehicle && !vehicleOffline && vehicle.target_soc != null && Number.isFinite(vehicle.target_soc)
         ? Math.max(0, Math.min(100, Math.round(vehicle.target_soc)))
         : null,
       rangeKm: vehicle && !vehicleOffline && vehicle.range_km != null && Number.isFinite(vehicle.range_km)
@@ -316,17 +354,17 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
         : null,
       sessionKwh: charger && !chargerOffline && charger.session_energy_kwh != null && Number.isFinite(charger.session_energy_kwh)
         ? Number(charger.session_energy_kwh)
-        : sessionSensorVal,
+        : chargerOffline ? null : sessionSensorVal,
     };
   }
 
   // --- Climate & Air ---
   const confirmedSensors = all.filter((d): d is SensorDevice => d.type === 'sensor' && input.confirmed(d));
   const pm25List: ClimatePm25[] = confirmedSensors
-    .filter((d) => d.device_class === 'pm25' || d.alias.endsWith('.pm25'))
+    .filter((d) => readingKind(d) === 'pm25')
     .flatMap((d) => {
       const value = numericSensorValue(d);
-      if (value == null) return [];
+      if (value == null || value < 0) return [];
       return [{ alias: d.alias, roomName: roomNameOf(d.room), value: Math.round(value), grade: aqiGrade(value) }];
     })
     .sort((a, b) => b.value - a.value);
@@ -340,14 +378,13 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
     })
     .sort((a, b) => a.level - b.level);
 
-  const indoorSensors = confirmedSensors.filter(
-    (d) => d.room !== 'other' && !/(^|[._-])(nas|cpu|gpu|disk|processor|server)([._-]|$)/i.test(d.alias),
-  );
-  const tempSensor = indoorSensors.find((d) => d.device_class === 'temperature' || d.alias.endsWith('.temperature'));
-  const humiditySensor = indoorSensors.find((d) => d.device_class === 'humidity' || d.alias.endsWith('.humidity'));
-  const luxSensor = indoorSensors.find((d) => d.device_class === 'illuminance' || d.alias.endsWith('.illuminance'));
+  const ambientSensors = confirmedSensors.filter((d) => d.room !== 'other' && numericSensorValue(d) != null);
+  const tempSensor = ambientSensors.find((d) => readingKind(d) === 'temperature');
+  const humiditySensor = ambientSensors.find((d) => readingKind(d) === 'humidity');
+  const luxSensor = ambientSensors.find((d) => readingKind(d) === 'illuminance');
 
   const occupiedSet = new Set<string>();
+  let presenceLink: string | undefined;
   for (const d of all) {
     if (d.type !== 'binary_sensor' || !input.confirmed(d)) continue;
     const bin = d as BinarySensorDevice;
@@ -355,15 +392,20 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
     const isPresence =
       ['presence', 'occupancy', 'motion'].includes(bin.device_class ?? '') ||
       /(?:^|[._-])(presence|occupancy|motion)$/.test(bin.alias);
-    if (isPresence && bin.room) occupiedSet.add(roomNameOf(bin.room));
+    if (isPresence && bin.room) {
+      occupiedSet.add(roomNameOf(bin.room));
+      presenceLink ??= '/device/' + encodeURIComponent(bin.alias);
+    }
   }
   const occupiedRooms = [...occupiedSet];
 
   const temperature = tempSensor ? formatSensorValue(tempSensor).replace('°C', '°') : null;
   const humidity = humiditySensor ? formatSensorValue(humiditySensor) : null;
   const illuminance = luxSensor ? formatSensorValue(luxSensor) : null;
+  const environment = pm25List[0]?.alias ?? tempSensor?.alias ?? humiditySensor?.alias ?? luxSensor?.alias;
   const climate: ClimateTelemetry = {
-    hasData: pm25List.length > 0 || filters.length > 0 || occupiedRooms.length > 0 || !!illuminance,
+    hasData: !!environment || filters.length > 0 || occupiedRooms.length > 0,
+    to: readingLink(environment ?? filters[0]?.alias) ?? presenceLink,
     primaryPm25: pm25List[0] ?? null,
     pm25List,
     filters,
@@ -374,7 +416,6 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
   };
 
   // --- Energy & NAS ---
-  const insightRooms = readingRooms(input.devicesByAlias, input.isOffline);
   function insightReadingLabel(d: SensorDevice): string {
     const entry = insightRooms.get(d.room)?.find((r) => r.alias === d.alias);
     const baseName = entry?.name || d.name;
@@ -386,7 +427,7 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
   const powerSensors = confirmedSensors.filter(
     (d) =>
       !d.alias.includes('charger_') &&
-      (d.device_class === 'power' || d.unit === 'W' || d.unit === 'kW' || d.alias.endsWith('_power')) &&
+      readingKind(d) === 'power' &&
       numericSensorValue(d) != null,
   );
   const primaryPower = powerSensors.find((s) => s.options?.history !== false) ?? powerSensors[0] ?? null;
@@ -401,11 +442,7 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
     powerLabel = insightReadingLabel(primaryPower);
   }
 
-  const energySensors = confirmedSensors.filter(
-    (d) =>
-      d.alias !== 'other.charger_session_energy' &&
-      (d.device_class === 'energy' || d.unit === 'kWh' || d.unit === 'Wh' || d.alias.endsWith('_energy')),
-  );
+  const energySensors = confirmedSensors.filter((d) => readingKind(d) === 'energy');
   const primaryEnergy = energySensors
     .map((s) => ({ s, val: numericSensorValue(s) }))
     .find((entry): entry is { s: SensorDevice; val: number } => entry.val != null);
@@ -424,23 +461,24 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
     cpuPct: nasCpuSensor && input.confirmed(nasCpuSensor) ? numericSensorValue(nasCpuSensor) : null,
   };
 
-  const sparkSource =
-    (primaryPower && primaryPower.options?.history !== false ? primaryPower : undefined) ??
-    (tempSensor && tempSensor.options?.history !== false ? tempSensor : undefined) ??
-    confirmedSensors.find((d) => (d.device_class === 'pm25' || d.alias.endsWith('.pm25')) && d.options?.history !== false);
+  const headline = primaryPower ?? primaryEnergy?.s;
+  const nasSource = nas.tempC != null ? nasTempSensor : nas.cpuPct != null ? nasCpuSensor : undefined;
+  const sparkSource = headline?.options?.history === false ? undefined : headline;
+  const sparkUnit = sparkSource?.unit?.trim() || (primaryPower ? 'W' : 'kWh');
   const sparklineTarget: SparklineTarget | null = sparkSource
     ? {
         alias: sparkSource.alias,
         label: insightReadingLabel(sparkSource),
-        unit: (sparkSource.unit?.trim() ?? '').replace('°C', '°'),
-        rawUnit: sparkSource.unit?.trim() ?? null,
+        unit: sparkUnit,
+        rawUnit: sparkUnit,
         precision: sensorPrecision(sparkSource),
         offline: input.isOffline(sparkSource.alias),
       }
     : null;
 
   const energy: EnergyTelemetry = {
-    hasData: Boolean(primaryPower) || Boolean(primaryEnergy) || Boolean(sparklineTarget) || nas.tempC != null || nas.cpuPct != null,
+    hasData: !!headline || !!nasSource,
+    to: readingLink(headline?.alias ?? nasSource?.alias),
     powerAlias: primaryPower?.alias ?? null,
     powerWatts,
     powerText,
@@ -459,32 +497,78 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
     const isGarage = Boolean(garagePair(list));
     const controls = list.filter((d) => CONTROLLABLE_TYPES.has(d.type));
     if (room.id === 'other' && !controls.length && !isGarage) continue;
-    const activeCount = controls.filter((d) => input.confirmed(d) && isControllableActive(d)).length;
-    const rTemp = list.find(
-      (d): d is SensorDevice =>
-        d.type === 'sensor' && input.confirmed(d) && ('device_class' in d && d.device_class === 'temperature' || d.alias.endsWith('.temperature')),
-    );
-    const rPm = list.find(
-      (d): d is SensorDevice =>
-        d.type === 'sensor' && input.confirmed(d) && ('device_class' in d && d.device_class === 'pm25' || d.alias.endsWith('.pm25')),
-    );
+    const { activeCount, occupied } = roomFocusMetrics(list, input.confirmed);
+    const rTemp = ambientSensors.find(d => d.room === room.id && readingKind(d) === 'temperature');
+    const rPm = pm25List.find(d => input.devicesByAlias[d.alias].room === room.id);
     const activeLights = list
       .filter((d): d is LightDevice => d.type === 'light' && 'brightness' in d && input.confirmed(d) && d.on)
       .sort((a, b) => (b.brightness ?? 100) - (a.brightness ?? 100));
     const topLight = activeLights[0];
     const tint = topLight ? rgbStr(lampColor(topLight), 0.34) : null;
+    let avgLamp: { r: number; g: number; b: number } | null = null;
+    if (activeLights.length) {
+      let r = 0, g = 0, b = 0, total = 0;
+      for (const light of activeLights) {
+        const w = light.brightness ?? 100;
+        const c = lampColor(light);
+        r += c.r * w;
+        g += c.g * w;
+        b += c.b * w;
+        total += w;
+      }
+      if (total > 0) avgLamp = { r: Math.round(r / total), g: Math.round(g / total), b: Math.round(b / total) };
+    }
+    let hudDot: string | null = null;
+    let hudTint: string | null = null;
+    let hudTone: 'ok' | 'cool' | 'danger' | undefined;
+    let hudStatus: string | null = null;
+    if (isGarage && ev) {
+      if (ev.charging) {
+        hudStatus = ev.soc != null ? `充电中 ${ev.soc}%` : '充电中';
+        hudDot = 'var(--color-ok)';
+        hudTint = 'color-mix(in oklab, var(--color-ok) 26%, transparent)';
+        hudTone = 'ok';
+      } else if (ev.state === 'fault') {
+        hudStatus = '故障';
+        hudDot = 'var(--color-danger)';
+        hudTint = 'color-mix(in oklab, var(--color-danger) 26%, transparent)';
+        hudTone = 'danger';
+      } else if (ev.soc != null) {
+        hudStatus = `${ev.soc}%`;
+        hudDot = avgLamp ? rgbStr(avgLamp, 1) : null;
+        hudTint = avgLamp ? rgbStr(avgLamp, 0.3) : null;
+      } else if (ev.state === 'plugged' || ev.state === 'paused' || ev.state === 'finished') {
+        hudStatus = ev.statusLabel;
+        hudDot = avgLamp ? rgbStr(avgLamp, 1) : null;
+        hudTint = avgLamp ? rgbStr(avgLamp, 0.3) : null;
+      } else if (ev.offline || ev.state === 'offline') {
+        hudStatus = ev.statusLabel;
+      } else {
+        hudStatus = [occupied && '有人', activeCount && `${activeCount} 开启`].filter(Boolean).join(' · ') || null;
+        hudDot = avgLamp ? rgbStr(avgLamp, 1) : (activeCount > 0 || occupied ? 'var(--color-ink)' : null);
+        hudTint = avgLamp ? rgbStr(avgLamp, 0.3) : null;
+      }
+    } else {
+      hudStatus = [occupied && '有人', activeCount && `${activeCount} 开启`].filter(Boolean).join(' · ') || null;
+      hudDot = avgLamp ? rgbStr(avgLamp, 1) : (activeCount > 0 || occupied ? 'var(--color-ink)' : null);
+      hudTint = avgLamp ? rgbStr(avgLamp, 0.3) : null;
+    }
     const tempFormatted = rTemp ? formatSensorValue(rTemp).replace('°C', '°') : null;
-    const pmVal = rPm ? numericSensorValue(rPm) : null;
 
     rooms.push({
       id: room.id,
       name: room.name,
       icon: resolveMdiName(room.icon),
       activeCount,
+      occupied,
       totalControls: controls.length,
       temp: tempFormatted && tempFormatted !== '--' ? tempFormatted : null,
-      pm25: pmVal == null ? null : Math.round(pmVal),
+      pm25: rPm?.value ?? null,
       tint,
+      hudDot,
+      hudTint,
+      hudTone,
+      hudStatus,
       has3d: Boolean(matchLayout(room.id, list)) || isGarage,
       isGarage,
     });
@@ -496,27 +580,29 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
   const nextEvent: PulseEvent | null = firstUp
     ? {
         key: firstUp.key,
-        name: firstUp.name,
+        name: firstUp.phase === '倒计时' && 'device' in firstUp.target
+          ? input.devicesByAlias[firstUp.target.device]?.name ?? '未知设备'
+          : firstUp.name,
         phase: firstUp.phase,
         dueText: householdTime(firstUp.due),
       }
     : null;
 
+  const names = {
+    scene: (id: string) => input.scenesById[id]?.name,
+    room: (id: string) => roomNameMap.get(id),
+    rule: input.ruleName,
+  };
   const recentItems: PulseItem[] = mergeAdjustments(input.activityItems)
     .slice(0, 3)
     .map((item) => {
-      const dev = item.alias ? input.devicesByAlias[item.alias] : undefined;
-      const isScene = item.kind === 'scene' || item.kind === 'scene_auto';
-      const title = isScene
-        ? input.scenesById[item.action]?.name ?? item.action
-        : dev?.name ?? item.alias ?? '家庭设备';
-      const detail = isScene
-        ? `${item.kind === 'scene_auto' ? '自动执行' : '执行场景'}${sceneSuffix(item)}`
-        : formatActionChinese(item.action, item.params ?? {}, dev?.type);
+      const [title, action] = activityTitle(item, input.devicesByAlias, names);
+      const summary = item.kind === 'scene_auto' ? '自动执行' : item.kind === 'scene' ? '执行场景'
+        : item.kind === 'automation' ? '已执行' : '';
       return {
         id: item.id,
         title,
-        detail: item.ok ? detail : item.message || `${detail}（未完成）`,
+        detail: item.ok ? action ?? summary : [action, activityError(item, input.devicesByAlias)].filter(Boolean).join(' · '),
         time: formatRelativeTime(item.ts, input.nowMs) || '',
         ok: item.ok,
       };
@@ -530,28 +616,28 @@ export function computeDashboardTelemetry(input: TelemetryInput): DashboardTelem
 
   // --- Command Status Pills ---
   const commandPills: CommandPill[] = [];
-  if (climate.primaryPm25) {
+  if (climate.primaryPm25 && climate.to) {
     commandPills.push({
       id: 'aqi',
-      label: `空气${climate.primaryPm25.grade.label} · PM2.5 ${climate.primaryPm25.value}`,
+      label: `${airQualityLabel(climate.primaryPm25.grade)} · PM2.5 ${climate.primaryPm25.value}`,
       tone: climate.primaryPm25.grade.tone,
-      to: '/insights',
+      to: climate.to,
     });
   }
-  if (energy.powerText) {
+  if (energy.powerText && energy.to) {
     commandPills.push({
       id: 'power',
       label: energy.powerLabel ? `${energy.powerLabel} ${energy.powerText}` : energy.powerText,
       tone: 'cool',
-      to: '/insights',
+      to: energy.to,
     });
   }
-  if (climate.occupiedRooms.length > 0) {
+  if (presenceLink) {
     commandPills.push({
       id: 'presence',
       label: `${climate.occupiedRooms[0]}${climate.occupiedRooms.length > 1 ? `等${climate.occupiedRooms.length}处` : ''}有人`,
       tone: 'ok',
-      to: '/insights',
+      to: presenceLink,
       pulse: true,
     });
   }
@@ -574,17 +660,25 @@ export function useDashboardTelemetry(confirmed: (d: Device) => boolean) {
   const schedules = useSchedulesStore();
   const scenes = useScenesStore();
   const activity = useActivityStore();
+  const automations = useAutomationsStore();
   const nowMs = ref(Date.now());
   let timer: ReturnType<typeof setInterval> | undefined;
 
-  onMounted(() => {
+  function resume() {
+    if (timer !== undefined) return;
+    nowMs.value = Date.now();
     timer = setInterval(() => {
       nowMs.value = Date.now();
     }, 30_000);
-  });
-  onUnmounted(() => {
-    if (timer) clearInterval(timer);
-  });
+  }
+  function pause() {
+    clearInterval(timer);
+    timer = undefined;
+  }
+  onMounted(resume);
+  onActivated(resume);
+  onDeactivated(pause);
+  onUnmounted(pause);
 
   return computed(() => {
     const scenesById: Record<string, { name: string }> = {};
@@ -596,6 +690,7 @@ export function useDashboardTelemetry(confirmed: (d: Device) => boolean) {
       countdowns: schedules.countdowns,
       activityItems: activity.items,
       scenesById,
+      ruleName: automations.displayName,
       confirmed,
       isOffline: (alias) => devices.isDeviceOffline(alias),
       nowMs: nowMs.value,

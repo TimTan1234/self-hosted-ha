@@ -82,6 +82,47 @@ test('room switcher moves the selected room to the left and changes its colour',
   expect(await ink(living)).not.toBe(await ink(gaming));
 });
 
+test('手机键盘离开更多时收起菜单，常用设备关闭后将焦点还给入口', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 683 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await setup(page);
+  await page.goto('/?token=dev-token');
+  const summary = page.locator('.mobile-more summary');
+  const menu = page.locator('.mobile-more-menu');
+  await summary.press('Enter');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator('.tab-link').last()).toBeFocused();
+  await summary.press('Enter');
+  await menu.getByRole('button', { name: '常用设备' }).press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(summary).toBeFocused();
+});
+
+test('手机上 Tab 遍历设置时焦点保持在底栏上方', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 683 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await setup(page);
+  await page.goto('/settings?token=dev-token');
+  const rows = page.locator('.settings-page .list-row:is(a,button)');
+  await expect(rows.last()).toBeVisible();
+  await page.locator('main').focus();
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Tab');
+    if (await page.locator('.bottom-tabbar :focus').count()) break;
+    const active = page.locator('main :focus');
+    await expect(active).toBeInViewport({ ratio: 1 });
+    const rect = (await active.boundingBox())!;
+    const bar = (await page.locator('.bottom-tabbar').boundingBox())!;
+    expect(rect.y + rect.height).toBeLessThanOrEqual(bar.y);
+    if (await rows.last().evaluate(node => node === document.activeElement)) break;
+  }
+  await expect(rows.last()).toBeFocused();
+});
+
 test('system theme follows the OS colour scheme in the desktop rail', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.clock.setFixedTime(new Date(2026, 11, 16, 11, 30));

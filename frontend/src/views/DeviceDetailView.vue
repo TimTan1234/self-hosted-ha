@@ -221,6 +221,16 @@ function goBack(): void {
 .detail-top h1 { text-align: center; font-size: var(--detail-size, 17px); font-weight: 600; line-height: 1.2; overflow: hidden; text-wrap: balance; padding-block: 2px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .detail-top div { grid-column: 3; display: flex; justify-content: flex-end; gap: 8px; }
 .device-drawer .detail-page { padding: 20px 24px 14px; --slider-h: 336px; }
+@media (width < 960px) and (height < 824px) {
+  .detail-page:has(.swatches) {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 2 * var(--space-4) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height: min-content;
+    padding-top: clamp(8px, 12dvh - 60px, 40px);
+    --detail-value-gap: clamp(12px, 6dvh - 22px, 26px);
+  }
+}
 @media (min-width: 960px) {
   .detail-page:has(.garage) { max-width: none; }
   .detail-page { padding-top: 14px; --detail-size: 20px; --touch-min: 52px; --detail-value-gap: 18px; }

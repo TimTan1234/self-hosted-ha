@@ -32,7 +32,11 @@ const HomeDeviceList = defineAsyncComponent(() => import('@/components/controls/
 const AssistantPendingCard = defineAsyncComponent(() => import('@/components/assistant/AssistantPendingCard.vue'));
 const HomeRooms = defineAsyncComponent({
   loader: () => import('@/components/HomeRooms.vue'),
-  onError(_, _retry, fail) { spatial.value = false; fail(); },
+  onError(_, _retry, fail) {
+    spatial.value = false;
+    view.value = false;
+    fail();
+  },
 });
 const router = useRouter();
 const assistant = useAssistantStore();
@@ -54,8 +58,15 @@ const edit = inject<() => void>('editFavorites');
 const all = computed(() => Object.values(devices.byAlias));
 const supported = useSpatialSupport();
 const switchable = computed(() => rooms.rooms.some(r => matchLayout(r.id, all.value.filter(d => d.room === r.id))) && supported.value);
-const spatial = ref(false);
-try { spatial.value = localStorage.getItem('ha_home_view') === '3d'; } catch { /* Storage is optional. */ }
+function initialSpatial(): boolean {
+  try {
+    const saved = localStorage.getItem('ha_home_view');
+    if (saved === '3d') return true;
+    if (saved === 'cards') return false;
+  } catch { /* Storage is optional. */ }
+  return typeof window !== 'undefined' && window.innerWidth >= 768;
+}
+const spatial = ref(initialSpatial());
 function select(value: boolean) {
   flight.instant = false;
   spatial.value = value;
@@ -67,7 +78,7 @@ const page = ref<HTMLElement>();
 let fading: Animation[] = [];
 function fade(to: number, duration: number, from?: number) {
   const before = fading;
-  fading = calm() ? [] : [...page.value?.querySelectorAll('.models, .pills, .bento-workspace, .command-pills') ?? []].flatMap(part =>
+  fading = calm() ? [] : [...page.value?.querySelectorAll('.bento-main') ?? []].flatMap(part =>
     part.animate?.({ opacity: [from ?? +getComputedStyle(part).opacity, to] },
       { duration, easing: to ? 'ease-out' : 'linear', fill: to ? 'none' : 'forwards' }) ?? []);
   before.forEach(animation => animation.cancel());
@@ -128,8 +139,8 @@ function openDevice(alias: string) {
 </script>
 
 <template>
-  <div ref="page" class="control-page home-page" :class="{ 'is-dashboard': !view }">
-    <AmbientLight :devices="all" :aurora="!view" />
+  <div ref="page" class="control-page home-page is-dashboard">
+    <AmbientLight :devices="all" :aurora="true" />
     <header class="home-header control-header" :class="{ switchable }">
       <h1>
         <button v-if="readings.temp" :aria-label="readings.temp.name + ' ' + readings.temperature + '，打开详情'" @click="openDevice(readings.temp.alias)">
@@ -139,6 +150,17 @@ function openDevice(alias: string) {
       </h1>
       <button v-if="readings.humidity" class="humidity" :aria-label="readings.humidity.name + ' ' + formatSensorValue(readings.humidity) + '，打开详情'"
         @click="openDevice(readings.humidity.alias)">{{ formatSensorValue(readings.humidity) }}</button>
+      <nav v-if="!loading && telemetry.commandPills.length" class="command-pills" aria-label="关键状态">
+        <RouterLink
+          v-for="pill in telemetry.commandPills"
+          :key="pill.id"
+          :to="pill.to"
+          class="cmd-pill"
+          :data-tone="pill.tone"
+        >
+          <span class="cmd-dot" :class="{ live: pill.pulse }" aria-hidden="true" />{{ pill.label }}
+        </RouterLink>
+      </nav>
       <ViewSwitch v-if="switchable" :spatial="spatial" @select="select" />
       <div class="actions">
         <button v-if="running || overviewOpen" class="lights-trigger glass" aria-haspopup="dialog" :aria-label="running + ' 台设备正在运行，查看全部设备'" @click="overviewOpen = !overviewOpen">
@@ -147,17 +169,6 @@ function openDevice(alias: string) {
         <AssistantButton />
       </div>
     </header>
-    <nav v-if="!view && !loading && telemetry.commandPills.length" class="command-pills" aria-label="关键状态">
-      <RouterLink
-        v-for="pill in telemetry.commandPills"
-        :key="pill.id"
-        :to="pill.to"
-        class="cmd-pill"
-        :data-tone="pill.tone"
-      >
-        <span class="cmd-dot" :class="{ live: pill.pulse }" aria-hidden="true" />{{ pill.label }}
-      </RouterLink>
-    </nav>
     <HouseholdReview />
     <section v-if="assistant.enabled && assistant.openPending.length" class="pending-section" aria-label="待确认操作">
       <AssistantPendingCard v-for="item in assistant.openPending" :key="item.id" :pending="item" />
@@ -170,15 +181,17 @@ function openDevice(alias: string) {
       <span class="sr-only">正在加载设备</span>
       <div v-for="n in 4" :key="n" class="skeleton-tile glass" />
     </section>
-    <HomeRooms v-else-if="switchable && view" :rooms="rooms.rooms" :devices="all" :confirmed="confirmed" @fallback="select(false)" />
     <div v-else class="bento-workspace" :class="{ 'has-side': hasSideWidgets }">
       <div class="bento-main">
+        <div v-if="switchable && view" class="spatial-stage-wrap">
+          <HomeRooms :rooms="rooms.rooms" :room-portals="telemetry.rooms" :devices="all" :confirmed="confirmed" @fallback="select(false)" />
+        </div>
         <section v-if="favoriteDevices.length" class="tile-grid" :aria-label="localOrder ? '本机常用设备' : '常用设备'">
           <DeviceTile v-for="d in favoriteDevices" :key="d.alias" :device="d" context="home"
             :show-room="duplicateNames.has(d.name)" @open="openDevice" @edit="edit?.()" />
         </section>
         <button v-else class="choose glass" @click="edit?.()">选择常用设备</button>
-        <RoomsMatrixCard v-if="telemetry.rooms.length" :rooms="telemetry.rooms" :switchable="switchable" @enter-3d="select(true)" />
+        <RoomsMatrixCard v-if="!(switchable && view) && telemetry.rooms.length" :rooms="telemetry.rooms" :switchable="switchable" @enter-3d="select(true)" />
       </div>
       <aside v-if="hasSideWidgets" class="bento-side" aria-label="状态与能源概览">
         <EvEnergyCard v-if="telemetry.ev" :ev="telemetry.ev" />
@@ -192,14 +205,16 @@ function openDevice(alias: string) {
 
 <style scoped>
 .home-page { gap: 20px; }
-.home-header { --header-gap: 10px; gap: var(--header-gap); font-family: var(--font-digits); }
+.home-header { --header-gap: 10px; gap: var(--header-gap); font-family: var(--font-digits); flex-wrap: wrap; }
 .home-header h1 { font: 300 3.25rem/1.15 var(--font-digits); letter-spacing: -.04em; }
 .home-header h1 button, .humidity { border: 0; background: none; padding: 0; letter-spacing: inherit; }
 .humidity { margin-right: auto; min-width: 44px; color: var(--color-ink-muted); font-size: var(--text-lg); align-self: end; }
 .home-header h1:has(+ .humidity) { margin-right: calc(14px - var(--header-gap)); }
 .command-pills {
+  order: 10; flex: 1 0 calc(100% + 32px); min-width: 0;
   display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
-  margin: -6px -16px -4px; padding: 2px 16px 4px;
+  scroll-padding-inline: 16px;
+  margin: 0 -16px -6px; padding: 2px 16px 6px;
 }
 .command-pills::-webkit-scrollbar { display: none; }
 .cmd-pill {
@@ -249,6 +264,12 @@ function openDevice(alias: string) {
   align-content: start;
   min-width: 0;
 }
+.spatial-stage-wrap {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
 .bento-side {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -278,7 +299,8 @@ function openDevice(alias: string) {
 .choose { border: 0; border-radius: var(--radius-md); min-height: 64px; }
 .skeleton-tile { height: 96px; border-radius: var(--radius-md); }
 @media (min-width: 768px) {
-  .command-pills { margin-inline: 0; padding-inline: 0; flex-wrap: wrap; }
+  .command-pills { flex: 1 0 100%; margin: 6px 0 0; padding: 0; flex-wrap: wrap; overflow: visible; }
+  .cmd-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .bento-main .tile-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .bento-side { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 }
@@ -288,6 +310,14 @@ function openDevice(alias: string) {
 }
 @media (min-width: 1024px) {
   .home-page.is-dashboard { gap: 16px; }
+  .home-header { row-gap: 10px; column-gap: 12px; }
+  .home-header:has(.command-pills) .humidity { margin-right: 0; align-self: center; }
+  .home-header .command-pills {
+    order: 0; flex: 1 1 260px; margin: 0; padding: 0;
+    align-items: center; overflow: visible;
+  }
+  .home-header .views { margin-left: auto; }
+  .home-header:not(.switchable) .actions { display: flex; gap: var(--header-gap); margin-left: auto; }
   .bento-workspace.has-side {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     gap: 20px;
@@ -323,11 +353,14 @@ function openDevice(alias: string) {
   from { opacity: 0; translate: 0 6px; scale: .985; }
 }
 @media (max-width: 767px) {
-  .switchable { display: grid; grid-template: 44px 44px / 1fr auto; row-gap: 8px; }
+  .home-page { gap: 12px; }
+  .home-header { margin-inline: -16px; padding-inline: 16px; }
+  .switchable { display: grid; grid-template: 44px 44px auto / 1fr auto; row-gap: 8px; }
   .switchable .actions { display: flex; gap: var(--header-gap); justify-content: end; }
   .switchable h1 { grid-area: 1 / 1; margin: 0; }
   .switchable .humidity { grid-area: 2 / 1; justify-self: start; align-self: center; }
   .switchable .views { grid-area: 2 / 2 / 3 / -1; justify-self: end; }
+  .switchable .command-pills { grid-area: 3 / 1 / 4 / -1; flex: none; margin: 0 -16px -6px; padding: 2px 16px 6px; }
   .switchable .lights-trigger { height: 44px; }
 }
 </style>

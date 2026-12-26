@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.spyOn(model, 'loadRoom').mockResolvedValue({} as never);
   vi.spyOn(model, 'room').mockImplementation(() => ({
     prepare: vi.fn(async () => {}), set: vi.fn(), bind: vi.fn(), cover: vi.fn(),
-    coarse: vi.fn(), neutral: vi.fn(), redraw: vi.fn(), update: vi.fn(), dispose: vi.fn(),
+    coarse: vi.fn(), hold: vi.fn(), isHeld: vi.fn(() => false), neutral: vi.fn(), redraw: vi.fn(), update: vi.fn(), dispose: vi.fn(),
   } as unknown as ReturnType<typeof model.room>));
 });
 afterEach(() => {

@@ -391,6 +391,10 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
     },
     update(next: Light, immediate: boolean) {
       const from = light;
+      if (from && JSON.stringify(from) === JSON.stringify(next)) {
+        view.stop('default');
+        return;
+      }
       function step(t: number) {
         const k = immediate || t === 1 ? t : easeOutQuart(t);
         const mix = (a: number,b: number) => a+(b-a)*k;
@@ -537,6 +541,8 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
     bind(b: () => DOMRect, p?: (markers: ProjectedMarker[]) => void) { bounds = b; project = p; },
     redraw: view.refit,
     coarse: view.coarse,
+    hold: view.hold,
+    isHeld: view.isHeld,
     neutral() {
       cancelTravel();
       origin = undefined;

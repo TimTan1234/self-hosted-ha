@@ -1,4 +1,6 @@
 .bento-card {
+  --color-ink-muted: var(--ink-muted-float);
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -64,9 +66,7 @@
   font-size: var(--text-base);
   font-weight: 600;
   letter-spacing: -0.015em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
 }
 
 .bento-head-end {
@@ -97,22 +97,22 @@
 
 .bento-badge[data-tone='ok'] {
   background: var(--color-ok-soft);
-  color: var(--color-ok);
+  color: color-mix(in oklab, var(--color-ok) 72%, var(--color-ink));
 }
 
 .bento-badge[data-tone='cool'] {
   background: color-mix(in oklab, var(--color-cool) var(--soft-opacity), transparent);
-  color: var(--color-cool);
+  color: color-mix(in oklab, var(--color-cool) 76%, var(--color-ink));
 }
 
 .bento-badge[data-tone='warm'] {
   background: color-mix(in oklab, var(--color-warm) var(--soft-opacity), transparent);
-  color: var(--color-warm);
+  color: color-mix(in oklab, var(--color-warm) 76%, var(--color-ink));
 }
 
 .bento-badge[data-tone='danger'] {
   background: var(--color-danger-soft);
-  color: var(--color-danger);
+  color: color-mix(in oklab, var(--color-danger) 76%, var(--color-ink));
 }
 
 .bento-dot {

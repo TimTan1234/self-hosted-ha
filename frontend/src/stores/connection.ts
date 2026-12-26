@@ -18,6 +18,7 @@ export const useConnectionStore = defineStore('connection', () => {
   const wsStatus = ref<WsConnectionStatus>('idle');
   const haConnected = ref(true);
   const lastSnapshotAt = ref<string | null>(null);
+  const hasLiveSnapshot = ref(false);
   const usingCachedSnapshot = ref(false);
   const awaitingSnapshot = ref(false);
   const controlsBlocked = computed(() => awaitingSnapshot.value || usingCachedSnapshot.value || !haConnected.value);
@@ -44,6 +45,7 @@ export const useConnectionStore = defineStore('connection', () => {
   function markLiveSnapshot(): void {
     awaitingSnapshot.value = false;
     lastSnapshotAt.value = new Date().toISOString();
+    hasLiveSnapshot.value = true;
     usingCachedSnapshot.value = false;
   }
 
@@ -100,6 +102,7 @@ export const useConnectionStore = defineStore('connection', () => {
     wsStatus.value = 'idle';
     haConnected.value = true;
     lastSnapshotAt.value = null;
+    hasLiveSnapshot.value = false;
     usingCachedSnapshot.value = false;
     wsReconnects.value = 0;
   }
@@ -110,6 +113,7 @@ export const useConnectionStore = defineStore('connection', () => {
     wsStatus,
     haConnected,
     lastSnapshotAt,
+    hasLiveSnapshot,
     usingCachedSnapshot,
     wsReconnects,
     status,

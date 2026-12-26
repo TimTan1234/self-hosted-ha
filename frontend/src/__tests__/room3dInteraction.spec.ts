@@ -109,6 +109,8 @@ describe('RoomStage focus, unfocus & accidental tap guard', () => {
     freeze: vi.fn(),
     redraw: vi.fn(),
     coarse: vi.fn(),
+    hold: vi.fn(),
+    isHeld: vi.fn(() => false),
     neutral: vi.fn(),
     swing: vi.fn(),
     travel: vi.fn(),

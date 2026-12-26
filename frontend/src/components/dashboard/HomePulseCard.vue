@@ -11,7 +11,7 @@ defineProps<{ pulse: PulseTelemetry }>();
     <div class="bento-head">
       <MdiIcon class="head-icon" :path="mdiHistory" :size="20" />
       <h2>实时动态</h2>
-      <RouterLink to="/activity" class="pulse-more">
+      <RouterLink to="/activity" class="pulse-more" aria-label="全部家庭动态">
         全部<MdiIcon :path="mdiChevronRight" :size="18" />
       </RouterLink>
     </div>
@@ -27,7 +27,7 @@ defineProps<{ pulse: PulseTelemetry }>();
         <span class="pulse-dot" :data-ok="item.ok || undefined" aria-hidden="true" />
         <div class="pulse-text">
           <strong>{{ item.title }}</strong>
-          <span>{{ item.detail }}</span>
+          <span v-if="item.detail">{{ item.detail }}</span>
         </div>
         <time v-if="item.time" class="pulse-time tabular-nums">{{ item.time }}</time>
       </li>
@@ -35,7 +35,7 @@ defineProps<{ pulse: PulseTelemetry }>();
   </section>
 </template>
 
-<style scoped src="./bento.css"></style>
+<style src="./bento.css"></style>
 <style scoped>
 .head-icon { color: var(--color-ink-muted); flex: none; }
 
@@ -55,6 +55,8 @@ defineProps<{ pulse: PulseTelemetry }>();
 .pulse-next {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  min-height: var(--touch-min);
   gap: 8px;
   padding: 10px 12px;
   border-radius: var(--radius-input);
@@ -63,15 +65,10 @@ defineProps<{ pulse: PulseTelemetry }>();
   font-size: var(--text-sm);
   box-shadow: inset 0 1px 0 var(--glass-hi);
 }
-.pulse-next-name {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.pulse-next-name { flex: 1 0 8em; overflow-wrap: anywhere; }
 .pulse-next-time {
   flex: none;
+  margin-left: auto;
   color: var(--color-cool);
   font-weight: 500;
   white-space: nowrap;
@@ -102,21 +99,17 @@ defineProps<{ pulse: PulseTelemetry }>();
   min-width: 0;
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: 1px 6px;
+  overflow-wrap: anywhere;
 }
 .pulse-text strong {
   font-size: var(--text-sm);
   font-weight: 600;
-  white-space: nowrap;
-  flex: none;
 }
 .pulse-text span {
   font-size: var(--text-sm);
   color: var(--color-ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .pulse-time {
   flex: none;

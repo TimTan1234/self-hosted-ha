@@ -109,6 +109,10 @@ function onVisibilityChange(): void {
 }
 
 watch(() => props.energy.sparklineTarget?.alias, (alias) => {
+  if (!active || (typeof document !== 'undefined' && document.hidden)) {
+    void loadHistory(undefined);
+    return;
+  }
   void loadHistory(alias);
 }, { immediate: true });
 
@@ -144,12 +148,12 @@ const spark = computed(() => {
   extendHistory(series, !target.offline);
   return buildSparklinePath(series, 280, 74, 8, { step: isStepUnit(target.rawUnit) });
 });
-const sparkRangeText = computed(() => {
+const sparkRange = computed(() => {
   const s = spark.value;
   const t = props.energy.sparklineTarget;
-  if (!s || !t) return '';
-  const unit = t.unit && t.unit !== '%' && t.unit !== '°' ? ` ${t.unit}` : t.unit;
-  return `24h 最低 ${readingNumber(s.min, t.precision, t.unit)}${unit} · 最高 ${readingNumber(s.max, t.precision, t.unit)}${unit}`;
+  if (!s || !t) return null;
+  const label = (value: number) => readingNumber(value, t.precision, t.unit) + (t.unit ? ' ' + t.unit : '');
+  return { min: label(s.min), max: label(s.max) };
 });
 
 const nasTempTone = computed(() => {
@@ -178,17 +182,19 @@ const hasNas = computed(() => props.energy.nas.cpuPct != null || props.energy.na
 </script>
 
 <template>
-  <RouterLink to="/insights" class="bento-card bento-energy">
+  <RouterLink :to="energy.to ?? '/insights'" class="bento-card bento-energy">
     <div class="bento-head">
-      <MdiIcon class="head-icon" :path="energy.powerText ? mdiLightningBoltOutline : mdiServerOutline" :size="20" />
-      <h2>{{ hasNas ? '能源与主机' : '能源' }}</h2>
-      <span v-if="energy.energyText" class="bento-badge energy-badge tabular-nums">{{ energy.energyLabel ? `${energy.energyLabel} ${energy.energyText}` : energy.energyText }}</span>
+      <MdiIcon class="head-icon" :path="energy.powerText || energy.energyText ? mdiLightningBoltOutline : mdiServerOutline" :size="20" />
+      <h2>{{ !hasNas ? '能源' : energy.powerText || energy.energyText ? '能源与主机' : '主机' }}</h2>
+      <span v-if="energy.powerText && energy.energyText" class="bento-badge energy-badge tabular-nums">
+        <span v-if="energy.energyLabel">{{ energy.energyLabel + ' ' }}</span><span>{{ energy.energyText }}</span>
+      </span>
       <span class="bento-head-end" aria-hidden="true"><MdiIcon :path="mdiChevronRight" :size="18" /></span>
     </div>
 
-    <div v-if="energy.powerText" class="power-headline">
-      <strong class="power-value tabular-nums">{{ energy.powerText }}</strong>
-      <span v-if="energy.powerLabel" class="power-label">{{ energy.powerLabel }}</span>
+    <div v-if="energy.powerText || energy.energyText" class="power-headline">
+      <strong class="power-value tabular-nums">{{ energy.powerText ?? energy.energyText }}</strong>
+      <span class="power-label">{{ energy.powerText ? energy.powerLabel : energy.energyLabel }}</span>
     </div>
 
     <div v-if="spark && energy.sparklineTarget" class="spark-wrap">
@@ -203,7 +209,9 @@ const hasNas = computed(() => props.energy.nas.cpuPct != null || props.energy.na
         <path :d="spark.line" class="spark-line" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
         <circle :cx="spark.lastX" :cy="spark.lastY" r="4" fill="currentColor" class="spark-dot" />
       </svg>
-      <p class="spark-caption tabular-nums">{{ energy.sparklineTarget.label }} · {{ sparkRangeText }}</p>
+      <p v-if="sparkRange" class="spark-caption tabular-nums">
+        <span>24 小时</span><span>最低 {{ sparkRange.min }}</span><span>最高 {{ sparkRange.max }}</span>
+      </p>
     </div>
 
     <div v-if="hasNas" class="nas-grid">
@@ -229,18 +237,35 @@ const hasNas = computed(() => props.energy.nas.cpuPct != null || props.energy.na
   </RouterLink>
 </template>
 
-<style scoped src="./bento.css"></style>
+<style src="./bento.css"></style>
 <style scoped>
 .bento-energy {
   --bento-glow: radial-gradient(88% 85% at 88% 88%, color-mix(in oklab, var(--color-cool) 16%, transparent), transparent 68%);
 }
 .head-icon { color: var(--color-cool); flex: none; }
-.energy-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bento-head {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+.bento-head-end { grid-area: 1 / -2; }
+.energy-badge {
+  justify-self: start;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  border-radius: var(--radius-input);
+}
+.energy-badge span:first-child { white-space: normal; overflow-wrap: anywhere; }
+@container (width < 320px) {
+  .energy-badge { grid-area: 2 / 1 / auto / -1; }
+}
 
 .power-headline {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  overflow-wrap: anywhere;
 }
 .power-value { font: 300 34px/1 var(--font-digits); letter-spacing: -0.03em; }
 .power-label { font-size: var(--text-sm); color: var(--color-ink-muted); }
@@ -264,11 +289,13 @@ const hasNas = computed(() => props.energy.nas.cpuPct != null || props.energy.na
   stroke-width: 2;
 }
 .spark-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
   font-size: var(--text-sm);
   color: var(--color-ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .nas-grid {
@@ -287,6 +314,7 @@ const hasNas = computed(() => props.energy.nas.cpuPct != null || props.energy.na
 .nas-item[data-tone='danger'] { --bar-tone: var(--color-danger); }
 .nas-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;

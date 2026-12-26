@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { mdiAirPurifier, mdiChevronRight, mdiRadar, mdiWeatherWindy } from '@mdi/js';
-import type { ClimateTelemetry } from '@/composables/useDashboardTelemetry';
+import { airQualityLabel, type ClimateTelemetry } from '@/composables/useDashboardTelemetry';
 import MdiIcon from '@/components/MdiIcon.vue';
 
 const props = defineProps<{ climate: ClimateTelemetry }>();
@@ -15,12 +15,12 @@ const hasChips = computed(() => Boolean(props.climate.temperature || props.clima
 </script>
 
 <template>
-  <RouterLink to="/insights" class="bento-card bento-air" :data-tone="primaryTone">
+  <RouterLink :to="climate.to ?? '/insights'" class="bento-card bento-air" :data-tone="primaryTone">
     <div class="bento-head">
       <MdiIcon class="head-icon" :path="climate.primaryPm25 ? mdiAirPurifier : mdiWeatherWindy" :size="20" />
       <h2>空气与环境</h2>
       <span v-if="climate.primaryPm25" class="bento-badge" :data-tone="climate.primaryPm25.grade.tone">
-        空气{{ climate.primaryPm25.grade.label }}
+        {{ airQualityLabel(climate.primaryPm25.grade) }}
       </span>
       <span v-else-if="climate.occupiedRooms.length" class="bento-badge" data-tone="ok">
         <span class="bento-dot live" />有人
@@ -38,7 +38,7 @@ const hasChips = computed(() => Boolean(props.climate.temperature || props.clima
       </div>
     </div>
 
-    <div v-if="filterItems.length || climate.occupiedRooms.length" class="air-row">
+    <div v-if="filterItems.length || (climate.occupiedRooms.length && climate.primaryPm25)" class="air-row">
       <div v-for="f in filterItems" :key="f.alias" class="filter-chip" :data-low="f.level < 20 || undefined">
         <div class="filter-ring">
           <svg viewBox="0 0 58 58" aria-hidden="true">
@@ -74,7 +74,7 @@ const hasChips = computed(() => Boolean(props.climate.temperature || props.clima
   </RouterLink>
 </template>
 
-<style scoped src="./bento.css"></style>
+<style src="./bento.css"></style>
 <style scoped>
 .bento-air {
   --air-accent: var(--color-ok);
@@ -95,10 +95,10 @@ const hasChips = computed(() => Boolean(props.climate.temperature || props.clima
 .head-icon { color: var(--air-accent); flex: none; }
 
 .pm-block { display: grid; gap: 10px; }
-.pm-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pm-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 8px; }
 .pm-value { font: 300 38px/1 var(--font-digits); letter-spacing: -0.03em; }
 .pm-value small { font-size: 15px; font-weight: 400; color: var(--color-ink-muted); margin-left: 5px; letter-spacing: 0; }
-.pm-meta { font-size: var(--text-sm); color: var(--color-ink-muted); white-space: nowrap; }
+.pm-meta { font-size: var(--text-sm); color: var(--color-ink-muted); overflow-wrap: anywhere; }
 
 .aqi-bar {
   position: relative;
@@ -114,7 +114,7 @@ const hasChips = computed(() => Boolean(props.climate.temperature || props.clima
   height: 16px;
   translate: -50% -50%;
   border-radius: 50%;
-  background: #fff;
+  background: var(--color-ink);
   border: 2.5px solid var(--color-bg);
   box-shadow: 0 2px 8px rgb(0 0 0 / 32%);
 }
@@ -154,7 +154,7 @@ const hasChips = computed(() => Boolean(props.climate.temperature || props.clima
 .filter-label {
   font-size: var(--text-sm);
   color: var(--color-ink-muted);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .radar-chip {
@@ -165,10 +165,10 @@ const hasChips = computed(() => Boolean(props.climate.temperature || props.clima
   padding: 6px 12px;
   border-radius: var(--radius-pill);
   background: var(--color-ok-soft);
-  color: var(--color-ok);
+  color: color-mix(in oklab, var(--color-ok) 72%, var(--color-ink));
   font-size: var(--text-sm);
   font-weight: 500;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .env-chips {
@@ -183,6 +183,6 @@ const hasChips = computed(() => Boolean(props.climate.temperature || props.clima
   color: var(--color-ink-muted);
   font-size: var(--text-sm);
   box-shadow: inset 0 1px 0 var(--glass-hi);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 </style>
