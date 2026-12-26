@@ -251,8 +251,9 @@ test.describe('车库舞台', () => {
   test('从首页往返车库复用同一块画布，再次静止后停止绘制', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto('/?token=dev-token');
-    const garageTab = page.getByRole('link', { name: '车库' });
-    const homeTab = page.getByRole('link', { name: '首页' });
+    const nav = page.getByRole('navigation', { name: '主导航' });
+    const garageTab = nav.getByRole('link', { name: '车库', exact: true });
+    const homeTab = nav.getByRole('link', { name: '首页', exact: true });
     await expect(garageTab).toBeVisible();
     await garageTab.click();
     await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
@@ -325,6 +326,44 @@ test.describe('车库舞台', () => {
 
     await page.getByRole('radio', { name: '3D 视图' }).click();
     await expect(canvas(page)).toBeVisible();
+    await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
+  });
+
+  test('切换车库建筑视图可旋转复位并持久化偏好', async ({ page }) => {
+    await open(page);
+    const group = page.getByRole('radiogroup', { name: '车库模型' });
+    test.skip((await group.count()) === 0, '本地未安装 garage.bin');
+
+    await page.getByRole('radio', { name: '车库建筑' }).click();
+    await expect(page.getByRole('radio', { name: '车库建筑' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('.garage-room-canvas canvas')).toBeVisible();
+    await expect(canvas(page)).toHaveCount(1);
+    await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
+
+    const before = await frames(page);
+    await page.mouse.move(640, 420);
+    await page.mouse.down();
+    await page.mouse.move(480, 380, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(() => frames(page)).toBeGreaterThan(before);
+    const resetBtn = page.getByRole('button', { name: '复位视角' });
+    await expect(resetBtn).toBeVisible();
+    await resetBtn.click();
+    await expect(resetBtn).toHaveCount(0);
+
+    await page.getByRole('radio', { name: '卡片视图' }).click();
+    await expect(page.locator('.beam')).toBeVisible();
+    await expect(canvas(page)).toHaveCount(0);
+
+    await page.getByRole('radio', { name: '3D 视图' }).click();
+    await expect(page.getByRole('radio', { name: '车库建筑' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('.garage-room-canvas canvas')).toBeVisible();
+    await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
+
+    await page.getByRole('radio', { name: '车辆模型' }).click();
+    await expect(page.getByRole('radio', { name: '车辆模型' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('.garage-room-canvas')).toHaveCount(0);
+    await expect(canvas(page)).toHaveCount(1);
     await expect.poll(() => frames(page), { timeout: 60000 }).toBeGreaterThan(0);
   });
 });

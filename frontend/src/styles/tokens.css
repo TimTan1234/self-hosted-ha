@@ -121,6 +121,19 @@
     --sky-backdrop:
       var(--dark, radial-gradient(85% 58% at 18% -6%, rgb(92 122 178 / 11%), transparent 66%), radial-gradient(70% 52% at 92% 102%, rgb(78 96 142 / 8%), transparent 68%))
       var(--light, radial-gradient(88% 62% at 16% -8%, rgb(255 255 255 / 78%), transparent 66%), radial-gradient(76% 58% at 88% 104%, rgb(176 196 224 / 30%), transparent 68%));
+
+    /* Spatial Command Bento tokens */
+    --bento-bg: var(--dark, rgb(255 255 255 / 6.5%)) var(--light, rgb(255 255 255 / 72%));
+    --bento-sheen:
+      var(--dark, linear-gradient(155deg, rgb(255 255 255 / 12%) 0%, rgb(255 255 255 / 2.5%) 38%, transparent 66%))
+      var(--light, linear-gradient(155deg, rgb(255 255 255 / 88%) 0%, rgb(255 255 255 / 28%) 44%, transparent 72%));
+    --bento-shadow:
+      var(--dark, inset 0 1px 0 rgb(255 255 255 / 20%), 0 14px 36px rgb(0 0 0 / 44%), 0 2px 6px rgb(0 0 0 / 28%))
+      var(--light, inset 0 1px 0 #fff, 0 12px 32px rgb(15 23 42 / 8%), 0 2px 6px rgb(15 23 42 / 5%));
+    --aurora-1: var(--dark, rgb(56 112 214 / 22%)) var(--light, rgb(122 178 255 / 22%));
+    --aurora-2: var(--dark, rgb(112 72 214 / 15%)) var(--light, rgb(186 154 255 / 16%));
+    --aurora-3: var(--dark, rgb(38 178 158 / 12%)) var(--light, rgb(112 214 192 / 14%));
+    --aqi-track: linear-gradient(90deg, #34D399 0%, #86EFAC 28%, #FBBF24 58%, #FB923C 80%, #F87171 100%);
     --ring-off: var(--dark, rgb(255 255 255 / 26%)) var(--light, rgb(20 30 45 / 26%));
     --lamp-ink: #14100a;
     --lamp-highlight: #fff;
@@ -201,6 +214,9 @@
       var(--dark, linear-gradient(180deg, rgb(255 255 255 / 4%) 0%, transparent 56%))
       var(--light, linear-gradient(180deg, rgb(255 255 255 / 44%) 0%, transparent 56%));
     --sky-backdrop: none;
+    --aurora-1: transparent;
+    --aurora-2: transparent;
+    --aurora-3: transparent;
   }
   [data-kiosk="true"] {
     --touch-min: 52px;

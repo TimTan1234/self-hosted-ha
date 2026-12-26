@@ -14,7 +14,7 @@ type GarageState = keyof typeof garageLabels;
 
 export function garageState(charger: EVChargerDevice, offline = false): GarageState {
   if (offline || !charger.available) return 'offline';
-  if (charger.faults.length) return 'fault';
+  if (charger.faults?.length) return 'fault';
   switch (charger.status) {
     case 'idle': case 'available': case 'unplugged': case 'charger_free': return 'unplugged';
     case 'plugged_in': case 'waiting': case 'stopped': case 'charger_insert': case 'charger_wait': return 'plugged';

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
-import { mdiAlertOutline, mdiClockOutline, mdiLightningBolt, mdiPlus } from '@mdi/js';
+import { mdiAlertOutline, mdiCarElectricOutline, mdiClockOutline, mdiGarage, mdiLightningBolt, mdiPlus } from '@mdi/js';
 import type { EVChargerDevice, VehicleDevice } from '@/api/types';
 import { useDevicesStore } from '@/stores/devices';
 import { useSchedulesStore } from '@/stores/schedules';
-import { sanitizeHttpUrl, useUiStore } from '@/stores/ui';
+import { sanitizeHttpUrl, useUiStore, type Garage3dMode } from '@/stores/ui';
 import { capable } from '@/composables/useSpatialSupport';
 import { flight } from '@/utils/flight';
 import { formatChargerFault, formatVehicleCharging } from '@/utils/deviceMeta';
+import { roomLayout } from '@/utils/roomSource';
 import ViewSwitch from '../ViewSwitch.vue';
 import { garageScene, garageCommand, garageLabels, garageState } from '@/utils/garage';
 import MdiIcon from '../MdiIcon.vue';
@@ -24,11 +25,24 @@ const ui = useUiStore();
 const state = computed(() => props.charger ? garageState(props.charger, devices.isDeviceOffline(props.charger.alias)) : undefined);
 const supported = computed(() => !!props.vehicle && !!props.charger && capable.value);
 const failed = ref(false);
+const roomFailed = ref(false);
 const GarageCanvas = defineAsyncComponent({
   loader: () => import('./GarageCanvas.vue'),
   onError(_, _retry, fail) { failed.value = true; fail(); },
 });
+const GarageRoomCanvas = defineAsyncComponent({
+  loader: () => import('./GarageRoomCanvas.vue'),
+  onError(_, _retry, fail) { roomFailed.value = true; fail(); },
+});
 const spatial = computed(() => supported.value && ui.spatial && !failed.value);
+const roomId = computed(() => props.charger?.room || props.vehicle?.room || 'garage');
+const roomDevices = computed(() => Object.values(devices.byAlias).filter(d => d.room === roomId.value));
+const roomSource = computed(() => supported.value ? roomLayout(roomId.value, roomDevices.value) : undefined);
+const showRoom = computed(() => spatial.value && !!roomSource.value && !roomFailed.value && ui.garage3dMode === 'room');
+const sceneModes: { value: Garage3dMode; label: string; short: string; icon: string }[] = [
+  { value: 'car', label: '车辆模型', short: '车模', icon: mdiCarElectricOutline },
+  { value: 'room', label: '车库建筑', short: '车库', icon: mdiGarage },
+];
 defineExpose({ spatial });
 const vehicleOffline = computed(() => !!props.vehicle && devices.isDeviceOffline(props.vehicle.alias));
 const scene = computed(() => garageScene(props.charger, props.vehicle, state.value === 'offline', vehicleOffline.value));
@@ -36,7 +50,22 @@ const otherOpen = ref(false);
 function select(value: boolean) {
   flight.instant = false;
   failed.value = false;
+  if (value) roomFailed.value = false;
   ui.selectView(value);
+}
+function selectScene(mode: Garage3dMode) {
+  if (mode === 'room') roomFailed.value = false;
+  ui.selectGarage3dMode(mode);
+}
+function moveScene(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const button = event.target as HTMLButtonElement;
+  const next = (event.key === 'Home' ? button.parentElement!.firstElementChild
+    : event.key === 'End' ? button.parentElement!.lastElementChild
+    : button.nextElementSibling ?? button.previousElementSibling) as HTMLButtonElement;
+  next.focus();
+  next.click();
 }
 const command = computed(() => props.charger && garageCommand(props.charger, devices.isDeviceOffline(props.charger.alias)));
 const pending = computed(() => [props.charger, props.vehicle].some(d => d && (d.pending || devices.isDevicePending(d.alias))));
@@ -86,7 +115,11 @@ function confirm() {
 <template>
   <section class="garage" :class="{ wall, detail, expanded: panel }" :data-state="state" aria-label="车辆与充电">
     <Transition name="view">
-      <GarageCanvas v-if="spatial" :scene="scene" :wall="wall" :interactive="!detail" @fallback="persist => persist ? select(false) : failed = true" />
+      <GarageRoomCanvas v-if="showRoom && roomSource" key="room" :source="roomSource" :devices="roomDevices"
+        :wall="wall" :interactive="!detail" :dim="scene.dim"
+        @fallback="persist => persist ? select(false) : roomFailed = true" />
+      <GarageCanvas v-else-if="spatial" key="car" :scene="scene" :wall="wall" :interactive="!detail"
+        @fallback="persist => persist ? select(false) : failed = true" />
     </Transition>
     <div class="hero">
       <div v-if="vehicle" role="group" :aria-label="vehicleLabel">
@@ -100,7 +133,17 @@ function confirm() {
       <div class="tools">
         <slot name="tools" />
         <Teleport v-if="supported" defer :disabled="!wall" to="#garage-switch">
-          <ViewSwitch :spatial="spatial" :wall="wall" @select="select" />
+          <div class="garage-switches">
+            <div v-if="spatial && roomSource && !roomFailed" class="segments garage-scene-switch" :class="{ wide: wall }" role="radiogroup" aria-label="车库模型" @keydown="moveScene">
+              <button v-for="item in sceneModes" :key="item.value" type="button" role="radio"
+                :aria-checked="ui.garage3dMode === item.value" :aria-label="item.label"
+                :tabindex="ui.garage3dMode === item.value ? 0 : -1" @click="selectScene(item.value)">
+                <MdiIcon :path="item.icon" :size="wall ? 22 : 18" />
+                <span class="scene-label">{{ item.short }}</span>
+              </button>
+            </div>
+            <ViewSwitch :spatial="spatial" :wall="wall" @select="select" />
+          </div>
         </Teleport>
       </div>
     </div>
@@ -165,6 +208,38 @@ function confirm() {
 .hero { position: relative; z-index: 1; pointer-events: none; }
 .hero :is(button, a, .tools, [role="radiogroup"]) { pointer-events: auto; }
 .tools { display: grid; justify-items: end; gap: 12px; }
+.garage-switches { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.segments.garage-scene-switch {
+  --seg-pad-y: 2px; --seg-pad-x: 2px; padding: var(--seg-pad-y) var(--seg-pad-x); flex: none;
+  border: 1px solid transparent;
+  background:
+    var(--liquid-sheen) padding-box,
+    linear-gradient(var(--glass-liquid), var(--glass-liquid)) padding-box,
+    var(--liquid-rim) border-box;
+  box-shadow: var(--liquid-shadow);
+  -webkit-backdrop-filter: blur(26px) saturate(2.0) brightness(var(--liquid-bright));
+  backdrop-filter: blur(26px) saturate(2.0) brightness(var(--liquid-bright));
+}
+.segments.garage-scene-switch button {
+  min-width: 0; min-height: 0; height: 44px; padding-inline: 12px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: var(--text-sm);
+}
+.segments.garage-scene-switch.wide button { height: 52px; padding-inline: 16px; font-size: var(--text-base); }
+@media (prefers-reduced-transparency: reduce) {
+  .segments.garage-scene-switch {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-border-control);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (max-width: 420px) {
+  .garage-switches { flex-direction: column-reverse; align-items: flex-end; gap: 8px; }
+  .segments.garage-scene-switch { width: 98px; }
+  .segments.garage-scene-switch button { padding-inline: 0; }
+  .scene-label { display: none; }
+}
 .device-drawer .detail .garage-canvas { position: absolute; z-index: -1; }
 .garage:not(.detail) .garage-canvas { z-index: 0; }
 @media (prefers-reduced-motion: no-preference) {

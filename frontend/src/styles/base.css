@@ -512,3 +512,26 @@ input.field::-webkit-search-cancel-button { filter: grayscale(1); }
 html { -webkit-tap-highlight-color: transparent; }
 .flight-overlay { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 .flight-overlay canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+:root[data-motion-idle="true"] .ambient.aurora::before,
+:root[data-motion-idle="true"] .tile[data-type="fan"] .tile-icon svg,
+:root[data-motion-idle="true"] .cmd-dot.live::after,
+:root[data-motion-idle="true"] .bento-dot.live::after,
+:root[data-motion-idle="true"] .bento-ev .arc-fill {
+  animation-play-state: paused !important;
+  will-change: auto !important;
+}
+
+:root[data-kiosk="true"] .ambient.aurora::before,
+:root[data-kiosk="true"] .tile[data-type="fan"] .tile-icon svg,
+:root[data-kiosk="true"] .cmd-dot.live::after,
+:root[data-kiosk="true"] .bento-dot.live::after,
+:root[data-kiosk="true"] .bento-ev .arc-fill {
+  animation: none !important;
+  will-change: auto !important;
+}
+
+:root[data-kiosk="true"] .cmd-dot.live::after,
+:root[data-kiosk="true"] .bento-dot.live::after {
+  opacity: 0 !important;
+}

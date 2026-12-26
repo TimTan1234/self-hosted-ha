@@ -20,6 +20,14 @@ watch(dialogOpen, value => { if (value) mounted.value = true; });
 
 const running = computed(() => scenesStore.isRunning(props.scene.id));
 const disabled = computed(() => running.value || connection.controlsBlocked);
+const sceneGlow = computed(() => {
+  const hint = `${props.scene.icon ?? ''} ${props.scene.name}`.toLowerCase();
+  if (/power|exit|logout|离开|离家|关闭|全关/.test(hint)) return 'rgb(148 163 184 / 24%)';
+  if (/sleep|weather-night|睡|夜/.test(hint)) return 'rgb(168 139 250 / 34%)';
+  if (/controller|gamepad|movie|游戏|观影/.test(hint)) return 'rgb(56 189 248 / 36%)';
+  if (/home|sunny|回家|早安/.test(hint)) return 'rgb(74 222 128 / 32%)';
+  return 'rgb(120 160 255 / 26%)';
+});
 
 watch(
   () => ui.screensaverActive,
@@ -53,7 +61,7 @@ onDeactivated(() => {
 
 <template>
   <button class="scene-chip-run" :data-loading="running || undefined" :aria-disabled="disabled"
-    :aria-label="scene.name" @touchend="held && $event.preventDefault()" @pointerdown="press" @pointerup="cancel" @pointerleave="cancel"
+    :aria-label="scene.name" :style="{ '--scene-glow': sceneGlow }" @touchend="held && $event.preventDefault()" @pointerdown="press" @pointerup="cancel" @pointerleave="cancel"
     @pointercancel="cancel" @blur="cancel" @contextmenu.prevent @keydown.shift.enter.prevent="dialogOpen = true"
     @click="!disabled && (!held || !$event.detail) && scenesStore.executeScene(scene.id)">
     <span class="glass"><MdiIcon :path="resolveSceneIcon(scene.icon)" :size="26" /></span>
@@ -74,15 +82,16 @@ onDeactivated(() => {
   border-radius: 50%;
   border: 1px solid transparent;
   background:
+    radial-gradient(85% 85% at 28% 22%, var(--scene-glow, transparent), transparent 68%) padding-box,
     var(--liquid-sheen) padding-box,
     linear-gradient(var(--color-surface), var(--color-surface)) padding-box,
     var(--liquid-rim) border-box;
-  box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-tile);
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 8px 20px color-mix(in oklab, var(--scene-glow, transparent) 55%, transparent), var(--shadow-tile);
   transition: scale var(--duration-spring) var(--ease-spring-snappy), background-color var(--duration-base) var(--ease-out), box-shadow var(--duration-base) var(--ease-out), filter var(--duration-fast) var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .scene-chip-run:not([aria-disabled="true"]):hover .glass {
-    box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow-tile-on);
+    box-shadow: inset 0 1px 0 var(--glass-hi), 0 10px 26px color-mix(in oklab, var(--scene-glow, transparent) 72%, transparent), var(--shadow-tile-on);
     filter: brightness(1.06);
   }
 }

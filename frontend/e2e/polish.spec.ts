@@ -91,3 +91,80 @@ test('cancelled navigation cannot change title, short rail scrolls and reduced m
   await expect(more).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#main-content')).toBeVisible();
 });
+
+test('starting at home still loads full activity history over 60 entries', async ({ page }) => {
+  const now = new Date(2026, 11, 16, 22, 36);
+  await page.clock.setFixedTime(now);
+  await page.addInitScript(() => localStorage.setItem('ha_theme', 'dark'));
+  const items = Array.from({ length: 65 }, (_, index) => {
+    const num = 65 - index;
+    return {
+      id: num,
+      ts: new Date(+now - (index + 1) * 120_000).toISOString(),
+      alias: `living_room.lamp_${num}`,
+      action: index % 2 === 0 ? 'turn_on' : 'turn_off',
+      source: 'user:phone',
+      kind: 'action',
+      ok: true,
+      params: {},
+      message: null,
+    };
+  });
+  const devices = Object.fromEntries(
+    items.map((item, index) => {
+      const num = 65 - index;
+      return [
+        item.alias,
+        {
+          alias: item.alias,
+          room: 'living_room',
+          name: `记录设备 ${num}`,
+          type: 'light',
+          available: true,
+          pending: false,
+          favorite: index === 0,
+          actions: ['turn_on', 'turn_off', 'toggle'],
+          icon: null,
+          options: {},
+          on: index % 2 === 0,
+          brightness: 80,
+          color_modes: ['brightness'],
+          color_temp_k: null,
+          rgb: null,
+          min_color_temp_k: null,
+          max_color_temp_k: null,
+        },
+      ];
+    }),
+  );
+  await page.routeWebSocket('**/ws**', ws => {
+    ws.send(JSON.stringify({
+      type: 'snapshot',
+      rooms: [{ id: 'living_room', name: '客厅', icon: 'mdi:sofa' }],
+      devices,
+      ha_connected: true,
+      scenes: [],
+      schedules: [],
+    }));
+  });
+  const limits: number[] = [];
+  await page.route('**/api/activity?*', async route => {
+    const url = new URL(route.request().url());
+    const limit = Number(url.searchParams.get('limit') ?? '50');
+    limits.push(limit);
+    await route.fulfill({ json: items.slice(0, limit) });
+  });
+
+  await page.goto('/?token=dev-token');
+  await expect(page.locator('.bento-pulse')).toContainText('记录设备 65', { timeout: 10_000 });
+  expect(limits).toContain(50);
+  expect(limits).not.toContain(10);
+
+  await page.locator('.mobile-more summary').click();
+  await page.getByRole('link', { name: '家庭动态', exact: true }).click();
+  const main = page.locator('#main-content');
+  await expect(main.locator('.entry-item')).toHaveCount(65);
+  expect(limits.some(n => n >= 65)).toBe(true);
+  await expect(main.locator('.entry-item').first()).toContainText('记录设备 65');
+  await expect(main.locator('.entry-item').last()).toContainText('记录设备 1');
+});

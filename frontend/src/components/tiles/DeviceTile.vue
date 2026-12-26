@@ -61,6 +61,14 @@ const lamp = computed(() => {
   const color = lampColor(d);
   return { color: rgbStr(color), ...lampContrast(color) };
 });
+const fanDur = computed(() => {
+  const d = device.value;
+  if (!active.value || effectiveDisplayType(d) !== 'fan') return;
+  const pct = 'percentage' in d && typeof d.percentage === 'number'
+    ? Math.max(10, Math.min(100, d.percentage))
+    : 45;
+  return `${(2.4 - (pct / 100) * 1.45).toFixed(2)}s`;
+});
 const tone = computed(() => {
   const d = device.value;
   if (!active.value || fault.value) return;
@@ -108,7 +116,7 @@ function toggle() {
     :data-pending="pending && !offline || undefined" :data-error="error && !offline || undefined"
     :data-offline="offline" :data-fault="fault || undefined"
     :data-dragging="draft != null || undefined" :data-adjustable="adjustable || undefined"
-    :style="{ '--v': (level ?? 0) + '%', '--c': lampColorStr, '--on-lamp': lamp?.ink }"
+    :style="{ '--v': (level ?? 0) + '%', '--c': lampColorStr, '--on-lamp': lamp?.ink, '--fan-dur': fanDur }"
     @pointerdown="down" @touchend="touchEnd" @contextmenu.prevent>
     <button class="tile-open-btn" :aria-label="label" @click="!consumeClick() && emit('open', device.alias)" />
     <div v-for="layer in 2" :key="layer" aria-hidden="true" class="tile-text" :class="{ 'tile-fill': layer === 2 }">
@@ -194,7 +202,16 @@ function toggle() {
 }
 .tile[data-lamp] {
   background: var(--surface-sheen), color-mix(in oklab, var(--c) var(--lamp-mix), var(--lamp-ground));
-  box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring), var(--shadow-tile-on);
+  box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-ring), 0 10px 28px color-mix(in oklab, var(--c) 24%, transparent), var(--shadow-tile-on);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tile[data-type="fan"][data-on]:not([data-pending]):not([data-offline="true"]) .tile-icon svg {
+    animation: fan-spin var(--fan-dur, 2s) linear infinite;
+  }
+}
+@keyframes fan-spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) {
+  .tile[data-type="fan"] .tile-icon svg { animation: none !important; }
 }
 .tile[data-lamp] .tile-fill {
   color: var(--on-lamp);

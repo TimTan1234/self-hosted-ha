@@ -514,7 +514,8 @@ export function isControllableActive(device: Device): boolean {
     return Boolean(cov.moving || (cov.position ?? 0) > 0);
   }
   if (device.type === 'ev_charger') {
-    return (device as EVChargerDevice).status === 'charging';
+    const status = (device as EVChargerDevice).status;
+    return status === 'charging' || status === 'charger_charging';
   }
   if (device.type === 'vehicle') {
     return (device as VehicleDevice).charging === true;

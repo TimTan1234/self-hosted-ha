@@ -323,6 +323,8 @@ test('insights separates room air, energy and charging without issuing actions',
     await route.fulfill({ json: { points } });
   });
   await page.goto('/?token=dev-token');
+  await expect(page.locator('.bento-energy .spark-svg')).toBeVisible();
+  requests = 0;
   await page.locator('.mobile-more summary').click();
   await page.getByRole('link', { name: '环境与能源' }).click();
   const center = page.locator('.insights');

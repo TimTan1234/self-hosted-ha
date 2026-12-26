@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import type { ActionResult } from '@/api/types';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type Garage3dMode = 'car' | 'room';
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error';
 
 export interface ToastItem {
@@ -15,6 +16,7 @@ export interface ToastItem {
 
 export const THEME_STORAGE_KEY = 'ha_theme';
 export const CHARGER_CONSOLE_URL_KEY = 'ha_charger_console_url';
+export const MOTION_IDLE_MS = 10_000;
 export function sanitizeHttpUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -126,6 +128,7 @@ export function applyKioskToDom(active: boolean): void {
   if (typeof document === 'undefined') return;
   if (active) {
     document.documentElement.dataset.kiosk = 'true';
+    document.documentElement.dataset.motionIdle = 'true';
   } else {
     delete document.documentElement.dataset.kiosk;
   }
@@ -140,6 +143,12 @@ export const useUiStore = defineStore('ui', () => {
   function selectView(value: boolean) {
     spatial.value = value;
     try { localStorage.setItem('ha_view', value ? '3d' : 'cards'); } catch { /* Session only. */ }
+  }
+  const garage3dMode = ref<Garage3dMode>('car');
+  try { garage3dMode.value = localStorage.getItem('ha_garage_3d') === 'room' ? 'room' : 'car'; } catch { /* Storage is optional. */ }
+  function selectGarage3dMode(mode: Garage3dMode) {
+    garage3dMode.value = mode;
+    try { localStorage.setItem('ha_garage_3d', mode); } catch { /* Session only. */ }
   }
   const theme = ref<ThemePreference>(readStoredTheme());
   const systemPrefersDark = ref(false);
@@ -163,6 +172,37 @@ export const useUiStore = defineStore('ui', () => {
     started: number;
     holds: Set<string>;
   }>();
+  let motionIdleTimer: ReturnType<typeof setTimeout> | undefined;
+  let motionSyncActive = false;
+
+  function clearMotionIdleTimer(): void {
+    if (motionIdleTimer !== undefined) {
+      clearTimeout(motionIdleTimer);
+      motionIdleTimer = undefined;
+    }
+  }
+
+  function pauseMotion(): void {
+    clearMotionIdleTimer();
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.motionIdle = 'true';
+  }
+
+  function wakeMotion(): void {
+    if (typeof document === 'undefined') return;
+    if (kioskMode.value || document.documentElement.dataset.kiosk === 'true' || document.hidden) {
+      pauseMotion();
+      return;
+    }
+    if ('motionIdle' in document.documentElement.dataset) {
+      delete document.documentElement.dataset.motionIdle;
+    }
+    clearMotionIdleTimer();
+    motionIdleTimer = setTimeout(() => {
+      motionIdleTimer = undefined;
+      document.documentElement.dataset.motionIdle = 'true';
+    }, MOTION_IDLE_MS);
+  }
 
   function setTheme(next: ThemePreference): void {
     theme.value = next;
@@ -193,6 +233,11 @@ export const useUiStore = defineStore('ui', () => {
       screensaverActive.value = false;
     }
     applyKioskToDom(active);
+    if (active) {
+      pauseMotion();
+    } else if (motionSyncActive) {
+      wakeMotion();
+    }
   }
 
   function setScreensaverActive(active: boolean): void {
@@ -318,19 +363,44 @@ export const useUiStore = defineStore('ui', () => {
     };
 
     window.addEventListener('storage', onStorage);
-    const updateClock = () => refreshCircadian();
-    document.addEventListener('visibilitychange', updateClock);
-    const interval = setInterval(updateClock, 60_000);
+    motionSyncActive = true;
+    if (
+      kioskMode.value ||
+      document.documentElement.dataset.kiosk === 'true' ||
+      window.location.pathname.startsWith('/kiosk')
+    ) {
+      pauseMotion();
+    } else {
+      wakeMotion();
+    }
+    const motionEvents = ['pointerdown', 'touchstart', 'keydown', 'scroll', 'wheel'] as const;
+    for (const eventName of motionEvents) {
+      window.addEventListener(eventName, wakeMotion, { capture: true, passive: true });
+    }
+    const onVisibilityChange = () => {
+      refreshCircadian();
+      if (document.hidden) pauseMotion();
+      else wakeMotion();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    const interval = setInterval(() => refreshCircadian(), 60_000);
 
     return () => {
+      motionSyncActive = false;
+      clearMotionIdleTimer();
+      for (const eventName of motionEvents) {
+        window.removeEventListener(eventName, wakeMotion, { capture: true });
+      }
+      delete document.documentElement.dataset.motionIdle;
       window.removeEventListener('storage', onStorage);
       colorScheme.removeEventListener('change', onColorSchemeChange);
-      document.removeEventListener('visibilitychange', updateClock);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       clearInterval(interval);
     };
   }
 
   function reset(): void {
+    clearMotionIdleTimer();
     for (const clock of toastTimers.values()) {
       clearTimeout(clock.timer);
     }
@@ -340,7 +410,7 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   return {
-    theme, spatial, selectView,
+    theme, spatial, selectView, garage3dMode, selectGarage3dMode,
     isDarkActive, displayDark,
     isNight,
     nightOverride,
