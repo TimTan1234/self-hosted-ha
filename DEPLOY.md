@@ -24,7 +24,7 @@ python3 -c "import secrets;print(secrets.token_urlsafe(32))"   # 生成管理员
 
 充电桩（可选，使用已在运行的 Feyree 服务）：
 - `FEYREE_URL=http://<NAS局域网IP>:<端口>` 或 `https://nas-1.tail07027b.ts.net`
-- `FEYREE_TOKEN` 留空（该服务无令牌）。
+- `FEYREE_TOKEN`：充电桩服务设置了 `API_TOKEN` 时填同一个值，没有设置时留空。打开 `<FEYREE_URL>/api/health` 可以查看，`auth_required` 为 `true` 就必须填。
 - 注意：`FEYREE_TOKEN` 非空只对自带的 `ev` profile 是必须的；自带充电桩不要与现有服务同时连接同一设备。
 
 ## 4. 设备配置

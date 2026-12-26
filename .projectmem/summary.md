@@ -1,32 +1,33 @@
 # projectmem - self-hosted-ha
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-26_
 
 ## Project purpose
 Replace this placeholder with a concise description of what this project does, who it serves, and the main technologies or runtime assumptions.
 
 ## Recent issues
+- [OPEN] #0090 Dashboard (uncommitted): garage3d.spec.ts:251 fails, getByRole link 车库 now matches three links on the home page (needs exact) [frontend/e2e/garage3d.spec.ts:251] (open)
+- [OPEN] #0087 Dashboard (uncommitted): the 24 h curve is loaded once and never again while the app stays open, and not retried after an error [frontend/src/components/dashboard/EnergyNasCard.vue] (open)
+  - Partial attempt: DASH-R1: curve loads again when the page is shown after 10 minutes and after an error. Partial: a page that stays visible never loads it again and draws a flat line to now [frontend/src/components/dashboard/EnergyNasCard.vue]
+- [OPEN] #0084 Dashboard (uncommitted): untouched pages draw 60 frames/s (was 0): aurora drift, fan-spin and ping dots; also wall panel and room page with a running fan [frontend/src/components/tiles/AmbientLight.vue, frontend/src/components/tiles/DeviceTile.vue] (open)
+  - Partial attempt: DASH-R1: one switch data-motion-idle stops the loops 10 s after the last touch, wall panel never plays them. Partial: the 60 s clock in ui.ts calls wakeMotion, so home and room page draw 60 fps for 10 s of every minute [frontend/src/stores/ui.ts:386]
 - [OPEN] #0071 scripts/verify-pwa-lighthouse.mjs --desktop fails since the V2 redesign: it waits for .rail-status, which no longer exists [frontend/scripts/verify-pwa-lighthouse.mjs:234] (open)
 - [OPEN] #0034 Gaming room purifier filter sensor missing from config.home so filter reminder has no usable sensor [config.home/devices.yaml] (open)
 - [OPEN] #0001 ha_client _request drops late subscribe_trigger answers: `not fut.done()` is false after wait_for timeout [backend/app/core/ha_client.py:524,528] (open)
-- [DONE] #0070 App icons and favicon still use the old warm black and terracotta look instead of the V2 style [frontend/public/icons] (fixed)
-- [DONE] #0069 Default car misses the plan: 4.55 m long instead of 4.71, wheelbase 3.20 m instead of 2.80, headlights are black glass without a lamp part [frontend/tools/car/mpv.json] (fixed)
-- [DONE] #0068 Air conditioner end caps show polygon corners in all four private room models (red line in FRONTEND_V2_PLAN.md 6.4) [.dev-ha/rooms/source] (fixed)
-- [DONE] #0067 bedroom_yinuo model: basket contents cut through the basket wall in three places; blanket looks like a slab [.dev-ha/rooms/source/bedroom-yinuo] (fixed)
-- [DONE] #0066 Gaming room model: bottom and left window trim bars have inverted normals and render dark grey [.dev-ha/rooms/source/gaming/gaming.mjs] (fixed)
-- [DONE] #0065 Living room at night is flat grey and about 60 % brighter than other rooms; a test render without `night` in its layout matches them [.dev-ha/rooms/living_room.json] (fixed)
-- [DONE] #0064 Inputs for re-baking the private rooms exist only in ~/.cache/self-hosted-ha-v2-look; clearing that cache makes a re-bake impossible [.dev-ha/rooms/source/gaming/kit.mjs:14] (fixed)
-- [DONE] #0063 On a real graphics card the car shows rows of tiny bright dots along body creases (not visible with software rendering) [frontend/src/spatial/garage.ts] (fixed)
-- [DONE] #0062 Room-off reports a curtain as unconfirmed one second after the command while it is still closing [frontend/src/composables/useRoomOff.ts:19] (fixed)
-- [DONE] #0061 Garage shows a vehicle that is offline like a normal one: charge and range keep their normal colour, nothing says offline [frontend/src/components/details/GarageStage.vue:75] (fixed)
-- ...and 58 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
+- [DONE] #0091 Room opened directly: 复位视角 can appear although nobody turned the room; syncRotated() runs 240 ms into the 6 degree entrance swing [frontend/src/components/RoomStage.vue:169] (fixed)
+- [DONE] #0089 Dashboard (uncommitted): phone room strip starts at x=0 instead of 16 (no scroll-padding), pills are 36 px high (rule 44), tiles fade twice at the view switch [frontend/src/components/dashboard/RoomsMatrixCard.vue, frontend/src/views/HomeView.vue] (fixed)
+- [DONE] #0088 Dashboard (uncommitted): family-rooms.spec.ts:289 fails, the home page curve adds a third history request (expected 2) [frontend/e2e/family-rooms.spec.ts:289] (fixed)
+- [DONE] #0086 Dashboard (uncommitted): 实时功耗 adds MOES switch and charger, curve shows MOES only (7.13 kW above a 34.5 W curve); 128.6 kWh badge is the PC [frontend/src/composables/useDashboardTelemetry.ts] (fixed)
+- [DONE] #0085 Dashboard (uncommitted): opening the app at home cuts the activity page to 10 entries; fetchActivity(10) marks the list as loaded [frontend/src/composables/useDashboardTelemetry.ts:561] (fixed)
+- [DONE] #0083 MO-1 worktree: after a browser swipe-back with its own animation the return flight still plays, and the next room entry has no motion [frontend/src/utils/flight.ts:pop] (fixed)
+- [DONE] #0082 MO-1 worktree: on entering a room the device dots stay hidden behind the flying model until about 860 ms, then pop in all at once [frontend/src/components/RoomStage.vue:show()] (fixed)
+- [DONE] #0081 Commit b7fad18 fails one browser test on a clean checkout: family-rooms.spec.ts counts 7 and 37 tiles, which needs the garage devices that are only in the uncommitted config.home/devices.yaml [frontend/e2e/family-rooms.spec.ts:132] (fixed)
+- [DONE] #0080 Phone 更多 menu can open again by itself: the native toggle event of <details> arrives after a quick close, sees open=true with menuOpen=false and sets menuOpen back to true (1 of 6 browser runs under load) [frontend/src/components/AppShell.vue:95] (fixed)
+- [DONE] #0079 Garage: first visit shows a blank page for about 70 ms, the car follows about 280 ms after the numbers, no entrance motion [frontend/src/components/details/GarageCanvas.vue:12] (fixed)
+- ...and 75 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...8 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
-- Weekly schedule name is optional: a blank name saves an automatic one (device + action, device cut to 20 chars, max 40), and the field shows blank when the stored name equals the automatic one. The running/all device list uses real DeviceTiles in a sheet. [frontend/src/components/controls/ScheduleEditorDialog.vue]
-- V2 3D views fall back to the card view when WebGL2 is missing or only software rendering exists (renderer name swiftshader/llvmpipe/software/basic render). Measured: one garage frame costs 0.4-1.6 s in software. failIfMajorPerformanceCaveat alone is not enough, headless Chromium ignores it. [frontend/src/spatial/]
-- Charging port of the user's BYD M6 is at the rear right (user, 2026-12-24). Default car.bin uses port right x=1.62 y=0.98; camera stands on the port side, cable leaves toward the car end nearest the port, horizontal offset is not mirrored. [frontend/src/spatial/garage.ts]
-- Wall panel is a HUAWEI MatePad 11.5 (user, 2026-12-24), about 3:2. Wall layouts must hold 12 tiles without scrolling from 1100x620 to 1280x830; below 752 px height the header becomes one row. [frontend/src/components/kiosk/KioskRoomView.vue]
+- ...12 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - Room names in config.home are Chinese (user, 2026-12-24): 客厅, 游戏室, Yi Nuo 卧室, Poo Yee 卧室, 阳台, 其他; ids unchanged. Browser tests that read config.home use these names. Takes effect after deploying the config and restarting the hub. [config.home/devices.yaml]
 - Garage car replacement: npm run car converts any .glb plus car.json to one packed file (max 3 MB, 8 draws), src/assets/models/local/car.bin overrides the default MPV and stays out of git. Guide: frontend/tools/car/README.md [frontend/tools/car/]
 - Room files store baked light as 8-bit sqrt(value/max) with one max list per plane (planes[].max) and one for furniture (S.max, capped at 4). A single max per layer left walls 38 of 255 steps and showed contour bands in dim light. [frontend/src/spatial/roomFile.ts]
@@ -38,40 +39,44 @@ Replace this placeholder with a concise description of what this project does, w
 - Room markers: arrangeMarkers pushes close dots apart per frame along directions fixed at the start of the frame (no swapping while dragging), hit targets stay 44/52 px, a short line links a dot above the wall edge to it. Sweep over the drag range: at most 0.9 px jump per 0.25 degree. [frontend/src/utils/room3d.ts]
 - Scenes gaming, gaming_room_off and all_off use bedroom_yinuo.fan (tower fan, now in the gaming room); config.home rooms of the three moved fans match the hub. Bedroom fans stay out of all_off on purpose (user left the choice to us, 2026-12-25). [config.home/scenes.yaml]
 - Garage car is the user's own BYD M6 file (Sketchfab, Ddiaz Design, CC BY-NC-SA 4.0): private use only, never in the public repository. Replaces the plan to use the CGTrader BYD Song Plus. Charging port measured at x 1.660 m, y 0.954 m, right side. [.dev-ha/garage/m6/README.md]
+- config.home enables the garage: room garage (order 6, 其他 moves to 7), garage.charger (favourite) and garage.car, source feyree. The hub needs FEYREE_URL in .env; when it is empty the garage page still shows the car, but charger and car stay offline. [config.home/devices.yaml]
+- Room transitions (user, 2026-12-25): one live canvas per room travels between home page and room page (critically damped, 0.46 s in, 0.40 s out), rooms switch side by side, cards grow out of dots, garage entrance 1.25 s. Replaces "back has no transition". Astra builds it from 2026-12-28. [frontend/DESIGN.md]
+- Room transitions, measured on b7fad18: HomeView stays in KeepAlive (starts moving 60 ms earlier on a 4x slower CPU than a rebuild); canvases over 1.7 MP are drawn at about 1.1 MP while the room moves and sharp again at rest (tablet switch gap 67 ms to 33 ms). [frontend/src/spatial/view.ts]
+- Room-motion packages MO-2-R1, MO-3 and MO-4 are coded by Gemini Neon high (Paseo antigravity/gemini-4-neon) instead of Astra, because the ChatGPT quota is out until 2026-12-28 (user, 2026-12-25: 让gemini继续做). Main session still reviews, records and runs all tests. [frontend/]
 
 ## Notes
-- gotcha: real cards for 3D checks on this laptop: sg render -c with VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/intel_icd.json (or radeon_icd.json) plus --use-angle=vulkan --ignore-gpu-blocklist --enable-gpu --enable-features=Vulkan. Never run the e2e suite that way: it expects software rendering =... [frontend/src/spatial/view.ts]
-- Home data 2026-12-24: the user moved gaming_room.fan to Poo Yee's bedroom and bedroom_yinuo.fan to the gaming room in the hub, but the scenes gaming, gaming_room_off and all_off still use gaming_room.fan. Ask before changing config.home/scenes.yaml. [config.home/scenes.yaml]
-- gotcha: the hub reads scenes.yaml only on the first start; afterwards scenes live in its database. Removing a device from devices.yaml leaves stored scenes with one failed action (unknown_device) per run until the scene is edited on the scene page. [config.home/scenes.yaml]
-- Gaming room wiring from the 24 h recording: bulb_1 and bulb_2 go offline about 70 s after MOES 1 turns off, light_strip stays online. User: strip runs round the desk, wall lamp is on MOES 1, strip too (contradicts the recording, asked again). [config.home/devices.yaml]
-- gotcha: a 3D room file is used only if its id equals the room id and at least one alias in the layout belongs to that room; the home page skips rooms without devices. A finished model without a bound hub device therefore never shows. [frontend/src/utils/roomLayouts.ts]
-- New feature: feat(frontend): rebuild the UI with glass cards, 3D rooms and a 3D garage [frontend/e2e/homeSample.ts]
-- Correction (user, 2026-12-25): the gaming-room light strip is NOT powered through MOES 1; only the ceiling bulbs and the wall lamp are. The bedroom of the second 3D model has no devices yet, so it stays hidden. [config.home/devices.yaml]
-- Correction to issue #0067: the source of the bedroom_yinuo model is .dev-ha/rooms/source/bedroom/bedroom.mjs, not the folder bedroom-yinuo. [.dev-ha/rooms/source/bedroom/bedroom.mjs]
-- gotcha: single-layer cloth in the room scripts needs { sheet: true, two: true }; with two alone the bake drops back-facing triangles and close-ups show jagged holes. [.dev-ha/rooms/source/bedroom/bedroom.mjs]
-- gotcha: Playwright's software renderer shows z-fighting on the sample living-room rug at home-page size (0.5 mm gap); real Intel and AMD chips do not. Take 3D pictures for docs with sg render and a real chip. [frontend/tools/spatial/living_room.mjs]
+- gotcha: the 3D car is drawn only on the garage page and needs both an ev_charger and a vehicle device in one room; without them the 车库 entry is missing from the navigation, even if car.bin is in the web build. [frontend/src/components/details/GarageStage.vue]
+- New feature: feat(config): enable the garage room, charger and car [config.home/devices.yaml]
+- Merge: docs(design): set the rules for the room transitions
+- gotcha: Chromium calls window popstate listeners in registration order (capture does not help) and runs microtasks between them, so vue-router's afterEach fires before later listeners. Register a listener that must come first before createWebHistory(). [frontend/src/router/index.ts]
+- gotcha: a DevTools screencast at tablet size (1885x1234) stalls the display for 250 to 950 ms while the garage draws. Judge smoothness there with a trace of SkiaRenderer::SwapBuffers, use the screencast only for picture jumps. [frontend/src/spatial/garage.ts]
+- gotcha: page parts that mount later than the page (async RoomStage) miss the animations started in the Transition enter hook and pop in. pageEnter in flight.ts watches for them for 310 ms with a MutationObserver. [frontend/src/utils/flight.ts]
+- Merge: feat(frontend): make the room transitions continuous
+- gotcha: the real charger service now requires a token (/api/health says auth_required true); a hub with empty FEYREE_TOKEN gets HTTP 403 on /ws and the garage stays offline. Use that service's API_TOKEN, not MYTNB_API_TOKEN. DEPLOY.md and .env.example corrected. [DEPLOY.md]
+- gotcha: users can turn a 3D room to azimuth 6-84 and elevation 16-68 degrees; check every new room model at these limits. A window hole without a display-only pane shows there as a black slit, and wall pieces need 1 mm overlap against hairline cracks. [frontend/src/spatial/room.ts]
+- New feature: feat(frontend): add Spatial Command Bento dashboard and garage 3D room view [frontend/src/components/dashboard/ClimateAirCard.vue]
 
 ## Key files
+- `config.home/devices.yaml`
+- `frontend/src/components/RoomStage.vue`
 - `backend/app/core/actions.py`
 - `FRONTEND_V2_PLAN.md`
-- `config.home/devices.yaml`
-- `frontend/src/components/details/GarageStage.vue`
-- `backend/app/api/routes.py`
 - `frontend/src/styles/base.css`
+- `frontend/src/components/details/GarageStage.vue`
+- `frontend/e2e/family-rooms.spec.ts`
+- `frontend/DESIGN.md`
+- `backend/app/api/routes.py`
 - `frontend/src/components/kiosk/KioskRoomView.vue`
-- `frontend/src/components/RoomStage.vue`
+- `frontend/src/spatial/garage.ts`
+- `frontend/src/spatial/view.ts`
+- `DEPLOY.md`
 - `backend/app/core/discovery.py`
 - `backend/app/core/capabilities.py`
 - `frontend/src/utils/deviceMeta.ts`
 - `frontend/src/components/details/LightDetailPanel.vue`
-- `frontend/src/spatial/garage.ts`
-- `frontend/src/spatial/view.ts`
+- `family-rooms.spec.ts`
 - `config.home/scenes.yaml`
 - `frontend/src/stores/devices.ts`
-- `frontend/DESIGN.md`
-- `backend/app/api/ws.py`
-- `backend/app/automations/base.py`
-- `DEPLOY.md`
 
 ## Open questions
 - None logged yet.
