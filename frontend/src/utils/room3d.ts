@@ -1,5 +1,5 @@
 import { glowChannel } from './glow';
-export { roomLayout } from './roomSource';
+export { roomLayout, wholeLayout } from './roomSource';
 import type { Device } from '@/api/types';
 import type { Header } from '@/spatial/roomFile';
 import { lampColor } from '@/components/tiles/tileState';
@@ -14,7 +14,8 @@ export interface Point {
   kelvin?: number; level?: number; tint?: number[]; tap?: boolean; morph?: string; show?: string;
 }
 interface Angle { azimuth: number; elevation: number }
-export interface Layout { size: [number, number, number]; room: string; night?: [number, number, number]; wall: Angle; phone: Angle; devices: Point[] }
+export interface RoomArea { id: string; area: [number, number][]; angle?: Angle }
+export interface Layout { size: [number, number, number]; room: string; night?: [number, number, number]; wall?: Angle; phone: Angle; devices: Point[]; rooms?: RoomArea[] }
 export function canTap(d: Device, point: Point) {
   return !d.protect_power && (d.type === 'light' || d.type === 'fan' || (d.type === 'switch' && point.tap === true));
 }

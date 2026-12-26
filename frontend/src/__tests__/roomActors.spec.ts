@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.spyOn(model, 'loadRoom').mockResolvedValue({} as never);
   vi.spyOn(model, 'room').mockImplementation(() => ({
     prepare: vi.fn(async () => {}), set: vi.fn(), bind: vi.fn(), cover: vi.fn(),
-    coarse: vi.fn(), hold: vi.fn(), isHeld: vi.fn(() => false), neutral: vi.fn(), redraw: vi.fn(), update: vi.fn(), dispose: vi.fn(),
+    coarse: vi.fn(), hold: vi.fn(), isHeld: vi.fn(() => false), pose: vi.fn(), neutral: vi.fn(), redraw: vi.fn(), update: vi.fn(), dispose: vi.fn(),
   } as unknown as ReturnType<typeof model.room>));
 });
 afterEach(() => {
@@ -127,7 +127,89 @@ it('reuses the landing rect on reversal and settles the old room before lifting 
     flight.cancel?.();
     flight.pair = false;
     flight.room = flight.to = '';
+    flight.area = undefined;
     vi.unstubAllGlobals();
+  }
+});
+
+it('uses whole-house area rect and angle for enter pose and return travel', async () => {
+  const room = await make('area-room');
+  const slot = room.slot = document.createElement('div');
+  host.append(slot);
+  room.canvas.dataset.frames = '2';
+  const tileRect = new DOMRect(10, 20, 120, 90);
+  const areaRect = new DOMRect(200, 150, 90, 70);
+  const angle = { turn: -24, tilt: 18 };
+  vi.spyOn(room.canvas, 'getBoundingClientRect').mockReturnValue(tileRect);
+  vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue(tileRect);
+  rest(room);
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  flight.pair = true;
+  flight.to = 'home';
+  flight.area = (id) => id === 'area-room' ? { rect: areaRect, angle } : undefined;
+  try {
+    flight.lift!('area-room');
+    expect(room.stage.pose).toHaveBeenCalledWith(-24, 18);
+    expect(takeoff(room)).toBe(areaRect);
+    lend(room, host, () => tileRect, vi.fn(), { light, failed: vi.fn() });
+    room.stage.travel = vi.fn();
+    leaveRoom(room, tileRect);
+    expect(flight.land!()).toBe(true);
+    expect(room.stage.travel).toHaveBeenCalledWith(areaRect, 0, expect.any(Function), expect.any(Function), angle);
+  } finally {
+    flight.cancel?.();
+    flight.pair = false;
+    flight.room = flight.to = '';
+    flight.area = undefined;
+    vi.unstubAllGlobals();
+  }
+});
+
+it('resumes the enter fade-in from computed opacity after lift, takeoff, and lend', async () => {
+  const room = await make('fade-room');
+  const slot = room.slot = document.createElement('div');
+  host.append(slot);
+  room.canvas.dataset.frames = '2';
+  const tileRect = new DOMRect(10, 20, 120, 90);
+  const areaRect = new DOMRect(200, 150, 90, 70);
+  const angle = { turn: -24, tilt: 18 };
+  vi.spyOn(room.canvas, 'getBoundingClientRect').mockReturnValue(tileRect);
+  vi.spyOn(slot, 'getBoundingClientRect').mockReturnValue(tileRect);
+  rest(room);
+
+  let currentOpacity = '0.35';
+  const cancel = vi.fn(() => {
+    currentOpacity = '1';
+  });
+  const animate = vi.fn(() => ({ cancel } as unknown as Animation));
+  room.canvas.animate = animate;
+  room.canvas.getAnimations = () => [{ cancel } as unknown as Animation];
+  vi.spyOn(globalThis, 'getComputedStyle').mockImplementation(
+    () => ({ opacity: currentOpacity } as CSSStyleDeclaration),
+  );
+  flight.area = (id) => id === 'fade-room' ? { rect: areaRect, angle } : undefined;
+  try {
+    flight.lift!('fade-room');
+    expect(animate).toHaveBeenCalledWith([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
+    animate.mockClear();
+
+    expect(takeoff(room)).toBe(areaRect);
+    lend(room, host, () => tileRect, vi.fn(), { light, failed: vi.fn() });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenCalledWith(
+      [{ opacity: 0.35 }, { opacity: 1 }],
+      { duration: expect.closeTo(140 * 0.65, 5), easing: 'ease-out' },
+    );
+
+    rest(room);
+    currentOpacity = '1';
+    animate.mockClear();
+    lend(room, host, () => tileRect, vi.fn(), { light, failed: vi.fn() });
+    expect(animate).not.toHaveBeenCalled();
+  } finally {
+    flight.cancel?.();
+    flight.area = undefined;
   }
 });
 

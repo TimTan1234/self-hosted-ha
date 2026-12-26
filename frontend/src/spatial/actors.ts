@@ -131,9 +131,13 @@ export function lend(actor: Actor, host: HTMLElement, bounds: () => DOMRect, pro
   actor.stage.hold(false);
   // A room that turns back half way is still here. It keeps moving until the pan takes it over.
   if (actor.canvas.parentElement !== host) {
+    const seen = Number(getComputedStyle(actor.canvas).opacity || 1);
     actor.canvas.getAnimations?.().forEach(animation => animation.cancel());
     actor.canvas.style.cssText = '';
     host.append(actor.canvas);
+    if (seen < 1) {
+      actor.canvas.animate?.([{ opacity: seen }, { opacity: 1 }], { duration: 140 * (1 - seen), easing: 'ease-out' });
+    }
   }
   actor.stage.bind(actor.bounds = bounds, actor.project = project);
   actor.cover();
@@ -184,11 +188,15 @@ flight.lift = id => {
   if (!actor || moving === actor || !actor.canvas.dataset.frames || !actor.canvas.isConnected) return;
   actor.stage.hold(false);
   track(actor);
-  const c = departure = actor.canvas.getBoundingClientRect();
+  const area = flight.area?.(id);
+  const c = departure = area?.rect ?? actor.canvas.getBoundingClientRect();
   actor.slot?.closest('.pic')?.getAnimations?.().forEach(animation => animation.cancel());
   actor.slot?.closest<HTMLElement>('.cell')?.style.removeProperty('z-index');
+  actor.slot?.closest<HTMLElement>('.big-slot, .small-slot')?.style.removeProperty('z-index');
   actor.canvas.style.cssText = `inset:auto;left:${c.left}px;top:${c.top}px;width:${c.width}px;height:${c.height}px`;
   overlay.append(actor.canvas);
+  if (area?.angle) actor.stage.pose(area.angle.turn, area.angle.tilt);
+  if (area) actor.canvas.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
 };
 
 export function takeoff(actor: Actor) {
@@ -209,22 +217,38 @@ export function leaveRoom(actor: Actor, area: DOMRect) {
   const finish = () => {
     if (moving === actor) flight.cancel?.();
   };
-  function fade() {
+  function fade(then?: () => void) {
     if (!canvas.animate) return finish();
-    canvas.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: 'ease-out' }).onfinish = finish;
+    const anim = canvas.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'forwards' });
+    anim.onfinish = () => {
+      if (moving !== actor) return;
+      finish();
+      if (actor.slot?.isConnected && !actor.lent && !actor.discarded) then?.();
+    };
   }
   if (!flight.pair || flight.to !== 'home' || !actor.slot) return fade();
   flight.room = actor.id;
   flight.land = () => {
     flight.land = undefined;
-    const rect = actor.slot?.isConnected ? actor.slot.getBoundingClientRect() : undefined;
+    const area = actor.slot?.isConnected ? flight.area?.(actor.id) : undefined;
+    const rect = area?.rect ?? (actor.slot?.isConnected ? actor.slot.getBoundingClientRect() : undefined);
     if (!rect?.width) {
       fade();
       return false;
     }
     departure = rect;
     if (actor.home) stage.update(actor.home.light(), true);
-    stage.travel(rect, 0, finish);
+    if (area) {
+      stage.travel(
+        rect,
+        0,
+        () => {},
+        () => fade(() => canvas.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' })),
+        area.angle,
+      );
+    } else {
+      stage.travel(rect, 0, finish);
+    }
     return true;
   };
 }

@@ -8,8 +8,10 @@ import { getActor, rest } from '@/spatial/actors';
 import * as roomModel from '@/spatial/room';
 import { ghostOpacity, type Header } from '@/spatial/roomFile';
 import { useConnectionStore } from '@/stores/connection';
-import { airChange, pillTint, roomLayout } from '@/utils/room3d';
-import { pickInitialFocus, planStage, swapSlot, type StageRoom } from '@/utils/homePlan';
+import { airChange, pillTint, roomLayout, wholeLayout, type Layout } from '@/utils/room3d';
+import { matchLayout, matchWholeLayout } from '@/utils/roomLayouts';
+import * as roomSource from '@/utils/roomSource';
+import { areaOriginRect, pickInitialFocus, planStage, swapSlot, type StageRoom } from '@/utils/homePlan';
 
 const red = { type: 'light', available: true, on: true, brightness: 25, rgb: [240, 0, 0] } as LightDevice;
 it('胶囊仅混合在线亮灯，按亮度加权', () => {
@@ -152,9 +154,12 @@ it.each([0, 1, 4, 5, 7])('小房间数量 %i 在宽屏与手机上布局合理�
   expect(phone.tiles).toHaveLength(smallCount);
   if (smallCount === 0) {
     expect(phone.height).toBe(phone.stageH);
-  } else if (smallCount <= 4) {
+  } else if (smallCount <= 5) {
     const rowYs = new Set(phone.tiles.map((t) => t[1]));
     expect(rowYs.size).toBe(1);
+    if (smallCount === 5) {
+      expect(phone.stageH).toBe(32 + Math.min(290, 358 * 0.82));
+    }
   } else {
     const rowYs = new Set(phone.tiles.map((t) => t[1]));
     expect(rowYs.size).toBe(2);
@@ -435,5 +440,296 @@ it('stage.prepare() 尚未完成时灯状态变化，完成后 stage.update 收�
       rest(actor);
       actor.canvas.dispatchEvent(new Event('webglcontextlost'));
     }
+  }
+});
+
+it('全屋布局按 rooms 字段识别，不误配同名房间，无全屋时保持原规则', () => {
+  const lampA: LightDevice = {
+    alias: 'room_a.lamp',
+    name: '灯',
+    room: 'room_a',
+    available: true,
+    pending: false,
+    favorite: false,
+    type: 'light',
+    actions: ['toggle'],
+    options: {},
+    on: true,
+    brightness: 80,
+    color_modes: ['brightness'],
+    rgb: null,
+    color_temp_k: null,
+    min_color_temp_k: null,
+    max_color_temp_k: null,
+    icon: null,
+    last_changed: null,
+    protect_power: false,
+  };
+  const wholeSample: Layout = {
+    room: 'whole_a',
+    size: [12, 2, 14],
+    phone: { azimuth: 12, elevation: 56 },
+    devices: [{ alias: 'room_a.lamp', at: [2, 1, 2] }],
+    rooms: [{ id: 'room_a', area: [[0, 0], [4, 0], [4, 5], [0, 5]] }],
+  };
+  const roomSample: Layout = {
+    room: 'room_a',
+    size: [4, 3, 5],
+    wall: { azimuth: 35, elevation: 32 },
+    phone: { azimuth: 40, elevation: 36 },
+    devices: [{ alias: 'room_a.lamp', at: [2, 1, 2] }],
+  };
+  const files = {
+    layouts: {
+      '../assets/rooms/local/whole_a.json': wholeSample,
+      '../assets/rooms/room_a.json': roomSample,
+    },
+    models: {
+      '../assets/rooms/local/whole_a.bin': '/whole_a.bin',
+      '../assets/rooms/room_a.bin': '/room_a.bin',
+    },
+  };
+
+  expect(matchWholeLayout([lampA], files)?.layout).toBe(wholeSample);
+  expect(wholeLayout([lampA], files)).toEqual({ layout: wholeSample, url: '/whole_a.bin' });
+  expect(matchLayout('whole_a', [lampA], files)).toBeUndefined();
+  expect(roomLayout('whole_a', [lampA], files)).toBeUndefined();
+  expect(matchLayout('room_a', [lampA], files)?.layout).toBe(roomSample);
+
+  const withoutWhole = {
+    layouts: { '../assets/rooms/room_a.json': roomSample },
+    models: { '../assets/rooms/room_a.bin': '/room_a.bin' },
+  };
+  expect(matchWholeLayout([lampA], withoutWhole)).toBeUndefined();
+  expect(wholeLayout([lampA], withoutWhole)).toBeUndefined();
+  expect(matchLayout('room_a', [lampA], withoutWhole)?.layout).toBe(roomSample);
+
+  expect(matchWholeLayout([{ ...lampA, alias: 'other.lamp' }], files)).toBeUndefined();
+});
+
+it('全屋排第一且不压小房间比例，手机 5 个小房间一行排布', () => {
+  const whole: StageRoom = {
+    id: 'whole_a',
+    size: [12, 2, 14],
+    phone: { azimuth: 12, elevation: 56 },
+    whole: true,
+  };
+  const rooms = makeRooms(5);
+  expect(pickInitialFocus([
+    { id: 'room_a', occupied: true, activeCount: 5 },
+    { id: 'whole_a', occupied: false, activeCount: 0, whole: true },
+  ])).toBe('whole_a');
+
+  const withoutWhole = planStage(rooms, 614, 800, true);
+  const withWhole = planStage([whole, ...rooms.slice(0, 5)], 614, 800, true);
+  // Small room scaling must ignore the much larger whole-house footprint (places[2] and withoutWhole.places[1] are both small_0).
+  expect(withWhole.places[2]!.pic[2]).toBeCloseTo(withoutWhole.places[1]!.pic[2], 1);
+  // Whole-house is vertically centered between the title line (38px) and stage bottom.
+  const [, by, , bh] = withWhole.places[0]!.pic;
+  expect(by).toBeCloseTo(38 + (withWhole.stageH - 38 - bh) / 2, 2);
+
+  // Only whole-house model fills stage width.
+  const solo = planStage([whole], 614, 800, true);
+  expect(solo.stageW).toBe(614);
+  expect(solo.places[0]!.tile[2]).toBe(614);
+
+  // Swapped into a small tile, whole-house uses its own fit scale.
+  const swapped = planStage([rooms[0]!, whole, ...rooms.slice(1, 5)], 614, 800, true);
+  expect(swapped.places[1]!.pic[2]).toBeLessThanOrEqual(swapped.places[1]!.tile[2] * 0.42);
+  expect(swapped.places[2]!.pic[2]).toBeCloseTo(withWhole.places[2]!.pic[2], 1);
+
+  // Phone with 5 small rooms: 1 row of 5 tiles, stageH = 32 + min(290, 0.82 * W).
+  const phone5 = planStage([whole, ...rooms.slice(0, 5)], 358, 844, false);
+  const rowYs = new Set(phone5.tiles.map((t) => t[1]));
+  expect(rowYs.size).toBe(1);
+  expect(phone5.tiles).toHaveLength(5);
+  expect(phone5.stageH).toBe(32 + Math.min(290, 358 * 0.82));
+  const expectedTileW = (358 - 8 * 4) / 5;
+  expect(phone5.tiles[0]![2]).toBeCloseTo(expectedTileW, 2);
+  expect(phone5.tiles[0]![3]).toBeCloseTo(expectedTileW + 30, 2);
+  expect(phone5.height).toBeCloseTo(phone5.stageH + 12 + expectedTileW + 30, 2);
+  const [, py, , ph] = phone5.places[0]!.pic;
+  expect(py).toBeCloseTo(32 + (phone5.stageH - 32 - ph) / 2, 2);
+});
+
+it('onPicture 投影落在画布内，areaOriginRect 正确计算起点矩形与角度差', () => {
+  const home = { size: [12, 2, 14] as [number, number, number], phone: { azimuth: 12, elevation: 56 } };
+  const area: [number, number][] = [[0, 0], [6, 0], [6, 4], [3, 4], [3, 6], [0, 6]];
+  const points = roomModel.onPicture(
+    { size: home.size, wall: 0.1 },
+    home.phone,
+    400,
+    300,
+    area.map(([x, z]) => [x, 0, z]),
+  );
+  expect(points).toHaveLength(area.length);
+  for (const [x, y] of points) {
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x).toBeLessThanOrEqual(400);
+    expect(y).toBeGreaterThanOrEqual(0);
+    expect(y).toBeLessThanOrEqual(300);
+  }
+
+  const room = { size: [4, 3, 5] as [number, number, number], phone: { azimuth: 40, elevation: 36 } };
+  const angle = { azimuth: 12, elevation: 56 };
+  const box = new DOMRect(100, 80, 400, 300);
+  const result = areaOriginRect(home, room, box, points, angle);
+  expect(result).toBeDefined();
+  expect(result!.angle).toEqual({ turn: -28, tilt: 20 });
+  expect(result!.rect.width).toBeGreaterThan(0);
+  expect(result!.rect.height).toBeGreaterThan(0);
+
+  const withoutAngle = areaOriginRect(home, room, box, points);
+  expect(withoutAngle?.angle).toBeUndefined();
+});
+
+it('travelPose 在进入、返回和中途反向时角度连续', () => {
+  const start = { turn: -28, tilt: 20, zoom: 1 };
+  const end = { turn: 0, tilt: 0 };
+  expect(roomModel.travelPose(start, end, 0, 0, 1)).toEqual(start);
+  expect(roomModel.travelPose(start, end, 1, 0, 1)).toEqual({ turn: 0, tilt: 0, zoom: 1 });
+
+  const backTarget = { turn: -28, tilt: 20 };
+  const midBack = roomModel.travelPose({ turn: 0, tilt: 0, zoom: 1.5 }, backTarget, 0.5, 1, 0);
+  expect(midBack.turn).toBeCloseTo(-14, 10);
+  expect(midBack.tilt).toBeCloseTo(10, 10);
+  expect(midBack.zoom).toBeCloseTo(1.25, 10);
+
+  const reverseStart = roomModel.travelPose(midBack, end, 0.5, 0.5, 1);
+  expect(reverseStart.turn).toBeCloseTo(midBack.turn, 10);
+  expect(reverseStart.tilt).toBeCloseTo(midBack.tilt, 10);
+  expect(roomModel.travelPose(midBack, end, 1, 0.5, 1)).toEqual({ turn: 0, tilt: 0, zoom: 1 });
+});
+
+it('全屋加载失败时消失且不变胶囊，回退到有人房间', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const connection = useConnectionStore();
+  connection.setHaConnected(true);
+  connection.markLiveSnapshot();
+
+  const wholeLayoutMock = {
+    layout: {
+      room: 'whole_a',
+      size: [12, 2, 14] as [number, number, number],
+      phone: { azimuth: 12, elevation: 56 },
+      devices: [{ alias: 'living_room.ceiling_light', at: [2, 1, 2] }],
+      rooms: [{ id: 'living_room', area: [[0, 0], [4, 0], [4, 5], [0, 5]] as [number, number][] }],
+    },
+    url: '/whole_a.bin',
+  };
+  vi.spyOn(roomSource, 'wholeLayout').mockReturnValue(wholeLayoutMock);
+
+  const fakeHeader: Header = {
+    version: 2,
+    size: [4, 3, 5],
+    wall: 0.1,
+    width: 4,
+    L: 4,
+    lay: { lamp: 3, pendant: 3 },
+    max: Array(12).fill(1),
+    lo: [0, 0, 0],
+    span: 1,
+    planes: [],
+  } as unknown as Header;
+
+  vi.spyOn(roomModel, 'loadRoom').mockImplementation(async (url) => {
+    if (url === '/whole_a.bin') throw new Error('whole load failed');
+    return { S: fakeHeader } as never;
+  });
+  vi.spyOn(roomModel, 'room').mockImplementation(() => ({
+    prepare: vi.fn(async () => {}),
+    set: vi.fn(),
+    bind: vi.fn(),
+    cover: vi.fn(),
+    coarse: vi.fn(),
+    hold: vi.fn(),
+    isHeld: vi.fn(() => false),
+    pose: vi.fn(),
+    neutral: vi.fn(),
+    redraw: vi.fn(),
+    update: vi.fn(),
+    dispose: vi.fn(),
+  } as unknown as ReturnType<typeof roomModel.room>));
+
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('innerWidth', 1280);
+  const origOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 614 });
+
+  const main = document.createElement('main');
+  document.body.append(main);
+
+  const devices: LightDevice[] = [
+    {
+      alias: 'living_room.ceiling_light', name: '吸顶灯', room: 'living_room',
+      available: true, pending: false, favorite: true, type: 'light', actions: ['toggle'],
+      options: {}, on: false, brightness: null, color_modes: ['brightness'], rgb: null,
+      color_temp_k: null, min_color_temp_k: null, max_color_temp_k: null, icon: null,
+      last_changed: null, protect_power: false,
+    },
+    {
+      alias: 'bedroom.bed_light', name: '床头灯', room: 'bedroom',
+      available: true, pending: false, favorite: true, type: 'light', actions: ['toggle'],
+      options: {}, on: true, brightness: 80, color_modes: ['brightness'], rgb: null,
+      color_temp_k: null, min_color_temp_k: null, max_color_temp_k: null, icon: null,
+      last_changed: null, protect_power: false,
+    },
+  ];
+  const rooms = [
+    { id: 'living_room', name: '客厅' },
+    { id: 'bedroom', name: '主卧' },
+  ];
+  const roomPortals = [
+    {
+      id: 'living_room', name: '客厅', icon: null, activeCount: 0, occupied: false, totalControls: 1,
+      temp: null, pm25: null, tint: null, hudDot: null, hudTint: null, hudStatus: null,
+      has3d: true, isGarage: false,
+    },
+    {
+      id: 'bedroom', name: '主卧', icon: null, activeCount: 1, occupied: true, totalControls: 1,
+      temp: null, pm25: null, tint: null, hudDot: null, hudTint: null, hudStatus: '有人',
+      has3d: true, isGarage: false,
+    },
+  ];
+
+  const wrapper = mount(HomeRooms, {
+    attachTo: main,
+    props: { rooms, roomPortals, devices, confirmed: (d) => d.available, running: 1 },
+    global: {
+      plugins: [pinia],
+      stubs: {
+        RouterLink: { template: '<a :aria-label="$attrs[\'aria-label\']"><slot /></a>' },
+      },
+    },
+  });
+
+  try {
+    await flushPromises();
+    await flushPromises();
+    await flushPromises();
+    expect(wrapper.find('.pills').exists()).toBe(false);
+    expect(wrapper.get('.big-slot .hud-title').text()).toBe('主卧');
+  } finally {
+    wrapper.unmount();
+    for (const id of ['whole_a', 'living_room', 'bedroom']) {
+      const actor = getActor(id);
+      if (actor) {
+        actor.slot = undefined;
+        rest(actor);
+        actor.canvas.dispatchEvent(new Event('webglcontextlost'));
+      }
+    }
+    main.remove();
+    if (origOffsetWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origOffsetWidth);
+    else delete (HTMLElement.prototype as { offsetWidth?: unknown }).offsetWidth;
   }
 });

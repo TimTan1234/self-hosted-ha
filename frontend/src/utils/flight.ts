@@ -8,6 +8,8 @@ export const flight = {
   lift: undefined as ((id: string) => void) | undefined,
   cancel: undefined as (() => void) | undefined,
   land: undefined as (() => boolean) | undefined,
+  // The place of a room inside the picture of the whole home, while that is the large one.
+  area: undefined as ((id: string) => { rect: DOMRect; angle?: { turn: number; tilt: number } } | undefined) | undefined,
 };
 export const calm = () => flight.instant || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const out = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -36,6 +38,11 @@ export function usePageMotion(firstRoom: () => string, spatial: () => boolean, g
 function around(el: HTMLElement) {
   const models = el.querySelector<HTMLElement>('.models');
   const cell = models?.querySelector(`[data-room="${CSS.escape(flight.room)}"]`)?.closest<HTMLElement>('.cell');
+  const area = flight.area?.(flight.room)?.rect, frame = models?.getBoundingClientRect();
+  if (models && area && frame) {
+    models.style.transformOrigin = area.x + area.width / 2 - frame.x + 'px ' + (area.y + area.height / 2 - frame.y) + 'px';
+    return models;
+  }
   if (!models || !cell) return;
   models.style.transformOrigin = cell.offsetLeft + cell.offsetWidth / 2 + 'px ' + (cell.offsetTop + cell.offsetHeight / 2) + 'px';
   return models;

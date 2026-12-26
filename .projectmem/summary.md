@@ -22,8 +22,7 @@ Replace this placeholder with a concise description of what this project does, w
 - ...and 86 older fixed issues not shown (`pjm search`, or `get_issue(issue_id)` via MCP)
 
 ## Decisions
-- ...13 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
-- Garage car replacement: npm run car converts any .glb plus car.json to one packed file (max 3 MB, 8 draws), src/assets/models/local/car.bin overrides the default MPV and stays out of git. Guide: frontend/tools/car/README.md [frontend/tools/car/]
+- ...14 earlier decisions not shown (`pjm search`, or `search_events(query)` via MCP)
 - Room files store baked light as 8-bit sqrt(value/max) with one max list per plane (planes[].max) and one for furniture (S.max, capped at 4). A single max per layer left walls 38 of 255 steps and showed contour bands in dim light. [frontend/src/spatial/roomFile.ts]
 - Browser floor for the V2 front end is Chromium 114 and iOS Safari 17 (was 16.4): sheets, scrims and toasts rely on the Popover API top layer; on iOS 16 the scrim covers the sheet. Documented in FRONTEND_V2_PLAN.md 7.3 and frontend/DESIGN.md. [frontend/]
 - Ceiling fan of the gaming room (gaming_room.moes_light_3, a HA light entity) gets display_as: fan in config.home/devices.yaml, because the user said MOES channel 3 drives the fan. Display only; needs the config deployed and the hub restarted. [config.home/devices.yaml]
@@ -38,18 +37,19 @@ Replace this placeholder with a concise description of what this project does, w
 - Room-motion packages MO-2-R1, MO-3 and MO-4 are coded by Gemini Neon high (Paseo antigravity/gemini-4-neon) instead of Astra, because the ChatGPT quota is out until 2026-12-28 (user, 2026-12-25: 让gemini继续做). Main session still reviews, records and runs all tests. [frontend/]
 - 3D home page (user, 2026-12-26, after a sample): one large live room plus the other rooms small beside it (tablet) or below it (phone); a tap swaps two rooms, a tap on the large room enters it. Favourites and cards stay. First visit: tablet 3D, phone cards. [frontend/src/components/HomeRooms.vue]
 - Home page 3D view: one live canvas per room, not one shared canvas; at most 8 models, other rooms are glass capsules. Layout comes from planStage in homePlan.ts, the choice is kept in ha_home_view. Without a saved choice: 3D from 768 px on, cards on phones. [frontend/src/components/HomeRooms.vue]
+- 3D home page starts with the whole home (user, 2026-12-26, after a sample): model "house" is the first large picture, lit by the real lamps; small rooms stay beside it and swap with it; a tap on a room inside the house opens that room. Without a house file the page stays as it is. [frontend/src/components/HomeRooms.vue]
 
 ## Notes
-- gotcha: Chromium calls window popstate listeners in registration order (capture does not help) and runs microtasks between them, so vue-router's afterEach fires before later listeners. Register a listener that must come first before createWebHistory(). [frontend/src/router/index.ts]
-- gotcha: a DevTools screencast at tablet size (1885x1234) stalls the display for 250 to 950 ms while the garage draws. Judge smoothness there with a trace of SkiaRenderer::SwapBuffers, use the screencast only for picture jumps. [frontend/src/spatial/garage.ts]
-- gotcha: page parts that mount later than the page (async RoomStage) miss the animations started in the Transition enter hook and pop in. pageEnter in flight.ts watches for them for 310 ms with a MutationObserver. [frontend/src/utils/flight.ts]
-- Merge: feat(frontend): make the room transitions continuous
-- gotcha: the real charger service now requires a token (/api/health says auth_required true); a hub with empty FEYREE_TOKEN gets HTTP 403 on /ws and the garage stays offline. Use that service's API_TOKEN, not MYTNB_API_TOKEN. DEPLOY.md and .env.example corrected. [DEPLOY.md]
-- gotcha: users can turn a 3D room to azimuth 6-84 and elevation 16-68 degrees; check every new room model at these limits. A window hole without a display-only pane shows there as a black slit, and wall pieces need 1 mm overlap against hairline cracks. [frontend/src/spatial/room.ts]
-- New feature: feat(frontend): add Spatial Command Bento dashboard and garage 3D room view [frontend/src/components/dashboard/ClimateAirCard.vue]
-- gotcha: garage3d.spec.ts:127 (floor follows night at 22:00) fails on a loaded computer. The floor turns dark after about 10 s at load 8, but after 32 to 41 s at load 13 and more, also on 812d15a; the test waits 30 s. Repeat it alone when the load is below 9. [frontend/e2e/garage3d.spec.ts]
-- gotcha: agents copy values from the git-ignored frontend/src/assets/rooms/local/*.json into tests. Room sizes are private and the repository is public: search every change for sizes and names of real rooms before a commit. [frontend/src/__tests__/home3d.spec.ts]
 - New feature: feat(frontend): show one large live 3D room on the home page [frontend/src/components/AppShell.vue]
+- gotcha: fit() in room.ts keeps the camera range at distance ±5.5 m. A model larger than one room (for example a whole home) loses its far floor and near edge; widen near and far with the model size first. [frontend/src/spatial/room.ts:266]
+- gotcha: after lean() in the room tool, boxes with shared corner normals bake black, because the light point moves inside the object. Give each face its own corner at hard edges before the bake. [frontend/tools/spatial/kit.mjs]
+- Whole-home model for the 3D home page: private files .dev-ha/rooms/house.{bin,json}, scene and commands in .dev-ha/rooms/source/house (see source/README.md). Work order DASH-D1 with a sample patch is in ~/.cache/self-hosted-ha-v2-look/briefs/DASH. Never commit the floor plan while the repository... [frontend/src/assets/rooms/local/]
+- gotcha: Playwright `page.clock.setFixedTime()` replaces requestAnimationFrame with timers that are not tied to painting. Never use it when filming or measuring motion: the home page seemed to flash at full opacity on the way back, but only with the fixed clock. [playwright]
+- DASH-D1 (whole home on the 3D home page) is written by the Gemini agent in the separate copy ~/.cache/ha-d1, because the user's Astra agent 73e4d66e still has open work in the main checkout. Merge its git diff into frontend/ only after Astra has finished, then run all tests again. [frontend/]
+- gotcha: e2e/room3d.spec.ts "另一连接操作后 1 秒内刷新，后台暂停" is at its 1 s limit in the software renderer. Measured on the pushed state too: median 0.84 s, up to 1.9 s at load 8 to 14. On a real graphics card the picture follows after about 5 ms (60 ms with a 6x slowed processor). Repeat it alone before... [frontend/e2e/room3d.spec.ts]
+- DASH-D1 (whole home on the 3D home page) is accepted after one rework round: 68 behaviour checks and films on a real graphics card are good. The code is still only in the separate copy ~/.cache/ha-d1 (git diff there). Next: merge after the user's Astra agent 73e4d66e has finished, copy... [frontend/src/components/HomeRooms.vue]
+- DASH-D1 (whole home) is merged into the main checkout on top of Astra's open work, not committed yet. Paseo unloaded the idle Astra session 73e4d66e at 15:20 UTC, and paseo-codex-autoswitch only resumes sessions with status "error", so it will not continue by itself. The state before the merge... [frontend/]
+- gotcha: soak/spatial.spec.ts failed once in Astra's last run (no answer from the page for 10 s) while several test suites ran at the same time. It passes alone in 3.0 min and with the processor limited to about a third (systemd-run --user --scope -p CPUQuota=250%) in 3.5 min. Run the soak tests... [frontend/soak/spatial.spec.ts]
 
 ## Key files
 - `config.home/devices.yaml`
@@ -58,20 +58,20 @@ Replace this placeholder with a concise description of what this project does, w
 - `backend/app/core/actions.py`
 - `FRONTEND_V2_PLAN.md`
 - `frontend/src/styles/base.css`
+- `frontend/e2e/family-rooms.spec.ts`
 - `frontend/src/components/details/GarageStage.vue`
 - `frontend/DESIGN.md`
-- `frontend/e2e/family-rooms.spec.ts`
 - `backend/app/api/routes.py`
 - `frontend/src/components/kiosk/KioskRoomView.vue`
 - `frontend/src/spatial/garage.ts`
 - `frontend/src/spatial/view.ts`
 - `garage3d.spec.ts`
+- `frontend/src/spatial/room.ts`
+- `/.cache`
 - `DEPLOY.md`
+- `frontend/src/components/AppShell.vue`
 - `backend/app/core/discovery.py`
 - `backend/app/core/capabilities.py`
-- `frontend/src/utils/deviceMeta.ts`
-- `frontend/src/components/details/LightDetailPanel.vue`
-- `frontend/src/spatial/room.ts`
 
 ## Open questions
 - None logged yet.

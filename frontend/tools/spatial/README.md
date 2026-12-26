@@ -71,6 +71,29 @@ npm run room -- tools/spatial/bedroom.mjs src/assets/rooms/bedroom.bin          
 
 保存后刷新页面。开发服务没有发现新文件时，重新启动它。
 
+### 全屋布局（首页专用）
+
+全屋模型也是同名 `<id>.bin` 和 `<id>.json`。只要布局里带有 `rooms` 数组，它就会被识别为全屋模型（不依赖编号 `house`），首页默认先展示它；它不会对应到中枢里的同名房间，也不会变成胶囊。
+
+```json
+{
+  "room": "house",
+  "size": [12, 1.5, 14],
+  "phone": { "azimuth": 12, "elevation": 56 },
+  "devices": [
+    { "alias": "living_room.ceiling_light", "at": [2, 1.2, 2.5], "layers": { "living": 1.8 } }
+  ],
+  "rooms": [
+    { "id": "living_room", "area": [[0, 0], [4, 0], [4, 5], [0, 5]], "angle": { "azimuth": 12, "elevation": 56 } },
+    { "id": "garage", "area": [[4, 0], [8, 0], [8, 6], [4, 6]] }
+  ]
+}
+```
+
+- `rooms[].id`：中枢里的房间 id。
+- `rooms[].area`：房间地面多边形顶点 `[x, z]`（单位米，高度为 0，支持凹多边形）。
+- `rooms[].angle`：可选，从该房间自己的模型看时与全屋视角一致的镜头角度；朝向不一致的房间可省略。
+
 ## 5. 示例客厅的家具
 
 客厅用了六件下载的模型，不放进仓库。下载到一个文件夹，再加上 `MODELS=<文件夹>` 运行。

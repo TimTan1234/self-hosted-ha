@@ -6,6 +6,7 @@ export interface StageRoom {
   id: string;
   size: [number, number, number];
   phone: Layout['phone'];
+  whole?: boolean;
 }
 
 export interface StagePlace {
@@ -48,9 +49,11 @@ export function outline({ size: [W, H, D], phone }: Pick<StageRoom, 'size' | 'ph
 }
 
 export function pickInitialFocus(
-  rooms: ReadonlyArray<{ id: string; occupied: boolean; activeCount: number }>,
+  rooms: ReadonlyArray<{ id: string; occupied: boolean; activeCount: number; whole?: boolean }>,
 ): string | undefined {
   if (!rooms.length) return undefined;
+  const whole = rooms.find((r) => r.whole);
+  if (whole) return whole.id;
   const occupied = rooms.find((r) => r.occupied);
   if (occupied) return occupied.id;
   let best = rooms[0]!;
@@ -86,8 +89,9 @@ export function planStage(
 
   const shapes = rooms.map(outline);
   const n = rooms.length - 1;
-  const mw = Math.max(...shapes.map((o) => o.w), 0.1);
-  const mh = Math.max(...shapes.map((o) => o.h), 0.1);
+  const own = shapes.filter((_, i) => !rooms[i]!.whole);
+  const mw = Math.max(...own.map((o) => o.w), 0.1);
+  const mh = Math.max(...own.map((o) => o.h), 0.1);
   const places: StagePlace[] = [];
   const tiles: Rect[] = [];
 
@@ -110,14 +114,14 @@ export function planStage(
         places.push({
           big: true,
           tile: [0, 0, stageW, stageH],
-          pic: [(stageW - pw) / 2, stageH - ph, pw, ph],
+          pic: [(stageW - pw) / 2, rooms[0]!.whole ? line + (stageH - line - ph) / 2 : stageH - ph, pw, ph],
           shape: scaledShape(o, s),
         });
       } else {
         const k = i - 1;
         const bw = Math.max(24, side * 0.42 - 8);
         const bh = Math.max(24, tileH - 14);
-        const s = Math.min(bw / mw, bh / mh);
+        const s = rooms[i]!.whole ? Math.min(bw / o.w, bh / o.h) : Math.min(bw / mw, bh / mh);
         const pw = o.w * s;
         const ph = o.h * s;
         const tile: Rect = [stageW + gap, k * (tileH + tileGap), side, tileH];
@@ -136,9 +140,9 @@ export function planStage(
 
   const stageW = width;
   const line = 32;
-  const stageH = line + Math.min(272, width * 0.78);
+  const cols = n === 5 ? 5 : 4;
+  const stageH = line + (n === 5 ? Math.min(290, width * 0.82) : Math.min(272, width * 0.78));
   const gap = 8;
-  const cols = 4;
   const tileW = (width - gap * (cols - 1)) / cols;
   const tileH = tileW + 30;
 
@@ -150,7 +154,7 @@ export function planStage(
       places.push({
         big: true,
         tile: [0, 0, stageW, stageH],
-        pic: [(stageW - pw) / 2, stageH - ph, pw, ph],
+        pic: [(stageW - pw) / 2, rooms[0]!.whole ? line + (stageH - line - ph) / 2 : stageH - ph, pw, ph],
         shape: scaledShape(o, s),
       });
     } else {
@@ -159,7 +163,7 @@ export function planStage(
       const rowIdx = Math.floor(k / cols);
       const bw = Math.max(20, tileW - 12);
       const bh = Math.max(20, tileH - 38);
-      const s = Math.min(bw / mw, bh / mh);
+      const s = rooms[i]!.whole ? Math.min(bw / o.w, bh / o.h) : Math.min(bw / mw, bh / mh);
       const pw = o.w * s;
       const ph = o.h * s;
       const tile: Rect = [col * (tileW + gap), stageH + 12 + rowIdx * (tileH + gap), tileW, tileH];
@@ -176,4 +180,32 @@ export function planStage(
   const rows = n ? Math.ceil(n / cols) : 0;
   const height = rows ? stageH + 12 + rows * tileH + (rows - 1) * gap : stageH;
   return { places, tiles, height, stageW, stageH };
+}
+
+export function areaOriginRect(
+  home: Pick<StageRoom, 'size' | 'phone'>,
+  room: Pick<StageRoom, 'size' | 'phone'>,
+  box: Pick<DOMRect, 'x' | 'y' | 'width'>,
+  points: ReadonlyArray<readonly [number, number] | readonly number[]>,
+  angle?: Layout['phone'],
+): { rect: DOMRect; angle?: { turn: number; tilt: number } } | undefined {
+  if (!box.width || !points.length) return;
+  const homeOut = outline(home);
+  if (!homeOut.w) return;
+  const s = box.width / homeOut.w;
+  const o = outline({ size: room.size, phone: angle ?? room.phone });
+  const xs = points.map((q) => q[0]!);
+  const ys = points.map((q) => q[1]!);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const fx = (o.floor[0]![0] + o.floor[2]![0]) / 2;
+  const fy = (o.floor[0]![1] + o.floor[2]![1]) / 2;
+  const rect = new DOMRect(box.x + cx - fx * s, box.y + cy - fy * s, o.w * s, o.h * s);
+  return {
+    rect,
+    angle: angle && {
+      turn: angle.azimuth - room.phone.azimuth,
+      tilt: angle.elevation - room.phone.elevation,
+    },
+  };
 }

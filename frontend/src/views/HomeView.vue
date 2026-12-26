@@ -21,7 +21,7 @@ import ViewSwitch from '@/components/ViewSwitch.vue';
 import { useSpatialSupport } from '@/composables/useSpatialSupport';
 import { useDashboardTelemetry } from '@/composables/useDashboardTelemetry';
 import { calm, flight } from '@/utils/flight';
-import { matchLayout } from '@/utils/roomLayouts';
+import { matchLayout, matchWholeLayout } from '@/utils/roomLayouts';
 import EvEnergyCard from '@/components/dashboard/EvEnergyCard.vue';
 import ClimateAirCard from '@/components/dashboard/ClimateAirCard.vue';
 import EnergyNasCard from '@/components/dashboard/EnergyNasCard.vue';
@@ -57,7 +57,12 @@ const duplicateNames = computed(() => {
 const edit = inject<() => void>('editFavorites');
 const all = computed(() => Object.values(devices.byAlias));
 const supported = useSpatialSupport();
-const switchable = computed(() => rooms.rooms.some(r => matchLayout(r.id, all.value.filter(d => d.room === r.id))) && supported.value);
+const switchable = computed(() =>
+  supported.value && (
+    Boolean(matchWholeLayout(all.value)) ||
+    rooms.rooms.some(r => matchLayout(r.id, all.value.filter(d => d.room === r.id)))
+  ),
+);
 function initialSpatial(): boolean {
   try {
     const saved = localStorage.getItem('ha_home_view');
@@ -177,7 +182,7 @@ function openDevice(alias: string) {
     <div v-else class="bento-workspace" :class="{ 'has-side': hasSideWidgets }">
       <div class="bento-main">
         <div v-if="switchable && view" class="spatial-stage-wrap">
-          <HomeRooms :rooms="rooms.rooms" :room-portals="telemetry.rooms" :devices="all" :confirmed="confirmed" @fallback="select(false)" />
+          <HomeRooms :rooms="rooms.rooms" :room-portals="telemetry.rooms" :devices="all" :confirmed="confirmed" :running="running" @fallback="select(false)" />
         </div>
         <section v-if="favoriteDevices.length" class="tile-grid" :aria-label="localOrder ? '本机常用设备' : '常用设备'">
           <DeviceTile v-for="d in favoriteDevices" :key="d.alias" :device="d" context="home"

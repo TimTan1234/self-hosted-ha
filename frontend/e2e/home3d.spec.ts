@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { enableSpatial } from './spatial';
@@ -589,22 +589,29 @@ test('互换时每个参与房间最多重画 3 次，未参与房间不重画�
   });
 
   await page.goto(home);
-  await ready(page, rooms.length);
+  await expect.poll(() => page.locator('[data-room]').count()).toBeGreaterThanOrEqual(rooms.length);
+  const renderedIds = await page.locator('[data-room]').evaluateAll(els => els.map(el => el.getAttribute('data-room') || ''));
+  await ready(page, renderedIds.length);
   await page.waitForTimeout(1300);
 
-  const beforeBedroom = await roomFrames(page, 'bedroom');
-  const beforeLiving = await roomFrames(page, 'living_room');
-  const beforeGaming = hasGaming ? await roomFrames(page, 'gaming_room') : 0;
+  const beforeMap = new Map<string, number>();
+  for (const id of renderedIds) {
+    beforeMap.set(id, await roomFrames(page, id));
+  }
+  const prevBigId = await page.locator('.big-slot [data-room]').getAttribute('data-room');
 
   await page.getByRole('button', { name: '放大客厅', exact: true }).click();
   await expect(page.getByRole('link', { name: '客厅', exact: true })).toBeVisible();
   await waitPicsSettled(page);
   await page.waitForTimeout(450);
 
-  expect((await roomFrames(page, 'bedroom')) - beforeBedroom).toBeLessThanOrEqual(3);
-  expect((await roomFrames(page, 'living_room')) - beforeLiving).toBeLessThanOrEqual(3);
-  if (hasGaming) {
-    expect((await roomFrames(page, 'gaming_room')) - beforeGaming).toBe(0);
+  for (const id of renderedIds) {
+    const delta = (await roomFrames(page, id)) - beforeMap.get(id)!;
+    if (id === 'living_room' || id === prevBigId) {
+      expect(delta).toBeLessThanOrEqual(3);
+    } else {
+      expect(delta).toBe(0);
+    }
   }
 
   // Rapidly click small tiles without waiting and confirm no stray z-index remains.
@@ -677,4 +684,228 @@ test('手机 390×844 有场景行时小方块底边至少高出底栏 8px', asy
   });
   expect(layout.count).toBeGreaterThanOrEqual(1);
   expect(layout.maxSmallBottom).toBeLessThanOrEqual(layout.tabbarTop - 8);
+});
+
+interface HouseFile {
+  room: string;
+  devices: { alias: string; layers?: Record<string, number> }[];
+  rooms?: { id: string; area: [number, number][]; angle?: { azimuth: number; elevation: number } }[];
+}
+
+function loadLocalHouseConfig() {
+  const roomsDir = path.resolve(import.meta.dirname, '../src/assets/rooms');
+  const binPath = path.join(roomsDir, 'local/house.bin');
+  const jsonPath = path.join(roomsDir, 'local/house.json');
+  if (!existsSync(binPath) || !existsSync(jsonPath)) return null;
+  const house = JSON.parse(readFileSync(jsonPath, 'utf8')) as HouseFile;
+  const houseLightAliases = new Set(house.devices.filter(d => d.layers).map(d => d.alias));
+  const areas = house.rooms ?? [];
+  const rooms = areas.map((entry, idx) => ({ id: entry.id, name: `房间${idx + 1}` }));
+  const devices: Record<string, Record<string, unknown>> = {};
+  house.devices.forEach(({ alias }, idx) => {
+    const roomId = alias.split('.')[0]!;
+    devices[alias] = {
+      alias, name: `灯${idx + 1}`, room: roomId,
+      available: true, pending: false, favorite: idx < 4, type: 'light',
+      actions: ['toggle'], options: {}, on: idx === 0, brightness: 70, color_modes: [],
+    };
+  });
+  const modeledRooms: { id: string; name: string; alias: string; sharedAlias?: string }[] = [];
+  for (const room of rooms) {
+    for (const dir of ['local', '']) {
+      const candidateJson = path.join(roomsDir, dir, `${room.id}.json`);
+      const candidateBin = path.join(roomsDir, dir, `${room.id}.bin`);
+      if (!existsSync(candidateJson) || !existsSync(candidateBin)) continue;
+      const spec = JSON.parse(readFileSync(candidateJson, 'utf8')) as { devices: { alias: string; layers?: Record<string, number> }[] };
+      const shared = spec.devices.find(d => d.layers && houseLightAliases.has(d.alias) && d.alias.startsWith(room.id + '.'));
+      const first = shared ?? spec.devices.find(d => d.alias.startsWith(room.id + '.')) ?? spec.devices[0];
+      if (first) {
+        if (!devices[first.alias]) {
+          devices[first.alias] = {
+            alias: first.alias, name: `${room.name}灯`, room: room.id,
+            available: true, pending: false, favorite: false, type: 'light',
+            actions: ['toggle'], options: {}, on: false, brightness: 70, color_modes: [],
+          };
+        }
+        modeledRooms.push({ id: room.id, name: room.name, alias: first.alias, sharedAlias: shared?.alias });
+      }
+      break;
+    }
+  }
+  return { houseId: house.room, rooms, devices, modeledRooms };
+}
+
+test.describe('全屋 3D 模型', () => {
+  test('默认显示全屋，点房间进入并返回，单灯更新只重画全屋和该房间', async ({ page }) => {
+    const cfg = loadLocalHouseConfig();
+    test.skip(!cfg || cfg.modeledRooms.length < 2, '本地未安装 house.bin 或房间模型不足');
+    await enableSpatial(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.addInitScript(() => {
+      let count = 0;
+      HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
+        apply(original, canvas, args) {
+          if (args[0] === 'webgl2') document.documentElement.dataset.contexts = String(++count);
+          return Reflect.apply(original, canvas, args);
+        },
+      });
+    });
+
+    const sockets = new Set<WebSocketRoute>();
+    await page.context().routeWebSocket('**/ws**', (ws) => {
+      sockets.add(ws);
+      ws.onClose(() => { sockets.delete(ws); });
+      ws.send(JSON.stringify({
+        type: 'snapshot', ha_connected: true, devices: cfg!.devices, rooms: cfg!.rooms, scenes: [], schedules: [],
+      }));
+    });
+
+    await page.goto(home);
+    await expect(page.locator('.big-slot.whole .hud-title')).toHaveText('全屋');
+    await expect(page.locator('.big-name.whole')).toHaveCSS('cursor', 'default');
+    await expect(page.locator('.big-name.whole')).toHaveCSS('pointer-events', 'none');
+
+    const group = page.getByRole('group', { name: '全屋' });
+    await expect(group).toBeVisible();
+    const expectedCount = 1 + cfg!.modeledRooms.length;
+    await ready(page, expectedCount);
+    const contexts = await page.locator('html').getAttribute('data-contexts');
+
+    // Links appear in hub room order.
+    const linkNames = await group.locator('a').evaluateAll(els => els.map(el => el.getAttribute('aria-label')));
+    const expectedNames = cfg!.rooms.filter(r => Object.values(cfg!.devices).some(d => d.room === r.id)).map(r => r.name);
+    expect(linkNames).toEqual(expectedNames);
+
+    // Single-light update redraws only whole-house and that room.
+    await page.waitForTimeout(1300);
+    const targetRoom = cfg!.modeledRooms.find(r => r.sharedAlias) ?? cfg!.modeledRooms[0]!;
+    const otherRoom = cfg!.modeledRooms.find(r => r.id !== targetRoom.id)!;
+    const toggleAlias = targetRoom.sharedAlias ?? targetRoom.alias;
+    const beforeHouse = await roomFrames(page, cfg!.houseId);
+    const beforeTarget = await roomFrames(page, targetRoom.id);
+    const beforeOther = await roomFrames(page, otherRoom.id);
+    const nextState = Object.assign(cfg!.devices[toggleAlias]!, { on: !cfg!.devices[toggleAlias]!.on });
+    for (const ws of sockets) ws.send(JSON.stringify({ type: 'device_update', alias: toggleAlias, state: nextState }));
+    await expect.poll(() => roomFrames(page, targetRoom.id)).toBeGreaterThan(beforeTarget);
+    await expect.poll(() => roomFrames(page, cfg!.houseId)).toBeGreaterThan(beforeHouse);
+    await page.waitForTimeout(800);
+    expect(await roomFrames(page, otherRoom.id)).toBe(beforeOther);
+
+    // Clicking a room polygon enters that room; going back keeps whole-house big with no extra context or stray overlay.
+    const link = group.getByRole('link', { name: targetRoom.name, exact: true });
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/room/${targetRoom.id}`));
+    await expect(page.locator('.room-stage canvas')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/(?:\?.*)?$/);
+    await expect(page.locator('.big-slot.whole .hud-title')).toHaveText('全屋');
+    await expect(page.locator('.flight-overlay canvas')).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-contexts', contexts!);
+  });
+
+  test('键盘遍历全屋并可与小房间互换，再换回全屋', async ({ page }) => {
+    const cfg = loadLocalHouseConfig();
+    test.skip(!cfg || cfg.modeledRooms.length < 1, '本地未安装 house.bin');
+    await enableSpatial(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.context().routeWebSocket('**/ws**', (ws) => {
+      ws.send(JSON.stringify({
+        type: 'snapshot', ha_connected: true, devices: cfg!.devices, rooms: cfg!.rooms, scenes: [], schedules: [],
+      }));
+    });
+
+    await page.goto(home);
+    const group = page.getByRole('group', { name: '全屋' });
+    await expect(group).toBeVisible();
+    await ready(page, 1 + cfg!.modeledRooms.length);
+
+    const firstRoom = cfg!.modeledRooms[0]!;
+    const swapGroup = page.getByRole('group', { name: '切换房间' });
+    await swapGroup.getByRole('button', { name: `放大${firstRoom.name}`, exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(group).toHaveCount(0);
+    await expect(page.getByRole('link', { name: firstRoom.name, exact: true })).toBeVisible();
+    await expect(swapGroup.getByRole('button', { name: '放大全屋', exact: true })).toBeFocused();
+    await waitPicsSettled(page);
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.big-slot.whole .hud-title')).toHaveText('全屋');
+    await waitPicsSettled(page);
+    await expect(group).toBeVisible();
+  });
+
+  test('减弱动态下进出房间无飞行画布，互换即时完成', async ({ page }) => {
+    const cfg = loadLocalHouseConfig();
+    test.skip(!cfg || cfg.modeledRooms.length < 1, '本地未安装 house.bin');
+    await enableSpatial(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.context().routeWebSocket('**/ws**', (ws) => {
+      ws.send(JSON.stringify({
+        type: 'snapshot', ha_connected: true, devices: cfg!.devices, rooms: cfg!.rooms, scenes: [], schedules: [],
+      }));
+    });
+
+    await page.goto(home);
+    const group = page.getByRole('group', { name: '全屋' });
+    await expect(group).toBeVisible();
+    await ready(page, 1 + cfg!.modeledRooms.length);
+
+    const firstRoom = cfg!.modeledRooms[0]!;
+    await group.getByRole('link', { name: firstRoom.name, exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/room/${firstRoom.id}`));
+    await expect(page.locator('.flight-overlay canvas')).toHaveCount(0);
+    await page.goBack();
+    await expect(page.locator('.big-slot.whole .hud-title')).toHaveText('全屋');
+    await expect(page.locator('.flight-overlay canvas')).toHaveCount(0);
+  });
+
+  test('手机 390×844 和 320×568 下小方块不被底栏挡住', async ({ page }) => {
+    const cfg = loadLocalHouseConfig();
+    test.skip(!cfg || cfg.modeledRooms.length < 1, '本地未安装 house.bin');
+    await enableSpatial(page);
+    await page.addInitScript(() => localStorage.setItem('ha_home_view', '3d'));
+    const scenes = [
+      { id: 'home', name: '回家', icon: 'home', actions: [] },
+      { id: 'sleep', name: '睡眠', icon: 'weather-night', actions: [] },
+      { id: 'away', name: '离家', icon: 'logout', actions: [] },
+    ];
+    await page.context().routeWebSocket('**/ws**', (ws) => {
+      ws.send(JSON.stringify({
+        type: 'snapshot', ha_connected: true, devices: cfg!.devices, rooms: cfg!.rooms, scenes, schedules: [],
+      }));
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(home);
+    await expect(page.locator('.models .cell.small').first()).toBeVisible();
+    await expect(page.locator('.bottom-tabbar')).toBeVisible();
+    const layout390 = await page.evaluate(() => {
+      const smalls = [...document.querySelectorAll('.models .cell.small')];
+      const ys = new Set(smalls.map(el => Math.round(el.getBoundingClientRect().top)));
+      const maxSmallBottom = Math.max(...smalls.map(el => el.getBoundingClientRect().bottom));
+      const tabbarTop = document.querySelector('.bottom-tabbar')!.getBoundingClientRect().top;
+      return { count: smalls.length, rows: ys.size, maxSmallBottom, tabbarTop };
+    });
+    if (cfg!.modeledRooms.length === 5) {
+      expect(layout390.count).toBe(5);
+      expect(layout390.rows).toBe(1);
+    }
+    expect(layout390.maxSmallBottom).toBeLessThanOrEqual(layout390.tabbarTop - 8);
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(page.locator('.models .cell.small').first()).toBeVisible();
+    const overflow320 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+    expect(overflow320).toBe(true);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const layout320 = await page.evaluate(() => {
+      const smalls = [...document.querySelectorAll('.models .cell.small')];
+      const maxSmallBottom = Math.max(...smalls.map(el => el.getBoundingClientRect().bottom));
+      const tabbarTop = document.querySelector('.bottom-tabbar')!.getBoundingClientRect().top;
+      return { maxSmallBottom, tabbarTop };
+    });
+    expect(layout320.maxSmallBottom).toBeLessThanOrEqual(layout320.tabbarTop);
+  });
 });

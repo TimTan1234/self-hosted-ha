@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import type { ComponentPublicInstance } from 'vue';
+import { RouterLink } from 'vue-router';
 import type { Device } from '@/api/types';
 import { roomFocusMetrics, type RoomPortal } from '@/composables/useDashboardTelemetry';
 import { getActor } from '@/spatial/actors';
+import { onPicture } from '@/spatial/room';
 import { useConnectionStore } from '@/stores/connection';
-import { pickInitialFocus, planStage, swapSlot, type Rect, type StagePlace } from '@/utils/homePlan';
-import { pillTint, roomLayout } from '@/utils/room3d';
+import { flight } from '@/utils/flight';
+import { areaOriginRect, pickInitialFocus, planStage, swapSlot, type Rect, type StagePlace } from '@/utils/homePlan';
+import { pillTint, roomLayout, wholeLayout } from '@/utils/room3d';
 import { rgbStr } from '@/utils/colorTemp';
 import RoomModel from './RoomModel.vue';
 import { warm } from '@/utils/warm';
@@ -18,6 +21,7 @@ const props = defineProps<{
   roomPortals: RoomPortal[];
   devices: Device[];
   confirmed: (d: Device) => boolean;
+  running?: number;
 }>();
 const emit = defineEmits<{ fallback: [] }>();
 const connection = useConnectionStore();
@@ -29,6 +33,7 @@ const portalMap = computed(() => new Map(props.roomPortals.map((r) => [r.id, r])
 interface ModelEntry {
   id: string;
   name: string;
+  whole: boolean;
   devices: Device[];
   source: NonNullable<ReturnType<typeof roomLayout>>;
   activeCount: number;
@@ -42,6 +47,26 @@ interface ModelEntry {
 const groups = computed(() => {
   const models: ModelEntry[] = [];
   const pills: { id: string; name: string; tint: string | null }[] = [];
+  const whole = wholeLayout(props.devices);
+  const wholeId = whole
+    ? (props.rooms.some((r) => r.id === whole.layout.room) ? '__whole__' : whole.layout.room)
+    : undefined;
+  if (whole && wholeId && !failed.value.has(wholeId)) {
+    const runningCount = props.running ?? 0;
+    models.push({
+      id: wholeId,
+      name: '全屋',
+      whole: true,
+      devices: props.devices,
+      source: whole,
+      activeCount: runningCount,
+      occupied: false,
+      hudDot: runningCount ? 'var(--color-ink)' : null,
+      hudTint: null,
+      hudTone: undefined,
+      hudStatus: runningCount ? `${runningCount} 开启` : null,
+    });
+  }
   for (const { id, name } of props.rooms) {
     const devices = props.devices.filter((d) => d.room === id);
     if (!devices.length) continue;
@@ -51,6 +76,7 @@ const groups = computed(() => {
       models.push({
         id,
         name,
+        whole: false,
         devices,
         source,
         activeCount: portal?.activeCount ?? 0,
@@ -71,13 +97,27 @@ const groups = computed(() => {
 const slots = ref<string[]>([]);
 let focusedFromLive = false;
 let userSwapped = false;
+let bigWasWhole = false;
 
 function focusCandidates(list: ModelEntry[], live: boolean) {
   return list.map((m) => {
-    if (live) return { id: m.id, occupied: m.occupied, activeCount: m.activeCount };
+    if (m.whole || live) {
+      return { id: m.id, occupied: m.occupied, activeCount: m.activeCount, whole: m.whole };
+    }
     const { occupied, activeCount } = roomFocusMetrics(m.devices, (d) => d.available);
-    return { id: m.id, occupied, activeCount };
+    return { id: m.id, occupied, activeCount, whole: m.whole };
   });
+}
+
+function onModelFailed(id: string, persist: boolean) {
+  if (persist) {
+    emit('fallback');
+    return;
+  }
+  failed.value.add(id);
+  if (!groups.value.models.length && !groups.value.pills.length) {
+    emit('fallback');
+  }
 }
 
 watch(
@@ -87,27 +127,24 @@ watch(
     const ids = list.map((m) => m.id);
     if (!list.length) {
       slots.value = [];
+      bigWasWhole = false;
       return;
     }
     const live = connection.hasLiveSnapshot;
-    if (!slots.value.length) {
+    const prevBig = slots.value[0];
+    const firstLive = !focusedFromLive && live;
+    if (firstLive) focusedFromLive = true;
+    const wholeLost = bigWasWhole && Boolean(prevBig) && !ids.includes(prevBig);
+    if (!slots.value.length || (!userSwapped && (wholeLost || firstLive))) {
       const first = pickInitialFocus(focusCandidates(list, live));
       slots.value = first ? [first, ...ids.filter((id) => id !== first)] : ids;
-      if (live) focusedFromLive = true;
-      return;
+    } else {
+      slots.value = [
+        ...slots.value.filter((id) => ids.includes(id)),
+        ...ids.filter((id) => !slots.value.includes(id)),
+      ];
     }
-    if (!focusedFromLive && live) {
-      focusedFromLive = true;
-      if (!userSwapped) {
-        const first = pickInitialFocus(focusCandidates(list, true));
-        slots.value = first ? [first, ...ids.filter((id) => id !== first)] : ids;
-        return;
-      }
-    }
-    slots.value = [
-      ...slots.value.filter((id) => ids.includes(id)),
-      ...ids.filter((id) => !slots.value.includes(id)),
-    ];
+    bigWasWhole = Boolean(list.find((m) => m.id === slots.value[0])?.whole);
   },
   { immediate: true },
 );
@@ -129,6 +166,7 @@ const bigPicEl = ref<HTMLElement>();
 const bigNameEl = ref<HTMLElement>();
 
 function openBigRoom() {
+  if (bigRoom.value?.whole) return;
   (bigLinkEl.value?.$el as HTMLElement | undefined)?.click();
 }
 const smallPicEls = new Map<number, HTMLElement>();
@@ -192,8 +230,11 @@ function releaseHold(id?: string, token?: number) {
   if (actor && !actor.lent && !actor.discarded) actor.stage.hold(false);
 }
 
+const swapping = ref(false);
+
 function cleanupSwap() {
   swapSeq += 1;
+  swapping.value = false;
   activeAnims.forEach((a) => a.cancel());
   activeAnims = [];
   clearCellZ(bigPicEl.value?.parentElement);
@@ -239,6 +280,7 @@ const plan = computed(() =>
       id: m.id,
       size: m.source.layout.size,
       phone: m.source.layout.phone,
+      whole: m.whole,
     })),
     width.value,
     viewportHeight.value,
@@ -246,6 +288,46 @@ const plan = computed(() =>
   ),
 );
 const bigPlace = computed(() => plan.value.places[0]);
+
+const areas = computed(() => {
+  const home = bigRoom.value;
+  const list = home?.whole ? home.source.layout.rooms : undefined;
+  const pic = bigPlace.value?.pic;
+  const S = home && loaded.value.has(home.id) ? getActor(home.id)?.data.S : undefined;
+  if (!home || !list?.length || !pic || !S) return [];
+  const byId = new Map(list.map((entry) => [entry.id, entry]));
+  return props.rooms.flatMap((room) => {
+    const spec = byId.get(room.id);
+    if (!spec || !props.devices.some((d) => d.room === room.id)) return [];
+    return [{
+      id: room.id,
+      name: room.name,
+      angle: spec.angle,
+      points: onPicture(S, home.source.layout.phone, pic[2], pic[3], spec.area.map(([x, z]) => [x, 0, z])),
+    }];
+  });
+});
+
+const smallStatusIds = computed(() => {
+  const set = new Set<string>();
+  for (const r of smallRooms.value) {
+    if (r.hudStatus) set.add(r.id);
+  }
+  return set;
+});
+
+function areaPlace(id: string) {
+  const home = bigRoom.value;
+  if (!home?.whole || swapping.value) return;
+  const a = areas.value.find((x) => x.id === id);
+  const room = groups.value.models.find((m) => m.id === id && !m.whole)?.source.layout;
+  const picEl = bigPicEl.value;
+  if (!a || !room || !picEl?.isConnected) return;
+  const box = picEl.getBoundingClientRect();
+  return areaOriginRect(home.source.layout, room, box, a.points, a.angle);
+}
+flight.area = areaPlace;
+onBeforeUnmount(() => { if (flight.area === areaPlace) flight.area = undefined; });
 
 function px([x, y, w, h]: Rect) {
   return { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` };
@@ -285,6 +367,7 @@ async function swap(smallIndex: number) {
     cancelAnims(sPic);
     cancelAnims(bName);
     cancelAnims(sName);
+    swapping.value = false;
     releaseHold(prevBigId);
     releaseHold(nextBigId);
     slots.value = swapSlot(slots.value, nextBigId);
@@ -314,6 +397,7 @@ async function swap(smallIndex: number) {
   holdTokens.set(nextBigId, seq);
   getActor(prevBigId)?.stage.hold(true);
   getActor(nextBigId)?.stage.hold(false);
+  swapping.value = true;
 
   slots.value = swapSlot(slots.value, nextBigId);
   await nextTick();
@@ -324,6 +408,7 @@ async function swap(smallIndex: number) {
     { el: bigPicEl.value, before: beforeSmall, z: '2' },
     { el: smallPicEls.get(smallIndex), before: beforeBig, z: '1', releaseId: prevBigId },
   ];
+  const flips: Animation[] = [];
 
   for (const { el, before, z, releaseId } of pairs) {
     if (!el || !before) {
@@ -349,6 +434,7 @@ async function swap(smallIndex: number) {
       { duration: 560, easing },
     );
     activeAnims.push(anim);
+    flips.push(anim);
     const settle = () => {
       activeAnims = activeAnims.filter((a) => a !== anim);
       clearCellZ(cell, seq);
@@ -357,6 +443,9 @@ async function swap(smallIndex: number) {
     anim.onfinish = settle;
     anim.oncancel = settle;
   }
+  void Promise.allSettled(flips.map((a) => a.finished)).then(() => {
+    if (seq === swapSeq) swapping.value = false;
+  });
 
   for (const nameEl of [bigNameEl.value, smallNameEls.get(smallIndex)]) {
     const anim = nameEl?.animate?.(
@@ -394,15 +483,18 @@ async function swap(smallIndex: number) {
       <div
         v-if="bigRoom && bigPlace"
         class="big-slot"
+        :class="{ whole: bigRoom.whole }"
         :style="px(bigPlace.tile)"
       >
-        <RouterLink
+        <component
+          :is="bigRoom.whole ? 'div' : RouterLink"
           ref="bigLinkEl"
-          :to="'/room/' + encodeURIComponent(bigRoom.id)"
-          :aria-label="bigRoom.name"
-          :aria-describedby="bigRoom.hudStatus ? descId(bigRoom.id) : undefined"
-          draggable="false"
+          :to="bigRoom.whole ? undefined : '/room/' + encodeURIComponent(bigRoom.id)"
+          :aria-label="bigRoom.whole ? undefined : bigRoom.name"
+          :aria-describedby="!bigRoom.whole && bigRoom.hudStatus ? descId(bigRoom.id) : undefined"
+          :draggable="bigRoom.whole ? undefined : false"
           class="cell big"
+          :class="{ whole: bigRoom.whole }"
         >
           <span ref="bigPicEl" class="pic" :style="px(bigPlace.pic)">
             <RoomModel
@@ -412,12 +504,43 @@ async function swap(smallIndex: number) {
               :source="bigRoom.source"
               :devices="bigRoom.devices"
               @ready="loaded.add(bigRoom.id)"
-              @failed="$event ? emit('fallback') : failed.add(bigRoom.id)"
+              @failed="onModelFailed(bigRoom.id, $event)"
             />
           </span>
-          <span class="big-hit" :style="hitStyle(bigPlace)" aria-hidden="true" />
-        </RouterLink>
-        <span ref="bigNameEl" class="name big-name" :data-tone="bigRoom.hudTone" @click="openBigRoom">
+          <span v-if="!bigRoom.whole" class="big-hit" :style="hitStyle(bigPlace)" aria-hidden="true" />
+          <svg
+            v-else-if="!swapping && areas.length"
+            class="areas"
+            role="group"
+            aria-label="全屋"
+            :style="px(bigPlace.pic)"
+          >
+            <RouterLink
+              v-for="a in areas"
+              :key="a.id"
+              v-slot="{ href, navigate }"
+              :to="'/room/' + encodeURIComponent(a.id)"
+              custom
+            >
+              <a
+                :href="href"
+                :aria-label="a.name"
+                :aria-describedby="smallStatusIds.has(a.id) ? descId(a.id) : undefined"
+                draggable="false"
+                @click="navigate"
+              >
+                <polygon :points="a.points.map((q) => q.map((x) => x.toFixed(1)).join()).join(' ')" />
+              </a>
+            </RouterLink>
+          </svg>
+        </component>
+        <span
+          ref="bigNameEl"
+          class="name big-name"
+          :class="{ whole: bigRoom.whole }"
+          :data-tone="bigRoom.hudTone"
+          @click="openBigRoom"
+        >
           <span class="hud-title">{{ bigRoom.name }}</span>
           <span
             v-if="bigRoom.hudStatus"
@@ -456,7 +579,7 @@ async function swap(smallIndex: number) {
                 :source="r.source"
                 :devices="r.devices"
                 @ready="loaded.add(r.id)"
-                @failed="$event ? emit('fallback') : failed.add(r.id)"
+                @failed="onModelFailed(r.id, $event)"
               />
             </span>
             <i
@@ -547,7 +670,7 @@ async function swap(smallIndex: number) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .big-slot:has(> :active),
+  .big-slot:not(.whole):has(> :active),
   .small-slot:has(> .cell.small:active),
   .pill:active {
     scale: .96;
@@ -582,6 +705,48 @@ async function swap(smallIndex: number) {
   position: absolute;
   pointer-events: auto;
   cursor: pointer;
+}
+
+.areas {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.areas a {
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.areas a:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.areas polygon {
+  pointer-events: all;
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 14px;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill 160ms ease-out;
+}
+
+@media (hover: hover) {
+  .areas a:hover polygon {
+    fill: color-mix(in oklab, var(--color-ink) 10%, transparent);
+  }
+}
+
+.areas a:active polygon {
+  fill: color-mix(in oklab, var(--color-ink) 20%, transparent);
+  transition-duration: var(--duration-press);
+}
+
+.areas a:focus-visible polygon {
+  stroke: var(--color-ink);
+  stroke-width: 2.5px;
 }
 
 .cell.small {
@@ -635,6 +800,11 @@ async function swap(smallIndex: number) {
   gap: 6px 12px;
   pointer-events: auto;
   cursor: pointer;
+}
+
+.big-name.whole {
+  pointer-events: none;
+  cursor: default;
 }
 
 .big-slot .hud-title {

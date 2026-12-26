@@ -263,14 +263,15 @@ function fit(cam: THREE.PerspectiveCamera, S: Header, W: number, H: number, free
   function place(distance: number) {
     cam.position.copy(mid).addScaledVector(dir,distance);
     cam.lookAt(mid);
-    cam.near = Math.max(.2,distance-5.5);
-    cam.far = distance+5.5;
+    const reach = Math.max(5.5, Math.hypot(w, h, d) * 0.6);
+    cam.near = Math.max(.2, distance - reach);
+    cam.far = distance + reach;
     cam.updateMatrixWorld();
     cam.updateProjectionMatrix();
     box.makeEmpty();
     for (const p of corners) box.expandByPoint(v.copy(p).project(cam));
   }
-  let lo=4, hi=80;
+  let lo = 4, hi = Math.max(80, Math.hypot(w, h, d) * 8);
   for (let i=0; i<30; i++) {
     const distance = (lo+hi)/2;
     place(distance);
@@ -284,6 +285,38 @@ function fit(cam: THREE.PerspectiveCamera, S: Header, W: number, H: number, free
   const centerY = THREE.MathUtils.lerp(free.y+free.height/2,H/2,zoom-1);
   cam.setViewOffset(W,H,(1+v.x)*W/2-(free.x+free.width/2)/zoom,
     (1-v.y)*H/2-centerY/zoom,W/zoom,H/zoom);
+}
+
+// Where points of a model are on its resting picture of W x H pixels.
+export function onPicture(
+  S: Pick<Header, 'size' | 'wall'>,
+  angle: Layout['phone'],
+  W: number,
+  H: number,
+  points: number[][],
+): [number, number][] {
+  const cam = new THREE.PerspectiveCamera();
+  fit(cam, S as Header, W, H, new DOMRect(0, 0, W, H), angle, 0, 0, 1, new THREE.Vector3(), 26);
+  return points.map(at => {
+    const v = new THREE.Vector3(...at).project(cam);
+    return [(1 + v.x) * W / 2, (1 - v.y) * H / 2];
+  });
+}
+
+export function travelPose(
+  start: { turn: number; tilt: number; zoom: number },
+  end: { turn: number; tilt: number },
+  progress: number,
+  startProgress: number,
+  goal: 0 | 1,
+) {
+  const all = Math.abs(goal - startProgress) || 1;
+  const left = Math.abs(goal - progress) / all;
+  return {
+    turn: end.turn + (start.turn - end.turn) * left,
+    tilt: end.tilt + (start.tilt - end.tilt) * left,
+    zoom: 1 + (start.zoom - 1) * left,
+  };
 }
 
 export function travelSpring(progress: number, velocity: number, goal: 0 | 1) {
@@ -310,7 +343,7 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
     view.stop('enter');
   }
   function angleBounds() {
-    const base = layout ? (wall ? layout.wall : layout.phone) : { azimuth: 35, elevation: 36 };
+    const base = layout ? (wall ? (layout.wall ?? layout.phone) : layout.phone) : { azimuth: 35, elevation: 36 };
     return {
       minTurn: 6 - base.azimuth,
       maxTurn: 84 - base.azimuth,
@@ -337,7 +370,7 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
   function position() {
     const W = canvas.clientWidth, H = canvas.clientHeight;
     if (!model || !W || !H) return;
-    const look = (angle: number) => fit(cam,header,W,H,area(),wall ? layout.wall : layout.phone,angle,tilt,zoom,target,base,
+    const look = (angle: number) => fit(cam,header,W,H,area(),wall ? (layout.wall ?? layout.phone) : layout.phone,angle,tilt,zoom,target,base,
       origin ? origin.height+(H-origin.height)*progress : H);
     const rest = swung.turn === turn ? swung.to : turn;
     look(rest);
@@ -543,6 +576,11 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
     coarse: view.coarse,
     hold: view.hold,
     isHeld: view.isHeld,
+    pose(nextTurn: number, nextTilt: number) {
+      turn = nextTurn;
+      tilt = nextTilt;
+      view.refit();
+    },
     neutral() {
       cancelTravel();
       origin = undefined;
@@ -555,7 +593,8 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
       for (const flow of flows.values()) flow.mesh.visible = false;
     },
     // One critically damped spring for both directions. It keeps its speed when the user turns back half way.
-    travel(rect: DOMRect, goal: 0 | 1, done: () => void, onReveal?: () => void) {
+    // It ends at the resting angle, or on the way back at the angle the room has inside the whole home.
+    travel(rect: DOMRect, goal: 0 | 1, done: () => void, near?: () => void, end = { turn: 0, tilt: 0 }) {
       cancelTravel();
       view.stop('rotate');
       view.stop('zoom');
@@ -563,27 +602,29 @@ export function room(canvas: HTMLCanvasElement, wall: boolean, bounds: () => DOM
       origin = rect;
       let revealed = false;
       const spring = travelSpring(progress, progressVel, goal);
-      const t0 = turn, l0 = tilt, z0 = zoom, p0 = progress || 1;
+      const start = { turn, tilt, zoom }, startProgress = progress;
       if (goal) {
         view.coarse(true);
         // Project once at the destination before takeoff, never against a moving camera.
         origin = undefined;
+        turn = tilt = 0;
         position();
         origin = rect;
+        turn = start.turn;
+        tilt = start.tilt;
       }
       view.refit();
       const step = (t: number) => {
         const ms = t * spring.duration;
         progress = t === 1 ? goal : goal + spring.position(ms);
         progressVel = t === 1 ? 0 : spring.velocity(ms);
-        if (!goal) {
-          turn = t0 * progress / p0;
-          tilt = l0 * progress / p0;
-          zoom = 1 + (z0 - 1) * progress / p0;
-        }
-        if (!revealed && goal && progress >= .8) {
+        const nextPose = travelPose(start, end, progress, startProgress, goal);
+        turn = nextPose.turn;
+        tilt = nextPose.tilt;
+        zoom = nextPose.zoom;
+        if (!revealed && (goal ? progress >= .8 : progress <= .04)) {
           revealed = true;
-          onReveal?.();
+          near?.();
         }
         if (t === 1) {
           cancelTravel();
